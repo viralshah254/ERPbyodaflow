@@ -9,7 +9,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { SettlementEntryForm, focusEntryParty, type EntryDefaults, type EntryPrefill } from "@/components/finance/SettlementEntryForm";
 import { fetchApiBinary } from "@/lib/api/client";
-import { createArPaymentApi, createBatchApPaymentApi, downloadArReceiptPdfApi } from "@/lib/api/payments";
+import { createArPaymentApi, createBatchApPaymentApi, downloadApPaymentReceiptPdfApi, downloadArReceiptPdfApi } from "@/lib/api/payments";
 import { fetchBankAccountsApi } from "@/lib/api/treasury-ops";
 import { batchTotals, methodLabel, postingGroups, type BatchLine, type SettlementSide } from "@/lib/finance/settlement-batch";
 import { FastEntryPanel, type FastEntrySettings } from "@/components/finance/FastEntryPanel";
@@ -286,7 +286,8 @@ export function SettlementBatchPage({ side, prefill }: { side: SettlementSide; p
   const orgName = useAuthStore((s) => s.org?.name ?? "");
   const orgTaxId = useAuthStore((s) => s.org?.taxId ?? "");
   const templateId = useOrgContextStore((s) => s.templateId);
-  const issueReceipt = side === "AR" && isFmcgTemplateId(templateId);
+  // Supplier payments always get a payment receipt; customer receipts only for FMCG sellers.
+  const issueReceipt = side === "AP" || isFmcgTemplateId(templateId);
   const today = todayNairobiYmd();
   const storageKey = `${page.storage}.${orgId || "org"}`;
   const breadcrumbs = [
@@ -691,7 +692,8 @@ function BatchRow({
             variant="ghost"
             size="sm"
             onClick={() => {
-              void downloadArReceiptPdfApi(line.paymentId!, `${line.paymentNumber}.pdf`, (message) => toast.error(message));
+              const download = side === "AR" ? downloadArReceiptPdfApi : downloadApPaymentReceiptPdfApi;
+              void download(line.paymentId!, `${line.paymentNumber}.pdf`, (message) => toast.error(message));
             }}
           >
             Receipt

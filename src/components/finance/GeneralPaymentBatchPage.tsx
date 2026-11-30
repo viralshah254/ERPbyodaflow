@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AsyncSearchableSelect, type AsyncSearchableSelectOption } from "@/components/ui/async-searchable-select";
 import { fetchFinanceAccountsApi, type FinanceAccount } from "@/lib/api/finance";
-import { createGeneralPaymentApi, fetchGeneralPaymentsApi, type GeneralPaymentRow } from "@/lib/api/payments";
+import { createGeneralPaymentApi, downloadApPaymentReceiptPdfApi, fetchGeneralPaymentsApi, type GeneralPaymentRow } from "@/lib/api/payments";
 import { fetchBankAccountsApi } from "@/lib/api/treasury-ops";
 import type { BankAccountRow } from "@/lib/types/treasury";
 import { parseReceiptMoney } from "@/lib/ar/receipt-money";
@@ -740,6 +740,19 @@ export function GeneralPaymentBatchPage() {
                           ) : null}
                         </td>
                         <td className="px-4 py-2 text-right">
+                          {line.status === "posted" && line.paymentId ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => {
+                                void downloadApPaymentReceiptPdfApi(line.paymentId!, `${line.paymentNumber}.pdf`, (message) => toast.error(message));
+                              }}
+                            >
+                              <Icons.Printer className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+                              Receipt
+                            </Button>
+                          ) : null}
                           {!locked ? (
                             <div className="flex justify-end gap-1">
                               <Button type="button" variant="ghost" size="sm" disabled={posting} onClick={() => edit(line)} aria-label={`Edit ${line.payeeName}`}>

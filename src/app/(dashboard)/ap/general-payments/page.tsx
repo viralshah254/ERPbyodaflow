@@ -13,14 +13,18 @@ import { DataTableToolbar } from "@/components/ui/data-table-toolbar";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { fetchFinanceAccountsApi, type FinanceAccount } from "@/lib/api/finance";
-import { fetchGeneralPaymentsApi, type GeneralPaymentMethod, type GeneralPaymentRow } from "@/lib/api/payments";
+import { downloadApPaymentReceiptPdfApi, fetchGeneralPaymentsApi, type GeneralPaymentMethod, type GeneralPaymentRow } from "@/lib/api/payments";
 import { fetchBankAccountsApi } from "@/lib/api/treasury-ops";
 import type { BankAccountRow } from "@/lib/types/treasury";
 import { downloadCsv } from "@/lib/export/csv";
-import { todayNairobiYmd } from "@/lib/format/nairobi-datetime";
+import { formatNairobiDate, todayNairobiYmd } from "@/lib/format/nairobi-datetime";
 import { formatMoney } from "@/lib/money";
 import { useCanWriteFinance } from "@/lib/rbac/use-write-guard";
 import { cashBookSetupIssues, withReturnTo } from "@/lib/finance/general-payment-notice";
+
+function printReceipt(row: Pick<GeneralPaymentRow, "id" | "number">) {
+  void downloadApPaymentReceiptPdfApi(row.id, `${row.number}.pdf`, (message) => toast.error(message));
+}
 
 const METHOD_LABEL: Record<GeneralPaymentMethod, string> = {
   BANK_TRANSFER: "Bank transfer",
@@ -77,7 +81,7 @@ export default function GeneralPaymentsPage() {
   const columns = React.useMemo(
     () => [
       { id: "number", header: "Number", accessor: (r: GeneralPaymentRow) => <span className="font-medium">{r.number}</span>, sticky: true },
-      { id: "date", header: "Date", accessor: (r: GeneralPaymentRow) => r.date },
+      { id: "date", header: "Date", accessor: (r: GeneralPaymentRow) => formatNairobiDate(r.date), sortValue: (r: GeneralPaymentRow) => r.date },
       { id: "payee", header: "Paid to", accessor: (r: GeneralPaymentRow) => r.payeeName || "—" },
       {
         id: "ledger",
@@ -97,6 +101,24 @@ export default function GeneralPaymentsPage() {
         accessor: (r: GeneralPaymentRow) => r.chequeNumber || r.mpesaTransactionNo || r.reference || "—",
       },
       { id: "amount", header: "Amount", accessor: (r: GeneralPaymentRow) => formatMoney(r.amount, r.currency || "KES") },
+      {
+        id: "receipt",
+        header: "",
+        accessor: (r: GeneralPaymentRow) =>
+          r.status === "CANCELLED" ? null : (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={(event) => {
+                event.stopPropagation();
+                printReceipt(r);
+              }}
+            >
+              <Icons.Printer className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+              Receipt
+            </Button>
+          ),
+      },
     ],
     []
   );
@@ -189,10 +211,16 @@ export default function GeneralPaymentsPage() {
                 <SheetTitle>{selected.number}</SheetTitle>
                 <SheetDescription>General payment details</SheetDescription>
               </SheetHeader>
+              {selected.status !== "CANCELLED" ? (
+                <Button className="mt-4" onClick={() => printReceipt(selected)}>
+                  <Icons.Printer className="mr-2 h-4 w-4" aria-hidden />
+                  Print receipt
+                </Button>
+              ) : null}
               <dl className="mt-6 grid grid-cols-2 gap-3 text-sm">
                 {(
                   [
-                    ["Date", selected.date],
+                    ["Date", formatNairobiDate(selected.date)],
                     ["Amount", formatMoney(selected.amount, selected.currency || "KES")],
                     ["Paid to", selected.payeeName || "—"],
                     ["Paid for", selected.ledgerAccountName ? `${selected.ledgerAccountCode ?? ""} ${selected.ledgerAccountName}`.trim() : "—"],
