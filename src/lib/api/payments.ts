@@ -580,6 +580,16 @@ export function downloadArReceiptPdfApi(
   return downloadFile(`/api/ar/payments/${encodeURIComponent(paymentId)}/pdf`, fileName, onNotAvailable);
 }
 
+/** Receipt for a payment we made (general or supplier). Same Top Food look for every organisation. */
+export function downloadApPaymentReceiptPdfApi(
+  paymentId: string,
+  fileName: string,
+  onNotAvailable: (message: string) => void,
+): Promise<boolean> {
+  requireLiveApi("Payment receipt");
+  return downloadFile(`/api/ap/payments/${encodeURIComponent(paymentId)}/pdf`, fileName, onNotAvailable);
+}
+
 export async function submitArPaymentApi(paymentId: string): Promise<{ id: string; status: string }> {
   requireLiveApi("AR payment submit");
   return apiRequest<{ id: string; status: string }>(`/api/ar/payments/${encodeURIComponent(paymentId)}/submit`, {

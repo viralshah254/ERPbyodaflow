@@ -16,9 +16,10 @@ import {
 } from "@/components/ui/sheet";
 import { Label } from "@/components/ui/label";
 import type { APPaymentRow } from "@/lib/types/ap";
-import { fetchApPaymentsApi } from "@/lib/api/payments";
+import { downloadApPaymentReceiptPdfApi, fetchApPaymentsApi } from "@/lib/api/payments";
 import { fetchBankAccountsApi } from "@/lib/api/treasury-ops";
 import { downloadCsv } from "@/lib/export/csv";
+import { formatNairobiDate } from "@/lib/format/nairobi-datetime";
 import { formatMoney } from "@/lib/money";
 import { allocationLabel, allocationSummary } from "@/lib/finance/allocation-label";
 import { toast } from "sonner";
@@ -27,6 +28,10 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ReceiptCollectionGrid } from "@/components/finance/ReceiptCollectionGrid";
 import { ApChequeBoxSheet } from "@/components/finance/ApChequeBoxSheet";
+
+function printReceipt(row: Pick<APPaymentRow, "id" | "number">) {
+  void downloadApPaymentReceiptPdfApi(row.id, `${row.number}.pdf`, (message) => toast.error(message));
+}
 
 export default function APPaymentsPage() {
   const router = useRouter();
@@ -85,9 +90,9 @@ export default function APPaymentsPage() {
         accessor: (r: APPaymentRow) => <span className="font-medium">{r.number}</span>,
         sticky: true,
       },
-      { id: "date", header: "Date", accessor: (r: APPaymentRow) => r.date.slice(0, 10) },
+      { id: "date", header: "Date", accessor: (r: APPaymentRow) => formatNairobiDate(r.date), sortValue: (r: APPaymentRow) => r.date.slice(0, 10) },
       { id: "chequeNumber", header: "Cheque", accessor: (r: APPaymentRow) => r.chequeNumber || "—" },
-      { id: "chequeDate", header: "Cheque date", accessor: (r: APPaymentRow) => r.chequeDate || "—" },
+      { id: "chequeDate", header: "Cheque date", accessor: (r: APPaymentRow) => (r.chequeDate ? formatNairobiDate(r.chequeDate) : "—"), sortValue: (r: APPaymentRow) => r.chequeDate ?? null },
       { id: "party", header: "Paid to", accessor: "party" as keyof APPaymentRow },
       {
         id: "settled",
@@ -117,6 +122,24 @@ export default function APPaymentsPage() {
             {r.status}
           </span>
         ),
+      },
+      {
+        id: "receipt",
+        header: "",
+        accessor: (r: APPaymentRow) =>
+          r.status === "POSTED" || r.status === "ALLOCATED" ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={(event) => {
+                event.stopPropagation();
+                printReceipt(r);
+              }}
+            >
+              <Icons.Printer className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+              Receipt
+            </Button>
+          ) : null,
       },
     ],
     []
@@ -210,11 +233,17 @@ export default function APPaymentsPage() {
                   Supplier payment details and linked bills
                 </SheetDescription>
               </SheetHeader>
+              {selectedPayment.status === "POSTED" || selectedPayment.status === "ALLOCATED" ? (
+                <Button className="mt-4" onClick={() => printReceipt(selectedPayment)}>
+                  <Icons.Printer className="mr-2 h-4 w-4" aria-hidden />
+                  Print receipt
+                </Button>
+              ) : null}
               <div className="mt-6 space-y-4">
                 <div className="grid grid-cols-2 gap-3 text-sm">
                   <div>
                     <p className="text-muted-foreground">Date</p>
-                    <p className="font-medium">{selectedPayment.date.slice(0, 10)}</p>
+                    <p className="font-medium">{formatNairobiDate(selectedPayment.date)}</p>
                   </div>
                   <div>
                     <p className="text-muted-foreground">Status</p>

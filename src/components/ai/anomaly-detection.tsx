@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { AlertTriangle, Info, AlertCircle } from "lucide-react";
 import type { AnomalyDetection } from "@/types/erp";
+import { formatActivityWhenEat } from "@/lib/format/nairobi-datetime";
 
 interface AnomalyDetectionProps {
   anomalies?: AnomalyDetection[];
@@ -36,13 +37,7 @@ const getSeverityBadge = (severity: AnomalyDetection["severity"]) => {
 };
 
 export function AnomalyDetection({ anomalies = [], getInvestigateHref }: AnomalyDetectionProps) {
-  const formatTimeAgo = (date: Date) => {
-    const hours = Math.floor((Date.now() - date.getTime()) / (1000 * 60 * 60));
-    if (hours < 1) return "Just now";
-    if (hours < 24) return `${hours} hour${hours > 1 ? "s" : ""} ago`;
-    const days = Math.floor(hours / 24);
-    return `${days} day${days > 1 ? "s" : ""} ago`;
-  };
+  const formatTimeAgo = (date: Date) => formatActivityWhenEat(date.toISOString());
 
   return (
     <Card>
