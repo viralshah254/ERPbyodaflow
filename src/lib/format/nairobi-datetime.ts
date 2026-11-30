@@ -146,7 +146,11 @@ function parseActivityInstant(value: string): { date: Date; hasTime: boolean } |
   return { date, hasTime };
 }
 
-/** "an hour ago", "Yesterday", "4 days ago". Falls back to a short calendar date. */
+/**
+ * Chat-style recency: "Just now", "5 minutes ago", "3 hours ago", "Yesterday".
+ * Anything older is the calendar date ("12 November", "27 November 2025"), never "N days ago",
+ * so nobody has to count days to find the real date.
+ */
 export function formatActivityWhen(value?: string | null): string {
   if (!value?.trim()) return "—";
   const parsed = parseActivityInstant(value);
@@ -165,7 +169,6 @@ export function formatActivityWhen(value?: string | null): string {
 
   if (dayDelta <= 0) return "Today";
   if (dayDelta === 1) return "Yesterday";
-  if (dayDelta < 31) return `${dayDelta} days ago`;
 
   const parts = nairobiParts(parsed.date);
   const month = MONTH_NAMES[parts.month - 1] ?? "";
@@ -182,6 +185,12 @@ export function formatActivityWhenEat(value?: string | null): string {
   if (!parsed?.hasTime) return relative;
   const clock = formatClock(nairobiParts(parsed.date));
   return `${relative}, ${clock}`;
+}
+
+/** Same as formatActivityWhenEat, lowercased for the middle of a sentence: "Changed yesterday, 8:30 pm". */
+export function formatActivityWhenInline(value?: string | Date | null): string {
+  const text = formatActivityWhenEat(value instanceof Date ? value.toISOString() : value);
+  return text.replace(/^(Yesterday|Today|Just now)/, (word) => word.toLowerCase());
 }
 
 /** "27th Nov 2026, 8:30 pm". Date-only values omit the clock. */

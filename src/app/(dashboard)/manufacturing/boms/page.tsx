@@ -24,7 +24,7 @@ import type { FilterChip } from "@/components/ui/filter-chips";
 import { useCanWriteManufacturing } from "@/lib/rbac/use-write-guard";
 import { cn } from "@/lib/utils";
 import * as Icons from "lucide-react";
-import { formatDistanceToNow } from "date-fns";
+import { formatActivityExact, formatActivityWhenEat } from "@/lib/format/nairobi-datetime";
 import { canonicalIndustryTemplateId, FMCG_BAKERY_TEMPLATE_ID } from "@/config/industry";
 
 import { BomPilotHelp } from "@/components/manufacturing/BomPilotHelp";
@@ -252,8 +252,8 @@ export default function BomsPage() {
           const at = r.updatedAt ? new Date(r.updatedAt) : null;
           if (!at || Number.isNaN(at.getTime())) return <span className="text-muted-foreground">—</span>;
           return (
-            <span className="block text-sm" title={at.toLocaleString()}>
-              {formatDistanceToNow(at, { addSuffix: true })}
+            <span className="block text-sm" title={formatActivityExact(r.updatedAt) || undefined}>
+              {formatActivityWhenEat(r.updatedAt)}
               {r.lastChangedByName && <span className="block text-xs text-muted-foreground">{r.lastChangedByName}</span>}
             </span>
           );

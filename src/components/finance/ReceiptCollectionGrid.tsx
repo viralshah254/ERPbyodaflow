@@ -134,6 +134,18 @@ function matchText(row: ReceiptRow, currency: string, payout: boolean): string {
   return unapplied > 0.009 ? `${applied} · unapplied ${formatMoney(unapplied, currency)}` : applied;
 }
 
+/** Live "Split X of Y" under the match, so an over-allocation shows before Post is pressed. */
+function splitText(row: ReceiptRow, currency: string): { text: string; over: boolean } | null {
+  const amount = Number(row.amount);
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+  const applied = sumAmounts(Object.values(row.invoiceAmounts));
+  if (applied <= 0) return null;
+  return {
+    text: `Split ${formatMoney(applied, currency)} of ${formatMoney(amount, currency)}`,
+    over: applied > amount + 0.009,
+  };
+}
+
 function rowProblem(row: ReceiptRow, payout: boolean): string | null {
   if (!row.customerId) return payout ? "Select a supplier." : "Select a customer.";
   const amount = Number(row.amount);
@@ -262,6 +274,8 @@ function ReceiptLine({
     });
   };
 
+  const split = splitText(row, currency);
+
   return (
     <>
       <TableRow>
@@ -346,6 +360,11 @@ function ReceiptLine({
               {row.expanded ? "Hide split" : "Edit split"}
             </Button>
           </div>
+          {split ? (
+            <p className={`mt-1 text-xs ${split.over ? "text-destructive" : "text-muted-foreground"}`}>
+              {split.over ? `${split.text}. More than the amount ${payout ? "paid" : "received"}.` : split.text}
+            </p>
+          ) : null}
           {row.openReady && !row.matching && (row.matchReady || row.dirty) && Number(row.amount) > 0 && sumAmounts(Object.values(row.invoiceAmounts)) <= 0 ? <label className="mt-2 flex items-center gap-2 text-xs"><input type="checkbox" aria-label={`Record line ${index + 1} on account`} checked={row.onAccount} onChange={(event) => onChange({ onAccount: event.target.checked, error: undefined })} />Record on account (unapplied)</label> : null}
           {row.error ? <div className="mt-1 text-xs text-destructive"><p>{row.error}</p><Button type="button" size="sm" variant="ghost" onClick={() => onChange({ loadRevision: row.loadRevision + 1, dirty: false, matching: Number(row.amount) > 0, error: undefined })}>Retry matching</Button></div> : null}
         </TableCell>
@@ -379,6 +398,7 @@ function ReceiptLine({
                           onChange({
                             dirty: true,
                             matching: false,
+                            error: undefined,
                             invoiceAmounts: {
                               ...row.invoiceAmounts,
                               [invoice.id]: Number(event.target.value) || 0,
@@ -409,6 +429,7 @@ function ReceiptLine({
                           onChange({
                             dirty: true,
                             matching: false,
+                            error: undefined,
                             creditApplications: scaleCreditNote(
                               row.creditApplications,
                               credit.id,

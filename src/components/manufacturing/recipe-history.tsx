@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { format, formatDistanceToNow, isToday, isYesterday } from "date-fns";
+import { format, isToday, isYesterday } from "date-fns";
+import { formatActivityWhenInline } from "@/lib/format/nairobi-datetime";
 import * as Icons from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -297,7 +298,7 @@ export function RecipeHistorySheet({
             <div className="flex flex-wrap gap-2 pt-2 text-xs">
               <span className="rounded-full border bg-muted/40 px-2.5 py-1">{revisions.length} version{revisions.length === 1 ? "" : "s"}</span>
               {newestDate && newestDate.getTime() > 0 && (
-                <span className="rounded-full border bg-muted/40 px-2.5 py-1">Last change {formatDistanceToNow(newestDate, { addSuffix: true })}{newest?.changedByName ? ` by ${newest.changedByName}` : ""}</span>
+                <span className="rounded-full border bg-muted/40 px-2.5 py-1">Last change {formatActivityWhenInline(newestDate)}{newest?.changedByName ? ` by ${newest.changedByName}` : ""}</span>
               )}
             </div>
           )}

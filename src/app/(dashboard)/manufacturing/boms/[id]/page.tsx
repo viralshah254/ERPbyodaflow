@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
-import { formatDistanceToNow } from "date-fns";
+import { formatActivityWhenInline } from "@/lib/format/nairobi-datetime";
 import { toast } from "sonner";
 import * as Icons from "lucide-react";
 import { PageShell } from "@/components/layout/page-shell";
@@ -463,7 +463,7 @@ export default function BomDetailPage() {
             icon={Icons.History}
             label="Version"
             onClick={() => setHistoryOpen(true)}
-            hint={lastChanged && !Number.isNaN(lastChanged.getTime()) ? `Changed ${formatDistanceToNow(lastChanged, { addSuffix: true })}${bom.lastChangedByName ? ` by ${bom.lastChangedByName}` : ""}` : "View history"}
+            hint={lastChanged && !Number.isNaN(lastChanged.getTime()) ? `Changed ${formatActivityWhenInline(lastChanged)}${bom.lastChangedByName ? ` by ${bom.lastChangedByName}` : ""}` : "View history"}
           >
             {versionNo ? `Version ${versionNo}` : bom.version ? `Version ${bom.version}` : "—"}
           </Stat>
