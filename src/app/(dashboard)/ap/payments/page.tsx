@@ -17,7 +17,6 @@ import {
 import { Label } from "@/components/ui/label";
 import type { APPaymentRow } from "@/lib/types/ap";
 import { downloadApPaymentReceiptPdfApi, fetchApPaymentsApi } from "@/lib/api/payments";
-import { fetchBankAccountsApi } from "@/lib/api/treasury-ops";
 import { downloadCsv } from "@/lib/export/csv";
 import { formatNairobiDate } from "@/lib/format/nairobi-datetime";
 import { formatMoney } from "@/lib/money";
@@ -27,8 +26,6 @@ import * as Icons from "lucide-react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ReceiptCollectionGrid } from "@/components/finance/ReceiptCollectionGrid";
-import { ApChequeBoxSheet } from "@/components/finance/ApChequeBoxSheet";
-
 function printReceipt(row: Pick<APPaymentRow, "id" | "number">) {
   void downloadApPaymentReceiptPdfApi(row.id, `${row.number}.pdf`, (message) => toast.error(message));
 }
@@ -40,8 +37,6 @@ export default function APPaymentsPage() {
   const [allRows, setAllRows] = React.useState<APPaymentRow[]>([]);
   const [loading, setLoading] = React.useState(true);
   const [batchOpen, setBatchOpen] = React.useState(false);
-  const [chequeOpen, setChequeOpen] = React.useState(false);
-  const [bankAccountOptions, setBankAccountOptions] = React.useState<Array<{ id: string; name: string }>>([]);
   const [selectedPayment, setSelectedPayment] = React.useState<APPaymentRow | null>(null);
 
   const refreshPayments = React.useCallback(async () => {
@@ -61,10 +56,9 @@ export default function APPaymentsPage() {
 
   React.useEffect(() => {
     setLoading(true);
-    Promise.all([fetchApPaymentsApi(), fetchBankAccountsApi()])
-      .then(([payments, bankAccounts]) => {
+    fetchApPaymentsApi()
+      .then((payments) => {
         setAllRows(payments);
-        setBankAccountOptions(bankAccounts.map((item) => ({ id: item.id, name: item.name })));
       })
       .catch((error) => toast.error((error as Error).message || "Failed to load AP payments."))
       .finally(() => setLoading(false));
@@ -165,9 +159,6 @@ export default function APPaymentsPage() {
               </Link>
             </Button>
             <Button onClick={() => setBatchOpen(true)}>Batch payouts</Button>
-            <Button variant="outline" onClick={() => setChequeOpen(true)}>
-              Record cheques
-            </Button>
             <Button asChild>
               <Link href="/ap/payments/pay">
                 <Icons.Plus className="mr-2 h-4 w-4" />
@@ -215,13 +206,6 @@ export default function APPaymentsPage() {
           <ReceiptCollectionGrid payout />
         </SheetContent>
       </Sheet>
-
-      <ApChequeBoxSheet
-        open={chequeOpen}
-        onOpenChange={setChequeOpen}
-        bankAccounts={bankAccountOptions}
-        onPosted={refreshPayments}
-      />
 
       <Sheet open={!!selectedPayment} onOpenChange={(open) => !open && setSelectedPayment(null)}>
         <SheetContent side="right" className="w-full">

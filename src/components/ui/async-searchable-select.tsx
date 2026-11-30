@@ -165,6 +165,8 @@ export function AsyncSearchableSelect({
     width: number;
     maxH: number;
   } | null>(null);
+  /** Nearest Radix dialog/sheet around the trigger. Portaling into it keeps wheel and touchpad scroll working. */
+  const [dialogHost, setDialogHost] = React.useState<HTMLElement | null>(null);
   const requestIdRef = React.useRef(0);
   /** Viewport position after the user drags the panel. Null until they move it. */
   const [dragOrigin, setDragOrigin] = React.useState<{ left: number; top: number } | null>(null);
@@ -287,8 +289,10 @@ export function AsyncSearchableSelect({
   React.useLayoutEffect(() => {
     if (!open || !floating) {
       setFloatingPos(null);
+      setDialogHost(null);
       return;
     }
+    setDialogHost(triggerRef.current?.closest<HTMLElement>("[role='dialog']") ?? null);
     if (!dragOrigin) updateFloatingPosition();
     const onScrollOrResize = () => {
       if (!dragOrigin) updateFloatingPosition();
@@ -755,8 +759,10 @@ export function AsyncSearchableSelect({
   );
 
   const floatingReady = floating && open && floatingPos && typeof document !== "undefined";
+  // Explicit portalContainer wins. Otherwise portal inside the enclosing dialog so Radix's scroll lock
+  // does not cancel wheel/touchpad scrolling of the list. Fall back to document.body.
   const portalTarget =
-    portalContainer != null ? portalContainer : typeof document !== "undefined" ? document.body : null;
+    portalContainer ?? dialogHost ?? (typeof document !== "undefined" ? document.body : null);
 
   return (
     <div className={cn(!floating && "relative")}>
