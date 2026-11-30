@@ -272,13 +272,13 @@ export function OdaflowSyncQueuePanel({
             </Select>
           </div>
           <div className="min-w-[180px] flex-1">
-            <label className="text-xs text-muted-foreground block mb-1">Purchase order</label>
+            <label className="text-xs text-muted-foreground block mb-1">Order or PO number</label>
             <div className="relative">
               <Icons.Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
               <Input
                 value={purchaseOrderSearch}
                 onChange={(e) => setPurchaseOrderSearch(e.target.value)}
-                placeholder="PO number from the email"
+                placeholder="ODA-GT-B0325569 or PO number"
                 className="pl-8"
               />
             </div>
