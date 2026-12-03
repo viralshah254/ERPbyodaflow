@@ -36,6 +36,7 @@ import { fetchGRNs } from "@/lib/api/grn";
 import { fetchAllWarehousesApi } from "@/lib/api/warehouses";
 import { compareStoresForBatch, recommendOutputStore } from "@/lib/manufacturing/store-list-order";
 import { bomUnitGapText } from "@/lib/manufacturing/unit-gaps";
+import { toastWithUnitFix } from "@/lib/manufacturing/unit-conversion-notice";
 import { productionVoice } from "@/lib/manufacturing/production-language";
 import { useOrgContextStore } from "@/stores/orgContextStore";
 import { type PurchasingDocRow } from "@/lib/types/purchasing";
@@ -707,7 +708,7 @@ export const NewWorkOrderSheet = React.memo(function NewWorkOrderSheet({
                 if (bakery) router.push(`/manufacturing/work-orders/${encodeURIComponent(created.id)}`);
                 else toast.success("Work order created.");
               } catch (error) {
-                toast.error(error instanceof Error ? error.message : "Failed to create work order.");
+                toastWithUnitFix(error, "Failed to create work order.");
               } finally {
                 setSaving(false);
               }

@@ -33,6 +33,7 @@ import {
 } from "@/lib/api/manufacturing";
 import { printDailyProductionPacket, printProductionPlan } from "@/lib/manufacturing/production-sheet";
 import { matchesProductionSearch, totalFormulaIngredients } from "@/lib/manufacturing/production-plan-summary";
+import { toastWithUnitFix } from "@/lib/manufacturing/unit-conversion-notice";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import * as Icons from "lucide-react";
@@ -311,7 +312,7 @@ function PlannedProductionPage() {
         resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
       });
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to explode the pack plan.");
+      toastWithUnitFix(error, "Failed to explode the pack plan.");
     } finally {
       setCalculating(false);
     }
@@ -366,7 +367,7 @@ function PlannedProductionPage() {
         );
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to create work orders.");
+      toastWithUnitFix(error, "Failed to create work orders.");
     } finally {
       setApplying(false);
     }

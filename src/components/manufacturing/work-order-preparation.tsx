@@ -10,6 +10,7 @@ import { StorePicker, storeOptionLabel } from "@/components/manufacturing/store-
 import { fetchAllWarehousesApi, type BackendWarehouse } from "@/lib/api/warehouses";
 import { fetchInputStoreRecommendation, previewWorkOrderPreparation, saveWorkOrderPreparation, type InputStoreRecommendation, type ManufacturingWorkOrder, type WorkOrderPreparationPreview } from "@/lib/api/manufacturing";
 import { compareStoresForBatch, recommendOutputStore } from "@/lib/manufacturing/store-list-order";
+import { toastWithUnitFix } from "@/lib/manufacturing/unit-conversion-notice";
 
 function recommendationReason(recommendation: InputStoreRecommendation): string {
   const covered = recommendation.lines.filter((line) => line.covered).map((line) => line.productName || "ingredient");
@@ -71,7 +72,7 @@ export function WorkOrderPreparation({
         onSaved(await saveWorkOrderPreparation(order.id, selected, preview));
         setPreview(null); toast.success("Batch prepared. Review materials, print, then release when stock is ready.");
       } else setPreview(await previewWorkOrderPreparation(order.id, selected));
-    } catch (error) { setPreview(null); toast.error(error instanceof Error ? error.message : "Preparation failed"); }
+    } catch (error) { setPreview(null); toastWithUnitFix(error, "Preparation failed"); }
     finally { setBusy(false); }
   }
   const catalog = React.useMemo(() => (

@@ -54,6 +54,7 @@ export type BomUnitGap = {
   fromUom: string;
   toUom: string;
   kind: "missing" | "invalid";
+  reason?: string;
 };
 
 export type RecipeRevisionChange = {

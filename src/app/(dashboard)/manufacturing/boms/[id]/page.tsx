@@ -21,6 +21,7 @@ import { RecipePriceSimulator } from "@/components/manufacturing/recipe-price-si
 import { ChangeChips, RecipeHistorySheet, namesFromHistory } from "@/components/manufacturing/recipe-history";
 import { BomPilotHelp } from "@/components/manufacturing/BomPilotHelp";
 import { bomUnitGapText } from "@/lib/manufacturing/unit-gaps";
+import { toastWithUnitFix } from "@/lib/manufacturing/unit-conversion-notice";
 import {
   deleteManufacturingBom,
   fetchManufacturingBom,
@@ -235,7 +236,7 @@ export default function BomDetailPage() {
     try {
       await action();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "That did not work. Try again.");
+      toastWithUnitFix(error, "That did not work. Try again.");
     } finally {
       setBusy(false);
     }

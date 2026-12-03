@@ -21,6 +21,7 @@ import {
 import { useCanWriteManufacturing } from "@/lib/rbac/use-write-guard";
 import { manufacturingAreaLabel } from "@/lib/terminology";
 import { displayMrpReason, productionTerms, productionVoice } from "@/lib/manufacturing/production-language";
+import { toastWithUnitFix, type UnitConversionNotice } from "@/lib/manufacturing/unit-conversion-notice";
 import { useOrgContextStore, useTerminology } from "@/stores/orgContextStore";
 import type { FilterChip } from "@/components/ui/filter-chips";
 import { cn } from "@/lib/utils";
@@ -62,6 +63,7 @@ export default function MrpPage() {
   const [fetching, setFetching] = React.useState(false);
   const [pageOffset, setPageOffset] = React.useState(0);
   const [hasMore, setHasMore] = React.useState(false);
+  const [unitNotice, setUnitNotice] = React.useState<UnitConversionNotice | null>(null);
   const hasLoadedOnce = React.useRef(false);
 
   React.useEffect(() => {
@@ -87,9 +89,11 @@ export default function MrpPage() {
         setTotalCount(typeof page.totalCount === "number" ? page.totalCount : null);
         setPageOffset(page.offset ?? offset);
         setHasMore(!!page.hasMore);
+        setUnitNotice(null);
         hasLoadedOnce.current = true;
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : "Failed to load MRP plan.");
+        const notice = toastWithUnitFix(error, "Failed to load MRP plan.");
+        setUnitNotice(notice);
       } finally {
         setInitialLoading(false);
         setFetching(false);
@@ -168,7 +172,8 @@ export default function MrpPage() {
         if (result.planRun) setPlanRun(result.planRun);
         await loadPage(pageOffset);
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : "Could not raise work orders.");
+        const notice = toastWithUnitFix(error, "Could not raise work orders.");
+        if (notice) setUnitNotice(notice);
       } finally {
         setApplying(null);
       }
@@ -341,6 +346,17 @@ export default function MrpPage() {
               <Link href="/manufacturing/boms/new" className="font-medium text-primary underline-offset-2 hover:underline">Add a blend formula</Link>
             </p>
           ) : null}
+          {unitNotice ? (
+            <div className="max-w-3xl rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
+              <p className="font-medium">{unitNotice.message}</p>
+              <p className="mt-1 text-muted-foreground">{unitNotice.description}</p>
+              {unitNotice.href ? (
+                <Link href={unitNotice.href} className="mt-2 inline-block font-medium text-primary underline-offset-2 hover:underline">
+                  Open product units
+                </Link>
+              ) : null}
+            </div>
+          ) : null}
         </div>
 
         <DataTableToolbar className="shrink-0 rounded-xl border bg-card/80 shadow-sm backdrop-blur-sm"
@@ -397,9 +413,11 @@ export default function MrpPage() {
                 data={rows}
                 columns={columns}
                 emptyMessage={
-                  !search.trim() && !typeFilter
-                    ? "Nothing to make or buy. Open order quantities are covered by stock on hand."
-                    : "No shortages match your filters."
+                  unitNotice
+                    ? "MRP stays empty until this product's units are fixed."
+                    : !search.trim() && !typeFilter
+                      ? "Nothing to make or buy. Open order quantities are covered by stock on hand."
+                      : "No shortages match your filters."
                 }
                 scrollMode="natural"
                 size="comfortable" searchable={false}
