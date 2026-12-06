@@ -28,6 +28,7 @@ import type { FilterChip } from "@/components/ui/filter-chips";
 import { DualCurrencyAmount } from "@/components/ui/dual-currency-amount";
 import { useBaseCurrency } from "@/lib/org/useBaseCurrency";
 import { downloadCsv } from "@/lib/export/csv";
+import { formatNairobiDate } from "@/lib/format/nairobi-datetime";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import * as Icons from "lucide-react";
@@ -235,7 +236,7 @@ export default function APBillsPage() {
         id: "date",
         header: "Date",
         accessor: (r: APBillDisplayRow) =>
-          r.date ? <span className="tabular-nums text-sm">{r.date}</span> : <span className="text-muted-foreground text-sm">—</span>,
+          r.date ? <span className="tabular-nums text-sm">{formatNairobiDate(r.date)}</span> : <span className="text-muted-foreground text-sm">—</span>,
         sortable: true,
         sortValue: (r: APBillDisplayRow) => r.date,
       },
