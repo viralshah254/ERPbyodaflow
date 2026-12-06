@@ -65,7 +65,7 @@ function resolveGuide(pathname: string, visited: Set<string>): ScreenGuide | nul
     if (canonical) return { ...canonical, route: screen.route, redirect: destination };
   }
   const path = pathname.split(/[?#]/)[0].replace(/\/$/, "");
-  const override = (additions as Record<string, { title: string; summary: string; tasks: string[] }>)[screen.route];
+  const override = (additions as Record<string, { title: string; summary: string; tasks: string[]; hints?: ElementHint[] }>)[screen.route];
   const exact = TUTORIAL_CHAPTERS.filter(c => c.id !== "workflows").flatMap(c => c.items).find(i => i.href === path || i.href === screen.route);
   const info = getTutorialForRoute(path);
   const kind: ScreenGuide["kind"] = screen.route.endsWith("/edit") ? "edit" : screen.route.endsWith("/new") ? "create" : screen.route.startsWith("/reports/") && screen.route.includes("[reportId]") ? "report" : screen.route.includes("[") && !screen.route.startsWith("/tutorial/") && screen.route !== "/docs/[type]" ? "record" : "workspace";
@@ -105,7 +105,8 @@ function resolveGuide(pathname: string, visited: Set<string>): ScreenGuide | nul
   // Do not turn an unverified inherited list guide into a record guide.
   if (!tasks.length) tasks = info?.guideSteps ?? [];
   if (!summary) summary = info?.guideSummary ?? "";
-  return { route: screen.route, identity, title, summary, tasks, hints: exact?.elementHints ?? info?.elementHints ?? [], sections: screen.sections, fields: screen.fields, kind, redirect: screen.redirect };
+  const hints = override?.hints ?? exact?.elementHints ?? info?.elementHints ?? [];
+  return { route: screen.route, identity, title, summary, tasks, hints, sections: screen.sections, fields: screen.fields, kind, redirect: screen.redirect };
 }
 
 /** Use the organisation's production language without changing guide identity or targets. */

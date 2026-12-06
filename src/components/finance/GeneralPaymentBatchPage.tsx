@@ -451,7 +451,7 @@ export function GeneralPaymentBatchPage() {
           : null}
 
         <section aria-label="Fast entry" className="overflow-hidden rounded-xl border bg-card shadow-sm">
-          <div className="grid gap-3 border-b bg-muted/30 px-4 py-3 sm:px-5 md:grid-cols-[auto_minmax(0,1.4fr)_10rem]">
+          <div className="grid gap-3 border-b bg-muted/30 px-4 py-3 sm:px-5 md:grid-cols-[auto_minmax(0,1.4fr)_10rem]" data-tutorial-hint="general-payment-settings">
             <div className="space-y-1">
               <Label className="text-xs">Paid by</Label>
               <div role="radiogroup" aria-label="Payment method" className="flex gap-1 rounded-lg border bg-background/60 p-1">
@@ -529,7 +529,7 @@ export function GeneralPaymentBatchPage() {
                   ))}
                 </datalist>
               </div>
-              <div className="space-y-1">
+              <div className="space-y-1" data-tutorial-hint="general-payment-account">
                 <Label className="text-xs">Paid for (ledger account)</Label>
                 <AsyncSearchableSelect
                   value={ledgerAccountId}
@@ -659,7 +659,7 @@ export function GeneralPaymentBatchPage() {
           </div>
 
           {lines.length === 0 ? (
-            <div className="flex flex-col items-center gap-2 px-6 py-12 text-center">
+            <div className="flex flex-col items-center gap-2 px-6 py-12 text-center" data-tutorial-hint="general-payment-batch" aria-label="Payments to post">
               <Icons.Inbox className="h-8 w-8 text-muted-foreground/60" aria-hidden />
               <p className="text-sm font-medium">No payments yet</p>
               <p className="max-w-sm text-sm text-muted-foreground">
@@ -667,7 +667,7 @@ export function GeneralPaymentBatchPage() {
               </p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" data-tutorial-hint="general-payment-batch" aria-label="Payments to post">
               <table className="w-full min-w-[860px] text-sm">
                 <thead className="bg-muted/40 text-xs text-muted-foreground">
                   <tr>
@@ -782,7 +782,7 @@ export function GeneralPaymentBatchPage() {
       </div>
 
       {lines.length > 0 ? (
-        <div className="sticky bottom-0 z-10 -mx-4 border-t bg-background/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6">
+        <div className="sticky bottom-0 z-10 -mx-4 border-t bg-background/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6" data-tutorial-hint="general-payment-post">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1 text-sm">
               <span>

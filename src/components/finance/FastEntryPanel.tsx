@@ -217,7 +217,7 @@ export function FastEntryPanel({
 
   return (
     <section aria-label="Fast entry" className="overflow-hidden rounded-xl border bg-card shadow-sm">
-      <div className="grid gap-3 border-b bg-muted/30 px-4 py-3 sm:px-5 md:grid-cols-[auto_minmax(0,1.4fr)_10rem]">
+      <div className="grid gap-3 border-b bg-muted/30 px-4 py-3 sm:px-5 md:grid-cols-[auto_minmax(0,1.4fr)_10rem]" data-tutorial-hint="settlement-fast-settings">
         <div className="space-y-1">
           <Label className="text-xs">Paid by</Label>
           <div role="radiogroup" aria-label="Payment method" className="flex gap-1 rounded-lg border bg-background/60 p-1">
@@ -261,7 +261,7 @@ export function FastEntryPanel({
       </div>
 
       <div className="px-4 py-4 sm:px-5">
-        <div className="grid items-end gap-2 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
+        <div className="grid items-end gap-2 md:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]" data-tutorial-hint="settlement-fast-line">
           <div className="space-y-1">
             <Label className="text-xs">{party === "customer" ? "Customer" : "Supplier"}</Label>
             <AsyncSearchableSelect

@@ -36,6 +36,21 @@ describe("ERP screen guide coverage", () => {
     expect(guide.identity).toBe(route);
     expect(guide.tasks.join(" ")).toMatch(/report|result|filter/i);
   });
+  it("gives payment and stock-correction entry screens their own tour", () => {
+    for (const route of ["/ap/payments/pay", "/ar/payments/receive", "/ap/general-payments/new", "/inventory/stock-corrections"]) {
+      const guide = resolveScreenGuide(route);
+      expect(guide, route).not.toBeNull();
+      expect(guide!.route).toBe(route);
+      expect(guide!.tasks.length).toBeGreaterThan(2);
+      expect(guide!.hints.map((hint) => hint.selector)).toEqual(
+        expect.arrayContaining([expect.stringMatching(/^\[data-tutorial-hint=/)]),
+      );
+      expect(guide!.hints.length).toBeGreaterThan(3);
+    }
+    expect(resolveScreenGuide("/ap/payments/pay")!.title).toBe("Pay suppliers");
+    expect(resolveScreenGuide("/ar/payments/receive")!.title).toBe("Receive payments");
+    expect(resolveScreenGuide("/inventory/stock-corrections")!.hints.some((hint) => hint.selector.includes("stock-correction-warning"))).toBe(true);
+  });
   it("keeps concrete routes ahead of wildcard records", () => {
     expect(matchScreenRoute("/manufacturing/boms/new")?.route).toBe("/manufacturing/boms/new");
     expect(matchScreenRoute("/master/products/p1/pricing")?.route).toBe("/master/products/[id]/pricing");

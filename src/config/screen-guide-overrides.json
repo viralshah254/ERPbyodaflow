@@ -1,4 +1,78 @@
 {
+  "/ap/payments/pay": {
+    "title": "Pay suppliers",
+    "summary": "Record supplier payments in one sitting. Each supplier becomes its own payment, and nothing is posted until you press Post.",
+    "tasks": [
+      "Choose Fast entry to key many suppliers with the same method, bank and date, or One at a time when you need to pick the bills yourself.",
+      "Set how you paid, the bank account, and the date before you add a line. Cash does not use a bank account.",
+      "Enter the supplier, the cheque number or M-Pesa code when that method needs one, the amount, and an optional bill number. Add keeps the line in this batch.",
+      "Review the list, correct a line if needed, then press Post. Each ready line becomes its own supplier payment."
+    ],
+    "hints": [
+      { "selector": "[data-tutorial-hint=settlement-entry-mode]", "hint": "Fast entry repeats the same payment method, bank and date for every supplier. One at a time opens the full form so you can choose which bills the money settles." },
+      { "selector": "[data-tutorial-hint=settlement-fast-settings]", "hint": "Set Paid by, the account you are paying from, and the date paid. These apply to each line you add until you change them. Cash does not ask for a bank account." },
+      { "selector": "[data-tutorial-hint=settlement-fast-line]", "hint": "Type the supplier, then the cheque number or M-Pesa code when required, the amount, and an optional bill number. Add puts the line in the list below. It does not post the payment." },
+      { "selector": "[data-tutorial-hint=settlement-entry-details]", "hint": "Choose the supplier, the amount, the date, and how you paid. A bank transfer or cheque needs the bank account. M-Pesa needs the transaction code." },
+      { "selector": "[data-tutorial-hint=settlement-allocations]", "hint": "Open bills appear after you choose a supplier. Leave the suggestion, or type an amount on a bill. Money that is not on a bill is recorded as an advance." },
+      { "selector": "[data-tutorial-hint=settlement-batch]", "hint": "Payments you add wait here. Edit or remove a line before posting. The tour does not post them." },
+      { "selector": "[data-tutorial-hint=settlement-post]", "hint": "Post sends each ready line as its own supplier payment. Finish or cancel an edit first. The tour does not press Post." }
+    ]
+  },
+  "/ar/payments/receive": {
+    "title": "Receive payments",
+    "summary": "Record money from one or many customers in one sitting. Each customer becomes its own receipt, and nothing is posted until you press Post.",
+    "tasks": [
+      "Choose Fast entry to key many customers with the same method, bank and date, or One at a time when you need to pick the invoices yourself.",
+      "Set how the customer paid, the bank account the money is going into, and the date received. Cash does not use a bank account.",
+      "Enter the customer, the cheque number or M-Pesa code when that method needs one, the amount, and an optional invoice number. Add keeps the line in this batch.",
+      "Review the list, correct a line if needed, then press Post. Each ready line becomes its own customer receipt."
+    ],
+    "hints": [
+      { "selector": "[data-tutorial-hint=settlement-entry-mode]", "hint": "Fast entry repeats the same payment method, bank and date for every customer. One at a time opens the full form so you can choose which invoices the money pays." },
+      { "selector": "[data-tutorial-hint=settlement-fast-settings]", "hint": "Set how the customer paid, the account the money is going into, and the date received. These apply to each line you add until you change them. Cash does not ask for a bank account." },
+      { "selector": "[data-tutorial-hint=settlement-fast-line]", "hint": "Type the customer, then the cheque number or M-Pesa code when required, the amount, and an optional invoice number. Add puts the line in the list below. It does not post the receipt." },
+      { "selector": "[data-tutorial-hint=settlement-entry-details]", "hint": "Choose the customer, the amount received, the date, and how they paid. A bank transfer or cheque needs the bank account. M-Pesa needs the transaction code." },
+      { "selector": "[data-tutorial-hint=settlement-allocations]", "hint": "Open invoices appear after you choose a customer. Leave the suggestion, or type an amount on an invoice. Money that is not on an invoice stays on the customer account." },
+      { "selector": "[data-tutorial-hint=settlement-batch]", "hint": "Receipts you add wait here. Edit or remove a line before posting. Cheque lines can also print a banking list. The tour does not post them." },
+      { "selector": "[data-tutorial-hint=settlement-post]", "hint": "Post sends each ready line as its own customer receipt. Finish or cancel an edit first. The tour does not press Post." }
+    ]
+  },
+  "/ap/general-payments/new": {
+    "title": "Record general payments",
+    "summary": "Enter payments that are not supplier bills, such as contractors, services, fuel, petty bills and taxes. Nothing is posted until you press Post.",
+    "tasks": [
+      "Set Paid by, the account the money left, and the date paid. Those apply to every line you add until you change them.",
+      "Enter who was paid, the ledger account for what it was for, an optional description, the cheque or M-Pesa code when required, and the amount.",
+      "Add keeps the line in this batch. A payee you have paid before brings back the last ledger account.",
+      "Review Payments to post, correct a line if needed, then press Post. Each ready line is recorded as its own payment."
+    ],
+    "hints": [
+      { "selector": "[data-tutorial-hint=general-payment-settings]", "hint": "Set Paid by, Paid from, and Date paid. These apply to each line you add until you change them. Paid from is the bank, petty cash or M-Pesa account the money left." },
+      { "selector": "[data-tutorial-hint=general-payment-account]", "hint": "Paid for is the ledger account, such as fuel, repairs or contractor fees. Search by what the money was for. This is not a supplier bill." },
+      { "selector": "[data-tutorial-hint=general-payment-batch]", "hint": "Payments you add wait here. Edit or remove a line before posting. Nothing is recorded in the books until you press Post." },
+      { "selector": "[data-tutorial-hint=general-payment-post]", "hint": "Post records each ready line as its own general payment. The tour does not press Post." }
+    ]
+  },
+  "/inventory/stock-corrections": {
+    "title": "Stock correction",
+    "summary": "Record breakage, spoilage, loss or a count difference in one store when what is on the shelf no longer matches the system.",
+    "tasks": [
+      "Read the warning first. Use this only when the shelf and the system disagree. Receiving, production, transfers and customer returns have their own screens.",
+      "Choose the store where it happened, then the item. The quantity shown is for that store only.",
+      "Choose what happened, then enter the quantity lost, found, or actually on the shelf. Check the quantity before and after.",
+      "Explain what happened, confirm you checked the store, and record the correction. It is saved under your name with the store, reason and quantities."
+    ],
+    "hints": [
+      { "selector": "[data-tutorial-hint=stock-correction-warning]", "hint": "A correction changes stock without a source document. Use it for breakage, spoilage, loss or a count difference. Do not use it to receive goods, record production, transfer stock or process a return." },
+      { "selector": "[data-tutorial-hint=stock-correction-store]", "hint": "Choose the store where it happened. A correction changes only that store." },
+      { "selector": "[data-tutorial-hint=stock-correction-item]", "hint": "Choose the item in that store. The description shows the quantity the system currently has there." },
+      { "selector": "[data-tutorial-hint=stock-correction-reason]", "hint": "Choose what happened. The reason decides whether you enter a quantity lost, a quantity found, or the quantity actually on the shelf." },
+      { "selector": "[data-tutorial-hint=stock-correction-quantity]", "hint": "Enter the quantity for the reason you chose. The line under the field shows the system quantity and what it will be after the correction." },
+      { "selector": "[data-tutorial-hint=stock-correction-note]", "hint": "Explain what happened in at least 10 characters, and confirm you checked the store. The note is saved with your name." },
+      { "selector": "[data-tutorial-hint=stock-correction-save]", "hint": "Record correction saves the change. Clear throws away what you typed and does not change stock. The tour does not press Record correction." },
+      { "selector": "[data-tutorial-hint=stock-correction-history]", "hint": "Recent corrections and adjustments for this organisation appear here, with the store, the person, the reason, and the quantity before and after." }
+    ]
+  },
   "/ap/suppliers/[id]": {
     "title": "Supplier account",
     "summary": "Review this supplier's outstanding balance, open bills and payment profile.",

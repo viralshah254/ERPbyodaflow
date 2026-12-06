@@ -39,7 +39,7 @@ function errorText(error: unknown, fallback: string) {
 
 function Disclaimer() {
   return (
-    <div role="note" className="rounded-lg border border-amber-400/60 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-50">
+    <div role="note" className="rounded-lg border border-amber-400/60 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-700/60 dark:bg-amber-950/40 dark:text-amber-50" data-tutorial-hint="stock-correction-warning" aria-label="This changes stock records directly">
       <p className="flex items-center gap-2 font-semibold"><Icons.ShieldAlert className="h-4 w-4" aria-hidden />This changes stock records directly</p>
       <ul className="mt-2 list-disc space-y-1 pl-5 leading-relaxed">
         <li>Use it only when what is on the shelf no longer matches the system. For example, the system shows 100 eggs but they broke, went bad, or went missing.</li>
@@ -136,7 +136,7 @@ export default function StockCorrectionsPage() {
       <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         <div className="space-y-5">
           <Disclaimer />
-          <div className="space-y-1">
+          <div className="space-y-1" data-tutorial-hint="stock-correction-store">
             <Label htmlFor="correction-store">1. Store</Label>
             <AsyncSearchableSelect
               id="correction-store"
@@ -155,7 +155,7 @@ export default function StockCorrectionsPage() {
             />
             <p className="text-xs text-muted-foreground">Stock belongs to a store. A correction only changes this store.</p>
           </div>
-          <div className="space-y-1">
+          <div className="space-y-1" data-tutorial-hint="stock-correction-item">
             <Label htmlFor="correction-item">2. Item</Label>
             <AsyncSearchableSelect
               id="correction-item"
@@ -172,7 +172,7 @@ export default function StockCorrectionsPage() {
               wrapLabels
             />
           </div>
-          <div className="space-y-1">
+          <div className="space-y-1" data-tutorial-hint="stock-correction-reason">
             <Label htmlFor="correction-reason">3. What happened</Label>
             <select id="correction-reason" className="block min-h-10 w-full rounded-md border bg-background px-3 py-2 text-sm"
               value={reasonCode} onChange={(e) => { setReasonCode(e.target.value as StockCorrectionReasonCode); setEntered(""); }} disabled={!item}>
@@ -181,7 +181,7 @@ export default function StockCorrectionsPage() {
             </select>
           </div>
           {item && reasonCode ? (
-            <div className="space-y-1">
+            <div className="space-y-1" data-tutorial-hint="stock-correction-quantity">
               <Label htmlFor="correction-qty">
                 {direction === "reduce" ? "4. Quantity lost" : direction === "increase" ? "4. Quantity found" : "4. Quantity actually on the shelf"}
               </Label>
@@ -193,7 +193,7 @@ export default function StockCorrectionsPage() {
               {problem ? <p className="text-sm text-destructive">{problem}</p> : null}
             </div>
           ) : null}
-          <div className="space-y-1">
+          <div className="space-y-1" data-tutorial-hint="stock-correction-note">
             <Label htmlFor="correction-note">{item && reasonCode ? "5." : "4."} Explain what happened</Label>
             <Textarea id="correction-note" rows={3} value={note} onChange={(e) => setNote(e.target.value)} disabled={!item}
               placeholder="For example: a tray of 100 eggs fell during offloading. Seen by the store supervisor." />
@@ -203,13 +203,14 @@ export default function StockCorrectionsPage() {
             <Checkbox checked={confirmed} onCheckedChange={(value) => setConfirmed(value === true)} disabled={!item} aria-label="Confirm the correction" />
             <span>I checked the store. This correction will be recorded under my name.</span>
           </label>
-          <div className="flex gap-2">
+          <div className="flex gap-2" data-tutorial-hint="stock-correction-save" aria-label="Record correction">
             <Button onClick={() => void submit()} disabled={!ready}>{saving ? "Recording…" : "Record correction"}</Button>
             <Button variant="outline" onClick={reset} disabled={saving}>Clear</Button>
           </div>
         </div>
         <section aria-labelledby="recent-corrections" className="space-y-3">
           <h2 id="recent-corrections" className="text-sm font-semibold">Recent corrections and adjustments</h2>
+          <div data-tutorial-hint="stock-correction-history" aria-label="Recent corrections">
           {history === null ? <p className="text-sm text-muted-foreground">Loading…</p>
             : history.length === 0 ? <p className="text-sm text-muted-foreground">No stock corrections yet.</p>
               : (
@@ -233,6 +234,7 @@ export default function StockCorrectionsPage() {
                   ))}
                 </ul>
               )}
+          </div>
         </section>
       </div>
     </PageShell>

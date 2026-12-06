@@ -138,6 +138,20 @@
     "hints": []
   },
   {
+    "route": "/ap/payments/pay",
+    "title": "Pay suppliers",
+    "description": "Record supplier payments in one sitting. Each supplier becomes its own payment, and nothing posts until you press Post.",
+    "sections": [],
+    "fields": [
+      "Supplier",
+      "Payment method",
+      "Bank account",
+      "Amount",
+      "Bill"
+    ],
+    "hints": []
+  },
+  {
     "route": "/ap/general-payments",
     "title": "General Payments",
     "description": "Payments that are not for supplier bills: contractors, services, fuel, petty bills, taxes",
@@ -147,6 +161,20 @@
       "Paid for (ledger account)",
       "Paid from",
       "Payment method"
+    ],
+    "hints": []
+  },
+  {
+    "route": "/ap/general-payments/new",
+    "title": "Record general payments",
+    "description": "Enter payments that are not supplier bills, such as contractors, services, fuel, petty bills and taxes. Nothing posts until you press Post.",
+    "sections": [],
+    "fields": [
+      "Paid to",
+      "Paid for (ledger account)",
+      "Paid from",
+      "Payment method",
+      "Amount"
     ],
     "hints": []
   },
@@ -280,6 +308,20 @@
     "description": "Receive payments and allocate to invoices",
     "sections": [],
     "fields": [],
+    "hints": []
+  },
+  {
+    "route": "/ar/payments/receive",
+    "title": "Receive payments",
+    "description": "Record money from one or many customers in one sitting. Each customer becomes its own receipt, and nothing posts until you press Post.",
+    "sections": [],
+    "fields": [
+      "Customer",
+      "Payment method",
+      "Bank account",
+      "Amount",
+      "Invoice"
+    ],
     "hints": []
   },
   {
@@ -2089,6 +2131,20 @@
     "description": "Review stock at the current product and warehouse scope.",
     "sections": [],
     "fields": [],
+    "hints": []
+  },
+  {
+    "route": "/inventory/stock-corrections",
+    "title": "Stock correction",
+    "description": "Record breakage, spoilage, loss or a count difference in one store when the shelf no longer matches the system.",
+    "sections": [],
+    "fields": [
+      "Store",
+      "Item",
+      "What happened",
+      "Quantity",
+      "Explanation"
+    ],
     "hints": []
   },
   {

@@ -433,7 +433,7 @@ export function SettlementBatchPage({ side, prefill }: { side: SettlementSide; p
         breadcrumbs={breadcrumbs}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <div role="radiogroup" aria-label="Entry mode" className="flex gap-1 rounded-lg border bg-muted/40 p-1">
+            <div role="radiogroup" aria-label="Entry mode" className="flex gap-1 rounded-lg border bg-muted/40 p-1" data-tutorial-hint="settlement-entry-mode">
               {(
                 [
                   { value: "fast", label: "Fast entry", icon: Icons.Zap },
@@ -528,13 +528,13 @@ export function SettlementBatchPage({ side, prefill }: { side: SettlementSide; p
           </div>
 
           {lines.length === 0 ? (
-            <div className="flex flex-col items-center gap-2 px-6 py-12 text-center">
+            <div className="flex flex-col items-center gap-2 px-6 py-12 text-center" data-tutorial-hint="settlement-batch" aria-label={`${page.nouns[0].toUpperCase() + page.nouns.slice(1)} to post`}>
               <Icons.Inbox className="h-8 w-8 text-muted-foreground/60" aria-hidden />
               <p className="text-sm font-medium">No {page.nouns} yet</p>
               <p className="max-w-sm text-sm text-muted-foreground">{page.emptyHint}</p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto" data-tutorial-hint="settlement-batch" aria-label={`${page.nouns[0].toUpperCase() + page.nouns.slice(1)} to post`}>
               <table className="w-full min-w-[860px] text-sm">
                 <thead className="bg-muted/40 text-xs text-muted-foreground">
                   <tr>
@@ -574,7 +574,7 @@ export function SettlementBatchPage({ side, prefill }: { side: SettlementSide; p
       </div>
 
       {lines.length > 0 ? (
-        <div className="sticky bottom-0 z-10 -mx-4 border-t bg-background/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6">
+        <div className="sticky bottom-0 z-10 -mx-4 border-t bg-background/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6" data-tutorial-hint="settlement-post">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-baseline gap-x-6 gap-y-1 text-sm">
               <span>

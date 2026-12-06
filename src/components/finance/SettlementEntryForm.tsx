@@ -427,7 +427,7 @@ export function SettlementEntryForm({
       </div>
 
       <div className="grid gap-4 p-4 sm:p-5 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-        <div className="space-y-4">
+        <div className="space-y-4" data-tutorial-hint="settlement-entry-details">
           <div className="space-y-1.5">
             <Label htmlFor={PARTY_FIELD_ID}>{Party}</Label>
             <AsyncSearchableSelect
@@ -578,7 +578,7 @@ export function SettlementEntryForm({
           </div>
         </div>
 
-        <div className="flex min-w-0 flex-col gap-3">
+        <div className="flex min-w-0 flex-col gap-3" data-tutorial-hint="settlement-allocations">
           <div className="flex flex-wrap items-end justify-between gap-2">
             <div className="min-w-0 flex-1">
               <Label>{Docs} this pays</Label>
