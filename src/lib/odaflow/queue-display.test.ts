@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { modernTradeArrival, orderTypeLabel, placerRoleLabel } from "./queue-display";
+import { isNewCustomerApprovalHold, modernTradeArrival, orderTypeLabel, placerRoleLabel } from "./queue-display";
 import type { OdaflowQueueItem } from "@/lib/api/odaflow-integration";
 
 function item(partial: Partial<OdaflowQueueItem> & Pick<OdaflowQueueItem, "eventType">): OdaflowQueueItem {
@@ -12,6 +12,17 @@ function item(partial: Partial<OdaflowQueueItem> & Pick<OdaflowQueueItem, "event
     ...partial,
   };
 }
+
+describe("isNewCustomerApprovalHold", () => {
+  it("matches the banner for a customer ERP still has to create", () => {
+    expect(
+      isNewCustomerApprovalHold(
+        "Customer is waiting for ERP approval. This order posts once the customer is approved."
+      )
+    ).toBe(true);
+    expect(isNewCustomerApprovalHold("Product not matched")).toBe(false);
+  });
+});
 
 describe("modernTradeArrival", () => {
   it("splits emailed LPOs from merchandiser and sales-rep supermarket orders", () => {

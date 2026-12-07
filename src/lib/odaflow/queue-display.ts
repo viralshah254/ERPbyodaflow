@@ -1,5 +1,12 @@
 import type { OdaflowQueueItem, OdaflowQueueOrderSummary } from "@/lib/api/odaflow-integration";
 
+const NEW_CUSTOMER_APPROVAL_HOLD = "Customer is waiting for ERP approval";
+
+/** True when the queue is holding the order until ERP creates this SFA customer. */
+export function isNewCustomerApprovalHold(text: string | undefined): boolean {
+  return (text ?? "").includes(NEW_CUSTOMER_APPROVAL_HOLD);
+}
+
 const WARNING_PREFIX = /^(Still unmatched in SFA\.|Unresolved:)\s*/;
 const LEGACY_AWAITING_ONLY =
   /^Still unmatched in SFA\.\s*ERP can match the customer and products here; the sales order is created when SFA finishes matching\.?$/i;

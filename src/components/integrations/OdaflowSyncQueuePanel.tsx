@@ -23,6 +23,7 @@ import {
   resolveCustomerLabel,
   resolveSalesRepName,
   resolveSalesRepPhone,
+  isNewCustomerApprovalHold,
   summarizeQueueWarning,
 } from "@/lib/odaflow/queue-display";
 
@@ -63,7 +64,11 @@ function mappingReason(mapping: NonNullable<OdaflowQueueItem["unresolvedMappings
 }
 
 function issueSummary(item: OdaflowQueueItem): string {
-  const mappings = item.unresolvedMappings ?? [];
+  const payload = item.rawPayload as { erpPartyId?: unknown } | undefined;
+  const customerAlreadyInErp = typeof payload?.erpPartyId === "string" && payload.erpPartyId.trim().length > 0;
+  const mappings = (item.unresolvedMappings ?? []).filter(
+    (mapping) => !(customerAlreadyInErp && mapping.type === "customer" && isNewCustomerApprovalHold(mapping.reason))
+  );
   const rawLines = (item.rawPayload as { lines?: Array<{ erpProductId?: string }> } | undefined)?.lines ?? [];
   const productUnresolvedIndexes = new Set(
     mappings
@@ -94,7 +99,9 @@ function issueSummary(item: OdaflowQueueItem): string {
   }
 
   if (parts.length > 0) return parts.join(" · ");
-  return summarizeQueueWarning(item.blockReason ?? "") || "Needs review";
+  const blockReason =
+    customerAlreadyInErp && isNewCustomerApprovalHold(item.blockReason) ? "" : (item.blockReason ?? "");
+  return summarizeQueueWarning(blockReason) || "Needs review";
 }
 
 function useDebouncedValue<T>(value: T, delayMs: number): T {
