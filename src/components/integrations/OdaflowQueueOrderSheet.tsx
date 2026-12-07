@@ -475,7 +475,8 @@ export function OdaflowQueueOrderSheet({
         odaflowProductId,
         line?.packSize,
         currentKind,
-        mappings
+        mappings,
+        { name: line?.productName, barcode: line?.barcode }
       );
       if (conflicts.length > 0) {
         applyProduct(lineIndex, null);
@@ -1051,6 +1052,7 @@ export function OdaflowQueueOrderSheet({
             : (conflictLine?.productName ?? "Unknown product")
         }
         odaflowPackSize={mappingConflict?.kind === "product" ? conflictLine?.packSize : undefined}
+        odaflowBarcode={mappingConflict?.kind === "product" ? conflictLine?.barcode : undefined}
         productConflictReason={
           mappingConflict?.kind === "product" ? mappingConflict.conflictReason : undefined
         }

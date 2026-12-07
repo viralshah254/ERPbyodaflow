@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { filterConflictingProductMappings, isSameOdaflowPackSize } from "./odaflow-mapping-utils";
+import {
+  filterConflictingProductMappings,
+  isSameLinkedSfaProduct,
+  isSameOdaflowPackSize,
+} from "./odaflow-mapping-utils";
 
 describe("odaflow pack size matching", () => {
   it("does not warn when the same size is written differently", () => {
@@ -24,6 +28,30 @@ describe("odaflow pack size matching", () => {
       expect(conflicts, group.join(" / ")).toHaveLength(0);
       expect(isSameOdaflowPackSize(group[0], group[1])).toBe(true);
     }
+  });
+
+  it("accepts the same product when the barcode already matches", () => {
+    const linked = {
+      externalId: "other-sfa-id",
+      odaflowName: "Family Cake",
+      odaflowBarcode: "6164000380474",
+      odaflowPackSize: "400G",
+    };
+    expect(
+      isSameLinkedSfaProduct({
+        currentExternalId: "this-order-line",
+        currentName: "family cake",
+        currentBarcode: "6164 000380474",
+        currentPackSize: "400 GM",
+        mapping: linked,
+      })
+    ).toBe(true);
+    expect(
+      filterConflictingProductMappings("this-order-line", "400 GM", undefined, [linked], {
+        name: "family cake",
+        barcode: "6164000380474",
+      })
+    ).toEqual([]);
   });
 
   it("still warns when the weights are actually different", () => {

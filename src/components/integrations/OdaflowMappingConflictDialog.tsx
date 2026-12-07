@@ -15,6 +15,7 @@ type Props = {
   erpLabel: string;
   odaflowLabel: string;
   odaflowPackSize?: string;
+  odaflowBarcode?: string;
   existingMappings: OdaflowErmLookupMapping[];
   productConflictReason?: "same_catalog" | "size_mismatch";
   onConfirmLink: () => void;
@@ -22,10 +23,11 @@ type Props = {
   onCreateNew?: () => void;
 };
 
-function formatSfaProductLabel(name: string, packSize?: string) {
-  const trimmed = name.trim();
-  if (packSize?.trim()) return `${trimmed} · ${packSize.trim()}`;
-  return trimmed;
+function formatSfaProductLabel(name: string, packSize?: string, barcode?: string) {
+  const parts = [name.trim(), packSize?.trim(), barcode?.trim()].filter(
+    (part): part is string => Boolean(part)
+  );
+  return parts.join(" · ");
 }
 
 function looksLikeRawId(value: string): boolean {
@@ -41,9 +43,23 @@ function readableSfaLabel(mapping: OdaflowErmLookupMapping): string | null {
   return null;
 }
 
+/** Name, then size, then barcode. A database id is never the label. */
+function matchedProductLabel(mapping: OdaflowErmLookupMapping): string | null {
+  const name = mapping.odaflowName?.trim();
+  const readableName = name && !looksLikeRawId(name) ? name : undefined;
+  if (readableName) {
+    return formatSfaProductLabel(readableName, mapping.odaflowPackSize, mapping.odaflowBarcode);
+  }
+  const barcode = mapping.odaflowBarcode?.trim();
+  if (barcode) return `Barcode ${barcode}`;
+  const fromDisplay = mapping.displayLabel?.trim();
+  if (fromDisplay && !looksLikeRawId(fromDisplay)) return fromDisplay;
+  return null;
+}
+
 function formatExistingMapping(mapping: OdaflowErmLookupMapping) {
   const kind = sfaProductKindLabel(mapping.sfaProductKind);
-  const base = readableSfaLabel(mapping) ?? mapping.externalId;
+  const base = matchedProductLabel(mapping) ?? "another Odaflow product";
   return kind ? `${base} (${kind})` : base;
 }
 
@@ -54,6 +70,7 @@ export function OdaflowMappingConflictDialog({
   erpLabel,
   odaflowLabel,
   odaflowPackSize,
+  odaflowBarcode,
   existingMappings,
   productConflictReason,
   onConfirmLink,
@@ -61,7 +78,7 @@ export function OdaflowMappingConflictDialog({
   onCreateNew,
 }: Props) {
   const entityWord = kind === "product" ? "product" : "customer";
-  const orderLineLabel = formatSfaProductLabel(odaflowLabel, odaflowPackSize);
+  const orderLineLabel = formatSfaProductLabel(odaflowLabel, odaflowPackSize, odaflowBarcode);
   const existingLabel =
     existingMappings.length === 1
       ? formatExistingMapping(existingMappings[0]!)

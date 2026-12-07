@@ -19,6 +19,8 @@ export function sfaProductKindLabel(kind?: SfaProductKind): string | undefined {
 export type ExistingProductMapping = {
   externalId: string;
   odaflowPackSize?: string;
+  odaflowName?: string;
+  odaflowBarcode?: string;
   sfaProductKind?: SfaProductKind;
 };
 
@@ -31,6 +33,45 @@ function normalizePackSizeLabel(value?: string): string {
   const sized = normalizeFmcgSize(trimmed);
   if (sized && CANONICAL_SIZE_RE.test(sized)) return sized.toLowerCase();
   return trimmed.toLowerCase().replace(/\s+/g, "");
+}
+
+function plainLabel(value?: string): string {
+  return (value ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+function plainBarcode(value?: string): string {
+  return (value ?? "").replace(/\s+/g, "");
+}
+
+/**
+ * The ERP product is already this SFA product: same id, same barcode, or the same name and size.
+ * That pick is accepted. It is not an error.
+ */
+export function isSameLinkedSfaProduct(input: {
+  currentExternalId?: string;
+  currentName?: string;
+  currentBarcode?: string;
+  currentPackSize?: string;
+  mapping: ExistingProductMapping;
+}): boolean {
+  const currentId = input.currentExternalId?.trim();
+  if (currentId && input.mapping.externalId === currentId) return true;
+
+  const currentBarcode = plainBarcode(input.currentBarcode);
+  const mappedBarcode = plainBarcode(input.mapping.odaflowBarcode);
+  if (currentBarcode && mappedBarcode && currentBarcode === mappedBarcode) return true;
+
+  const currentName = plainLabel(input.currentName);
+  const mappedName = plainLabel(input.mapping.odaflowName);
+  if (
+    currentName &&
+    mappedName &&
+    currentName === mappedName &&
+    isSameOdaflowPackSize(input.currentPackSize, input.mapping.odaflowPackSize)
+  ) {
+    return true;
+  }
+  return false;
 }
 
 /** True when sizes match, or when either side is unknown. */
@@ -50,10 +91,21 @@ export function filterConflictingProductMappings(
   currentExternalId: string,
   currentPackSize: string | undefined,
   _currentKind: SfaProductKind | undefined,
-  existing: ExistingProductMapping[]
+  existing: ExistingProductMapping[],
+  current?: { name?: string; barcode?: string }
 ): ExistingProductMapping[] {
   return existing.filter((mapping) => {
-    if (mapping.externalId === currentExternalId) return false;
+    if (
+      isSameLinkedSfaProduct({
+        currentExternalId,
+        currentName: current?.name,
+        currentBarcode: current?.barcode,
+        currentPackSize,
+        mapping,
+      })
+    ) {
+      return false;
+    }
     return !isSameOdaflowPackSize(currentPackSize, mapping.odaflowPackSize);
   });
 }
