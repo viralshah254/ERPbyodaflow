@@ -223,7 +223,6 @@ export function OdaflowQueueOrderSheet({
   const [draftHydrated, setDraftHydrated] = React.useState(false);
   const [pricingReminderDismissed, setPricingReminderDismissed] = React.useState(false);
   /** True while ERM conflict lookup runs after customer pick — keeps the UI responsive. */
-  const [checkingCustomer, setCheckingCustomer] = React.useState(false);
   /** Line indexes currently checking product ERM conflicts. */
   const [checkingProductLines, setCheckingProductLines] = React.useState<Set<number>>(() => new Set());
   const deepLinkAppliedRef = React.useRef(false);
@@ -369,7 +368,6 @@ export function OdaflowQueueOrderSheet({
       setLinePacking({});
       setMappingConflict(null);
       setPricingReminderDismissed(false);
-      setCheckingCustomer(false);
       setCheckingProductLines(new Set());
     }
   }, [open, queueId, load]);
@@ -447,29 +445,10 @@ export function OdaflowQueueOrderSheet({
     return page.items.map((p: ProductRow) => toProductOption(p));
   }, []);
 
-  async function checkCustomerMapping(option: AsyncSearchableSelectOption | null) {
-    if (!option || !order?.odaflowCustomerId) {
-      applyCustomer(option);
-      return;
-    }
-    // Optimistic: show the pick immediately so the dropdown does not look stuck.
+  function checkCustomerMapping(option: AsyncSearchableSelectOption | null) {
+    // An ERP customer that is already linked is the customer for this order.
+    // Keep the pick. Do not clear it or ask for a new customer.
     applyCustomer(option);
-    setCheckingCustomer(true);
-    try {
-      const { mappings } = await lookupOdaflowErmByEntityId({
-        entityType: "party",
-        entityId: option.id,
-      });
-      const others = mappings.filter((m) => m.externalId !== order.odaflowCustomerId);
-      if (others.length > 0) {
-        applyCustomer(null);
-        setMappingConflict({ kind: "customer", option, existingMappings: others });
-      }
-    } catch {
-      /* proceed without blocking — selection already applied */
-    } finally {
-      setCheckingCustomer(false);
-    }
   }
 
   async function checkProductMapping(lineIndex: number, option: AsyncSearchableSelectOption | null) {
@@ -518,7 +497,7 @@ export function OdaflowQueueOrderSheet({
     }
   }
 
-  const mappingCheckBusy = checkingCustomer || checkingProductLines.size > 0;
+  const mappingCheckBusy = checkingProductLines.size > 0;
   const customerReady = Boolean(erpPartyId);
   const allProductsReady = order?.lines.every((line) => Boolean(lineProducts[line.index]?.id)) ?? false;
   const extraLinesReady = extraLines.every((line) => Boolean(line.product?.id) && line.qty >= 1);
@@ -724,7 +703,7 @@ export function OdaflowQueueOrderSheet({
                   onValueChange={(id) => {
                     if (!id) applyCustomer(null);
                   }}
-                  onOptionSelect={(opt) => void checkCustomerMapping(opt)}
+                  onOptionSelect={(opt) => checkCustomerMapping(opt)}
                   loadOptions={loadCustomerOptions}
                   minSearchLength={0}
                   searchDebounceMs={200}
@@ -732,7 +711,7 @@ export function OdaflowQueueOrderSheet({
                   searchPlaceholder="Search customers…"
                   emptyMessage="No customers found."
                   allowClear
-                  disabled={checkingCustomer || submitting}
+                  disabled={submitting}
                   triggerClassName={order.customerNeedsMatch ? "border-amber-300" : undefined}
                   onCreateNew={goCreateCustomer}
                   createNewLabel="Add new customer"
@@ -757,12 +736,6 @@ export function OdaflowQueueOrderSheet({
                     }
                   />
                 </div>
-                {checkingCustomer ? (
-                  <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <Icons.Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
-                    Checking customer mapping…
-                  </p>
-                ) : null}
               </div>
 
               <div className="space-y-2">
