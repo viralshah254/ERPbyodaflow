@@ -28,13 +28,22 @@ function formatSfaProductLabel(name: string, packSize?: string) {
   return trimmed;
 }
 
+function looksLikeRawId(value: string): boolean {
+  return /^[a-f0-9]{24}$/i.test(value.trim());
+}
+
+/** A shop name. A database id is not something to show in this warning. */
+function readableSfaLabel(mapping: OdaflowErmLookupMapping): string | null {
+  const named = mapping.odaflowName?.trim();
+  if (named && !looksLikeRawId(named)) return formatSfaProductLabel(named, mapping.odaflowPackSize);
+  const label = mapping.displayLabel?.trim();
+  if (label && !looksLikeRawId(label)) return label;
+  return null;
+}
+
 function formatExistingMapping(mapping: OdaflowErmLookupMapping) {
   const kind = sfaProductKindLabel(mapping.sfaProductKind);
-  const base =
-    mapping.displayLabel ??
-    (mapping.odaflowName
-      ? formatSfaProductLabel(mapping.odaflowName, mapping.odaflowPackSize)
-      : mapping.externalId);
+  const base = readableSfaLabel(mapping) ?? mapping.externalId;
   return kind ? `${base} (${kind})` : base;
 }
 
@@ -57,6 +66,10 @@ export function OdaflowMappingConflictDialog({
     existingMappings.length === 1
       ? formatExistingMapping(existingMappings[0]!)
       : existingMappings.map(formatExistingMapping).join(", ");
+  const existingCustomerName = existingMappings
+    .map((mapping) => readableSfaLabel(mapping))
+    .filter((name): name is string => Boolean(name))
+    .join(", ");
 
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -113,8 +126,14 @@ export function OdaflowMappingConflictDialog({
               ) : (
                 <>
                   <p>
-                    <span className="font-medium text-foreground">{erpLabel}</span> is already matched to Odaflow SFA
-                    customer <span className="font-medium text-foreground">{existingLabel}</span>.
+                    <span className="font-medium text-foreground">{erpLabel}</span> is already matched to{" "}
+                    {existingCustomerName ? (
+                      <>
+                        <span className="font-medium text-foreground">{existingCustomerName}</span> in Odaflow.
+                      </>
+                    ) : (
+                      <>another customer in Odaflow.</>
+                    )}
                   </p>
                   <p>
                     You are linking order customer{" "}
