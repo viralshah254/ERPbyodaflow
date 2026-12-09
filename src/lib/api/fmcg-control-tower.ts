@@ -29,6 +29,8 @@ export type FmcgControlTowerSnapshot = {
     overdueOpenPeriods: number;
   };
   exceptions: FmcgControlTowerException[];
+  /** Open commercial issues. Absent until the control-tower snapshot includes the count. */
+  commercialOpenIssues?: number;
 };
 
 export async function fetchFmcgControlTower(params: {

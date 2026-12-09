@@ -14,7 +14,8 @@ import {
 } from "@/lib/api/fmcg-control-tower";
 import { fetchDocumentListPageApi } from "@/lib/api/documents";
 import { useNavCounts } from "@/lib/use-nav-counts";
-import { canonicalIndustryTemplateId } from "@/config/industry";
+import { canonicalIndustryTemplateId, isPlantCatalogueTemplate } from "@/config/industry";
+import { odaflowHubWebUrl } from "@/lib/auth/odaflow-hub";
 import { useOrgContextStore } from "@/stores/orgContextStore";
 import { formatMoney } from "@/lib/money";
 import { useHasPermission } from "@/lib/rbac/use-write-guard";
@@ -42,6 +43,13 @@ function documentWorkHref(href: string): string {
   return href;
 }
 
+/** The snapshot count when it is a whole number. A missing field is not zero. */
+function commercialOpenIssueCount(snapshot: FmcgControlTowerSnapshot): number | null {
+  const value = snapshot.commercialOpenIssues;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 0) return null;
+  return value;
+}
+
 const categoryIcon: Record<FmcgControlTowerException["category"], React.ElementType> = {
   DOCUMENT: Icons.FileWarning,
   QUALITY: Icons.ShieldAlert,
@@ -67,6 +75,7 @@ export function FmcgControlTower({
   const navCounts = useNavCounts();
   const templateId = useOrgContextStore((s) => s.templateId);
   const bakery = canonicalIndustryTemplateId(templateId) === "fmcg-bakery";
+  const plantCatalogue = isPlantCatalogueTemplate(templateId);
   const productionHref = bakery ? "/manufacturing/production-plan" : "/manufacturing/work-orders";
 
   React.useEffect(() => {
@@ -185,6 +194,8 @@ export function FmcgControlTower({
         bakery={bakery}
       />
 
+      {plantCatalogue ? <CommercialIssuesCard count={commercialOpenIssueCount(snapshot)} /> : null}
+
       <section className="space-y-3" data-tutorial-hint="fmcg-control-tower-kpis">
         <div>
           <h2 className="text-base font-semibold">Books, stock, and close</h2>
@@ -301,6 +312,31 @@ export function FmcgControlTower({
         </CardContent>
       </Card>
     </div>
+  );
+}
+
+function CommercialIssuesCard({ count }: { count: number | null }) {
+  const href = `${odaflowHubWebUrl()}/manufacturer/commercial`;
+  return (
+    <Card data-tutorial-hint="fmcg-control-tower-commercial" role="region" aria-label="Commercial">
+      <CardHeader>
+        <CardTitle className="text-base">Commercial</CardTitle>
+        <CardDescription>
+          {count == null ? "Open issues could not be loaded." : "Open commercial issues"}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-wrap items-center justify-between gap-3">
+        {count == null ? null : (
+          <p className="text-3xl font-semibold tabular-nums tracking-tight">{count}</p>
+        )}
+        <Button variant="outline" size="sm" asChild>
+          <a href={href}>
+            Commercial
+            <Icons.ArrowRight className="ml-2 h-4 w-4" />
+          </a>
+        </Button>
+      </CardContent>
+    </Card>
   );
 }
 
