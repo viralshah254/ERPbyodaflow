@@ -33,6 +33,7 @@ import { toast } from "sonner";
 import { SfaSalesRepsField, type PickedSalesRep } from "@/components/sales/SfaSalesRepPicker";
 import { AsyncSearchableSelect, type AsyncSearchableSelectOption } from "@/components/ui/async-searchable-select";
 import { JoyCrateTable, useCrateDrafts, type CrateTableRow } from "@/components/warehouse/JoyCrateTable";
+import { JoyProductOrdersDialog, type ProductOrderPreview } from "@/components/warehouse/JoyProductOrdersDialog";
 import { crateSheetDirty, productCrateChanges, sortByJoySku } from "@/lib/warehouse/joy-crates";
 
 function roundQty(n: number): number {
@@ -277,44 +278,48 @@ function ordersOnNote(note: JoyLoadNote): LoadOrder[] {
   return [...seen.values()].sort((a, b) => a.number.localeCompare(b.number, undefined, { numeric: true }));
 }
 
-function ordersOnRoute(route: JoyWaitingRoute): LoadOrder[] {
-  return route.orders.map((order) => ({
-    id: order.id,
-    number: order.number,
-    customer: order.customerName,
-    salesRep: order.salesRepName,
-    branch: order.branchName,
-    when: order.orderedAt,
+function quantityLock(result?: JoyLoadNote["results"][number]): Pick<ProductOrderPreview, "locked" | "lockReason"> {
+  if (result?.invoiceId) {
+    return { locked: true, lockReason: result.invoiceNumber ? `Invoice ${result.invoiceNumber} already exists.` : "An invoice already exists." };
+  }
+  if (result?.deliveryNoteId) {
+    return { locked: true, lockReason: result.deliveryNoteNumber ? `Delivery note ${result.deliveryNoteNumber} already exists.` : "A delivery note already exists." };
+  }
+  return { locked: false };
+}
+
+function ordersForNoteProduct(note: JoyLoadNote, productId: string): ProductOrderPreview[] {
+  const line = note.lines.find((row) => row.productId === productId);
+  if (!line) return [];
+  const results = new Map(note.results.map((row) => [row.salesOrderId, row]));
+  return line.allocations.map((row) => ({
+    salesOrderId: row.salesOrderId,
+    number: row.salesOrderNumber,
+    customer: row.customerName,
+    salesRep: row.salesRepName,
+    lineId: row.lineId,
+    quantity: row.orderedQty,
+    ...quantityLock(results.get(row.salesOrderId)),
   }));
 }
 
-function OrderRoster({ orders, hint }: { orders: LoadOrder[]; hint?: string }) {
-  if (!orders.length) return null;
-  return (
-    <div className="space-y-1.5">
-      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Sales orders</p>
-      {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
-      <ul className="divide-y divide-border/80 overflow-hidden rounded-lg border bg-muted/10">
-        {orders.map((order) => {
-          const detail = [order.salesRep, order.branch, order.when ? formatWhen(order.when) : ""].filter(Boolean).join(" · ");
-          return (
-            <li key={order.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-sm">
-              <div className="min-w-0">
-                <p className="font-medium leading-snug">{order.customer}</p>
-                {detail ? <p className="mt-0.5 text-xs text-muted-foreground">{detail}</p> : null}
-              </div>
-              <Link
-                className="shrink-0 rounded-md border border-border/80 bg-background px-2 py-0.5 font-mono text-xs font-medium text-primary transition-colors hover:bg-muted/40"
-                href={`/docs/sales-order/${encodeURIComponent(order.id)}`}
-              >
-                {order.number}
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
-    </div>
-  );
+function ordersForWaitingProduct(route: JoyWaitingRoute, productId: string): ProductOrderPreview[] {
+  const rows: ProductOrderPreview[] = [];
+  for (const order of route.orders) {
+    for (const line of order.lines) {
+      if (line.productId !== productId) continue;
+      rows.push({
+        salesOrderId: order.id,
+        number: order.number,
+        customer: order.customerName,
+        salesRep: order.salesRepName,
+        lineId: line.lineId,
+        quantity: line.quantity,
+        locked: false,
+      });
+    }
+  }
+  return rows;
 }
 
 type LoadedLine = JoyLoadNote["lines"][number];
@@ -328,16 +333,30 @@ function LoadedQtyBadge({ qty, unit }: { qty: number; unit?: string }) {
   );
 }
 
+function ProductOrderLink({ name, onClick }: { name: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      className={`text-left text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary ${CAPS_ON_PRODUCT_CLASS}`}
+      onClick={onClick}
+    >
+      {name}
+    </button>
+  );
+}
+
 function LoadedProductsPanel({
   title,
   lines,
   tone = "neutral",
   collapsible = false,
+  onProduct,
 }: {
   title: string;
   lines: Array<{ line: LoadedLine; loaded: number }>;
   tone?: "neutral" | "attention";
   collapsible?: boolean;
+  onProduct?: (productId: string) => void;
 }) {
   if (!lines.length) return null;
   const shell =
@@ -360,7 +379,13 @@ function LoadedProductsPanel({
             {line.sku ? (
               <p className="text-[11px] font-medium leading-none text-muted-foreground">SKU {line.sku}</p>
             ) : null}
-            <p className={`text-sm leading-snug ${line.sku ? "mt-1" : ""} ${CAPS_ON_PRODUCT_CLASS}`}>{line.name}</p>
+            {onProduct ? (
+              <p className={line.sku ? "mt-1" : ""}>
+                <ProductOrderLink name={line.name} onClick={() => onProduct(line.productId)} />
+              </p>
+            ) : (
+              <p className={`text-sm leading-snug ${line.sku ? "mt-1" : ""} ${CAPS_ON_PRODUCT_CLASS}`}>{line.name}</p>
+            )}
           </div>
         </li>
       ))}
@@ -485,6 +510,7 @@ function WaitingRouteCard({
   route,
   trucks,
   canLoad,
+  canEditOrders,
   activeNote,
   focused,
   onChanged,
@@ -492,6 +518,7 @@ function WaitingRouteCard({
   route: JoyWaitingRoute;
   trucks: string[];
   canLoad: boolean;
+  canEditOrders: boolean;
   activeNote?: JoyLoadNote;
   focused?: boolean;
   onChanged: () => Promise<void>;
@@ -523,6 +550,8 @@ function WaitingRouteCard({
   }));
   const [crateDrafts, setCrateDraft] = useCrateDrafts(crateRows);
   const [crateBusy, setCrateBusy] = React.useState(false);
+  const [openProductId, setOpenProductId] = React.useState<string | null>(null);
+  const openProduct = route.products.find((product) => product.productId === openProductId) ?? null;
   const crateChanges = productCrateChanges(crateRows, crateDrafts);
   const saveCrates = () => {
     if (!crateChanges.ok) {
@@ -548,7 +577,6 @@ function WaitingRouteCard({
         </p>
       </CardHeader>
       <CardContent className="space-y-4">
-        <OrderRoster orders={ordersOnRoute(route)} />
         <JoyCrateTable
           rows={crateRows}
           drafts={crateDrafts}
@@ -557,6 +585,17 @@ function WaitingRouteCard({
           onDraft={setCrateDraft}
           onSaveProducts={canLoad ? saveCrates : undefined}
           saveDisabled={!crateChanges.ok || crateChanges.items.length === 0}
+          onProduct={setOpenProductId}
+        />
+        <JoyProductOrdersDialog
+          open={openProduct != null}
+          onOpenChange={(next) => { if (!next) setOpenProductId(null); }}
+          productName={openProduct?.name ?? ""}
+          sku={openProduct?.sku}
+          unit={openProduct?.unit}
+          orders={openProduct ? ordersForWaitingProduct(route, openProduct.productId) : []}
+          canEdit={canEditOrders}
+          onSaved={onChanged}
         />
         {activeNote ? (
           <p className="rounded-md border bg-muted/50 p-3 text-sm">
@@ -688,7 +727,7 @@ function RouteStoreProblemPanel({ note, problem }: { note: JoyLoadNote; problem:
   );
 }
 
-function FinanceNoteCard({ note, canFinance, onChanged }: { note: JoyLoadNote; canFinance: boolean; onChanged: () => Promise<void> }) {
+function FinanceNoteCard({ note, canFinance, canEdit, onChanged }: { note: JoyLoadNote; canFinance: boolean; canEdit: boolean; onChanged: () => Promise<void> }) {
   const router = useRouter();
   const [qty, setQty] = React.useState<Record<string, string>>({});
   const [busyPlan, setBusyPlan] = React.useState<JoyLoadDocumentPlan | null>(null);
@@ -724,6 +763,8 @@ function FinanceNoteCard({ note, canFinance, onChanged }: { note: JoyLoadNote; c
   );
   const canSubmit = ready && ((!mappingIssues.length && !valuationIssues.length) || allocationChanged);
   const completed = note.results.filter((row) => row.stockIssued).length;
+  const [openProductId, setOpenProductId] = React.useState<string | null>(null);
+  const openLine = note.lines.find((line) => line.productId === openProductId) ?? null;
   return (
     <Card id={`note-${note.id}`}>
       <LoadNoteHeader
@@ -738,7 +779,16 @@ function FinanceNoteCard({ note, canFinance, onChanged }: { note: JoyLoadNote; c
         }
       />
       <CardContent className="space-y-4">
-        <OrderRoster orders={ordersOnNote(note)} />
+        <JoyProductOrdersDialog
+          open={openLine != null}
+          onOpenChange={(next) => { if (!next) setOpenProductId(null); }}
+          productName={openLine?.name ?? ""}
+          sku={openLine?.sku}
+          unit={openLine?.unit}
+          orders={openLine ? ordersForNoteProduct(note, openLine.productId) : []}
+          canEdit={canEdit}
+          onSaved={onChanged}
+        />
         {routeNeedsReview && (
           <p className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
             DISPATCH is listed as the route for this load. Confirm the delivery route on the sales order before the truck leaves.
@@ -872,16 +922,16 @@ function FinanceNoteCard({ note, canFinance, onChanged }: { note: JoyLoadNote; c
           </p>
         )}
         {fullLines.length ? (
-          <LoadedProductsPanel title="Loaded in full" lines={fullLines} collapsible />
+          <LoadedProductsPanel title="Loaded in full" lines={fullLines} collapsible onProduct={setOpenProductId} />
         ) : null}
         {shortLines.map(({ line, loaded, allocations, gap, invalid }) => {
           const matched = !invalid && Math.abs(gap) < 0.0001;
           return (
             <div key={line.productId} className="overflow-hidden rounded-md border">
               <div className="flex flex-wrap items-baseline justify-between gap-2 bg-muted/50 px-3 py-2">
-                <p className={`text-sm font-medium ${CAPS_ON_PRODUCT_CLASS}`}>
-                  {line.sku ? `${line.sku} · ` : ""}
-                  {line.name}
+                <p className="text-sm font-medium">
+                  {line.sku ? <span className="text-muted-foreground">{line.sku} · </span> : null}
+                  <ProductOrderLink name={line.name} onClick={() => setOpenProductId(line.productId)} />
                 </p>
                 <p className="text-sm tabular-nums">
                   Ordered {line.orderedQty} · loaded <span className="font-semibold">{loaded} {line.unit}</span>
@@ -1054,12 +1104,14 @@ function ConfirmedNoteCard({
   note,
   canLoad,
   canFinance,
+  canEditOrders,
   onChanged,
   onCancelled,
 }: {
   note: JoyLoadNote;
   canLoad: boolean;
   canFinance: boolean;
+  canEditOrders: boolean;
   onChanged: () => Promise<void>;
   onCancelled?: () => void;
 }) {
@@ -1077,6 +1129,8 @@ function ConfirmedNoteCard({
   }));
   const [crateDrafts, setCrateDraft] = useCrateDrafts(crateRows);
   const [crateBusy, setCrateBusy] = React.useState(false);
+  const [openProductId, setOpenProductId] = React.useState<string | null>(null);
+  const openLine = note.lines.find((line) => line.productId === openProductId) ?? null;
   const crateChanges = productCrateChanges(crateRows, crateDrafts);
   const saveCrates = () => {
     if (!crateChanges.ok) {
@@ -1158,10 +1212,6 @@ function ConfirmedNoteCard({
     <Card id={`note-${note.id}`} className="min-w-0">
       <LoadNoteHeader note={note} routeHint={`Picked from ${placeLabel(note.fulfilmentWarehouseName)}`} />
       <CardContent className="space-y-4">
-        <OrderRoster
-          orders={orders}
-          hint="Open a sales order to add a forgotten product or change a quantity."
-        />
         <JoyCrateTable
           rows={crateRows}
           drafts={crateDrafts}
@@ -1170,6 +1220,17 @@ function ConfirmedNoteCard({
           onDraft={setCrateDraft}
           onSaveProducts={canLoad ? saveCrates : undefined}
           saveDisabled={!crateChanges.ok || crateChanges.items.length === 0}
+          onProduct={setOpenProductId}
+        />
+        <JoyProductOrdersDialog
+          open={openLine != null}
+          onOpenChange={(next) => { if (!next) setOpenProductId(null); }}
+          productName={openLine?.name ?? ""}
+          sku={openLine?.sku}
+          unit={openLine?.unit}
+          orders={openLine ? ordersForNoteProduct(note, openLine.productId) : []}
+          canEdit={canEditOrders}
+          onSaved={onChanged}
         />
         <div className="flex flex-wrap items-center gap-3">
           <Button variant="outline" size="sm" disabled={crateBusy} onClick={printList}>
@@ -1301,7 +1362,6 @@ function ReadyToLeaveCard({ note, canLoad, onChanged }: { note: JoyLoadNote; can
     <Card id={`note-${note.id}`}>
       <LoadNoteHeader note={note} routeHint="Ready to leave" />
       <CardContent className="space-y-3">
-        <OrderRoster orders={ordersOnNote(note)} />
         <div className="space-y-1 text-sm">
           {note.results.map((row) => (
             <div key={row.salesOrderId} className="flex flex-wrap gap-3">
@@ -1352,7 +1412,6 @@ function LeftTodayCard({ note }: { note: JoyLoadNote }) {
     <Card id={`note-${note.id}`}>
       <LoadNoteHeader note={note} routeHint="Left today" titleClassName="text-base" headerClassName="space-y-2 py-4" />
       <CardContent className="space-y-3 pb-4 text-sm">
-        <OrderRoster orders={ordersOnNote(note)} />
         {note.documentPlan === "delivery_note" ? (
           <p className="text-muted-foreground">Invoices are on standby. Open a delivery note and create the invoice whenever you are ready.</p>
         ) : null}
@@ -1448,6 +1507,7 @@ function JoyRouteLoadsInner() {
   const focusNote = params.get("note") ?? "";
   const step = params.get("step");
   const canLoad = useHasPermission("inventory.write");
+  const canSell = useHasPermission("sales.write");
   const [data, setData] = React.useState<JoyLoadNotes | null>(null);
 
   const reload = React.useCallback(async () => {
@@ -1500,6 +1560,7 @@ function JoyRouteLoadsInner() {
                 route={route}
                 trucks={data.trucks}
                 canLoad={canLoad}
+                canEditOrders={canLoad || canSell}
                 onChanged={reload}
                 focused={route.warehouseId === focusWarehouse}
                 activeNote={data.notes.find((note) => note.routeWarehouseId === route.warehouseId &&
@@ -1667,12 +1728,13 @@ export function JoyLoaderNote({ noteId }: { noteId: string }) {
       {note.status !== "CANCELLED" ? <LoadProgress note={note} /> : null}
       <LoadNoteSalesReps note={note} canEdit={canLoad || canSell} onSaved={reload} />
       {note.status === "AWAITING_FINANCE" || note.status === "INVOICING" ? (
-        <FinanceNoteCard note={note} canFinance={canFinance} onChanged={reload} />
+        <FinanceNoteCard note={note} canFinance={canFinance} canEdit={canLoad || canSell} onChanged={reload} />
       ) : note.status === "OPEN" || note.status === "CONFIRMED" ? (
         <ConfirmedNoteCard
           note={note}
           canLoad={canLoad}
           canFinance={canFinance}
+          canEditOrders={canLoad || canSell}
           onChanged={reload}
           onCancelled={() => router.push("/warehouse/route-pick-lists")}
         />

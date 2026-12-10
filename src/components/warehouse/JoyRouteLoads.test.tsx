@@ -14,7 +14,15 @@ const api = vi.hoisted(() => ({
     sourceWarehouseId?: string;
     sourceWarehouseName?: string;
     orderCount: number;
-    orders: Array<{ id: string; number: string; customerName: string; branchName: string; orderedAt?: string; lines: [] }>;
+    orders: Array<{
+      id: string;
+      number: string;
+      customerName: string;
+      branchName: string;
+      salesRepName?: string;
+      orderedAt?: string;
+      lines: Array<{ lineId: string; productId: string; name: string; quantity: number }>;
+    }>;
     products: Array<{ productId: string; sku?: string; name: string; orderedQty: number; availableQty?: number; shortQty?: number; piecesPerCrate?: number | null }>;
     salesReps?: Array<{ id: string; name: string; phone?: string }>;
   }>,
@@ -45,6 +53,7 @@ vi.mock("@/lib/api/joy-dispatch", () => ({
   saveJoyCrateSizes: vi.fn().mockResolvedValue({ saved: 0 }),
   setJoyLoadCrateSizes: vi.fn().mockResolvedValue({}),
   printJoyLoadNotePdf: vi.fn(),
+  setJoyOrderLineQuantity: vi.fn(),
 }));
 vi.mock("@/lib/api/sfa-sales-reps", () => ({
   fetchSfaSalesReps: vi.fn().mockResolvedValue({ reps: [], areas: [] }),
@@ -174,12 +183,15 @@ it("shows the order and customer on the loader note page", async () => {
     results: [],
   }];
   render(<JoyLoaderNote noteId="n1" />);
-  expect(await screen.findByRole("link", { name: "500013" })).toHaveAttribute("href", "/docs/sales-order/so-2");
-  expect(screen.getByText("Naivas Embu")).toBeVisible();
-  expect(screen.getByRole("heading", { name: "KBT 749H" })).toBeVisible();
+  expect(await screen.findByRole("heading", { name: "KBT 749H" })).toBeVisible();
+  expect(screen.queryByText("Sales orders")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "JOY QUEEN CAKES 4PCS (135 GMS)" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByRole("link", { name: "500013" })).toHaveAttribute("href", "/docs/sales-order/so-2");
+  expect(within(dialog).getByText("Naivas Embu")).toBeVisible();
 });
 
-it("shows the customer, sales rep, and a link to the sales order on a created pick list", async () => {
+it("shows who ordered a product, and locks the quantity after an invoice", async () => {
   api.notes = [{
     id: "n1",
     number: "LDN-0006",
@@ -211,13 +223,79 @@ it("shows the customer, sales rep, and a link to the sales order on a created pi
     }],
     results: [],
   }];
+  access.write = true;
   render(<JoyLoaderNote noteId="n1" />);
-  expect((await screen.findAllByText("POWERSTAR EXPRESS LTD")).length).toBeGreaterThan(0);
-  expect(screen.getAllByText("PETER NYAMWANGE").length).toBeGreaterThan(0);
-  const links = screen.getAllByRole("link", { name: "SO0056" });
-  expect(links.length).toBeGreaterThan(0);
-  expect(links[0]).toHaveAttribute("href", "/docs/sales-order/so-56");
-  expect(screen.getByText("Open a sales order to add a forgotten product or change a quantity.")).toBeVisible();
+  expect(screen.queryByText("Open a sales order to add a forgotten product or change a quantity.")).toBeNull();
+  fireEvent.click(await screen.findByRole("button", { name: "JOY QUEEN CAKES 4PCS (135 GMS)" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByText("POWERSTAR EXPRESS LTD")).toBeVisible();
+  expect(within(dialog).getByText("PETER NYAMWANGE")).toBeVisible();
+  expect(within(dialog).getByRole("link", { name: "SO0056" })).toHaveAttribute("href", "/docs/sales-order/so-56");
+  expect(within(dialog).getByRole("textbox", { name: "Quantity for POWERSTAR EXPRESS LTD" })).toHaveValue("56");
+});
+
+it("keeps the quantity read-only once the order has an invoice", async () => {
+  access.write = true;
+  api.notes = [{
+    id: "n1",
+    number: "LDN-0006",
+    date: "2026-12-10T19:43:00.000Z",
+    status: "CONFIRMED",
+    truck: "KDS 368F",
+    routeWarehouseId: "meru",
+    routeWarehouseName: "TR FRIDAY",
+    fulfilmentWarehouseName: "DISPATCH",
+    salesOrderIds: ["so-56"],
+    lines: [{
+      productId: "p1",
+      sku: "1",
+      name: "JOY QUEEN CAKES 4PCS (135 GMS)",
+      unit: "EA",
+      orderedQty: 56,
+      loadedQty: 56,
+      allocations: [{
+        salesOrderId: "so-56",
+        salesOrderNumber: "SO0056",
+        customerName: "POWERSTAR EXPRESS LTD",
+        salesRepName: "PETER NYAMWANGE",
+        lineId: "l1",
+        orderedQty: 56,
+        invoiceQty: 56,
+      }],
+    }],
+    results: [{ salesOrderId: "so-56", invoiceId: "inv-1", invoiceNumber: "INV-9" }],
+  }];
+  render(<JoyLoaderNote noteId="n1" />);
+  fireEvent.click(await screen.findByRole("button", { name: "JOY QUEEN CAKES 4PCS (135 GMS)" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByText("Invoice INV-9 already exists.")).toBeVisible();
+  expect(within(dialog).queryByRole("textbox", { name: "Quantity for POWERSTAR EXPRESS LTD" })).toBeNull();
+  expect(within(dialog).getByRole("link", { name: "SO0056" })).toBeVisible();
+});
+
+it("opens the customers for a product before the pick list exists", async () => {
+  access.write = true;
+  api.waiting = [{
+    warehouseId: "meru",
+    warehouseName: "MERU",
+    orderCount: 1,
+    orders: [{
+      id: "so-9",
+      number: "SO0009",
+      customerName: "POWERSTAR EXPRESS LTD",
+      branchName: "",
+      salesRepName: "MARTIN ABONGO OUMA",
+      lines: [{ lineId: "l9", productId: "p1", name: "JOY QUEEN CAKES", quantity: 24 }],
+    }],
+    products: [{ productId: "p1", sku: "1", name: "JOY QUEEN CAKES", orderedQty: 24 }],
+  }];
+  render(<JoyRouteLoads />);
+  fireEvent.click(await screen.findByRole("button", { name: "JOY QUEEN CAKES" }));
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByText("POWERSTAR EXPRESS LTD")).toBeVisible();
+  expect(within(dialog).getByText("MARTIN ABONGO OUMA")).toBeVisible();
+  expect(within(dialog).getByRole("link", { name: "SO0009" })).toHaveAttribute("href", "/docs/sales-order/so-9");
+  expect(within(dialog).getByRole("textbox", { name: "Quantity for POWERSTAR EXPRESS LTD" })).toHaveValue("24");
 });
 
 it("offers a delivery note only beside an invoice and delivery note on a full finance load", async () => {
