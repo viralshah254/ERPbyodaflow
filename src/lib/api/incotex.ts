@@ -24,6 +24,7 @@ export async function fetchIncotexMonitorApi(opts?: {
   typeKey?: IncotexSignableDocType | "all";
   provider?: "all" | "incotex" | "etims_oscu";
   customerPin?: CustomerPinFilter;
+  search?: string;
   limit?: number;
   offset?: number;
 }): Promise<{ items: IncotexMonitorRow[]; total: number; customerPinEnabled?: boolean }> {
@@ -32,6 +33,7 @@ export async function fetchIncotexMonitorApi(opts?: {
   if (opts?.typeKey && opts.typeKey !== "all") params.set("typeKey", opts.typeKey);
   if (opts?.provider && opts.provider !== "all") params.set("provider", opts.provider);
   if (opts?.customerPin && opts.customerPin !== "all") params.set("customerPin", opts.customerPin);
+  if (opts?.search?.trim()) params.set("search", opts.search.trim());
   if (opts?.limit != null) params.set("limit", String(opts.limit));
   if (opts?.offset != null) params.set("offset", String(opts.offset));
   return apiRequest<{ items: IncotexMonitorRow[]; total: number; customerPinEnabled?: boolean }>("/api/kra/incotex/monitor", {
