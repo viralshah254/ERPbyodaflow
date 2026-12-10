@@ -40,8 +40,9 @@ vi.mock("@/components/ui/async-searchable-select", () => ({
   },
 }));
 vi.mock("@/lib/api/sfa-sales-reps", () => ({
-  fetchSfaSalesReps: vi.fn().mockResolvedValue({ reps: [{ id: "sfa-ann", name: "Ann Wanjiku", phone: "+254711000001" }], areas: [] }),
+  fetchSfaSalesReps: vi.fn().mockResolvedValue({ reps: [{ id: "sfa-ann", name: "Ann Wanjiku", phone: "+254711000001", tillNumber: "501001" }], areas: [] }),
   createSfaSalesRep: vi.fn(),
+  updateSfaSalesRepTill: vi.fn(),
 }));
 vi.mock("@/lib/api/party-sites", () => ({
   fetchPartySitesApi: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),

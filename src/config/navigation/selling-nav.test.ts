@@ -52,6 +52,9 @@ describe("FMCG selling nav", () => {
     expect(manufacturer).toContain("/sales/odaflow-product-matching");
     expect(bakery).toContain("/sales/odaflow-product-matching");
     expect(legacyBakex).toContain("/sales/odaflow-product-matching");
+    expect(manufacturer).toContain("/sales/sfa-sales-rep-tills");
+    expect(bakery).toContain("/sales/sfa-sales-rep-tills");
+    expect(legacyBakex).toContain("/sales/sfa-sales-rep-tills");
     expect(manufacturer).toContain("/warehouse/dispatch-returns");
     expect(bakery).toContain("/warehouse/dispatch-returns");
     expect(manufacturer).toContain("/warehouse/route-pick-lists");

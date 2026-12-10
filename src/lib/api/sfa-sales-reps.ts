@@ -18,3 +18,11 @@ export function fetchSfaSalesReps(q = "", options?: { withTill?: boolean }) {
 export function createSfaSalesRep(input: NewSfaSalesRep) {
   return apiRequest<SfaSalesRep & { reused: boolean }>("/api/joy-dispatch/sales-reps", { method: "POST", body: input });
 }
+
+/** Saves the M-Pesa till on the SFA user so the next order selection already has it. */
+export function updateSfaSalesRepTill(salesRepId: string, tillNumber: string | null) {
+  return apiRequest<SfaSalesRep>(`/api/joy-dispatch/sales-reps/${encodeURIComponent(salesRepId)}/till`, {
+    method: "PATCH",
+    body: { tillNumber },
+  });
+}

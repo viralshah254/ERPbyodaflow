@@ -1,17 +1,23 @@
 "use client";
 
 import React from "react";
+import { toast } from "sonner";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import { AsyncSearchableSelect, type AsyncSearchableSelectOption } from "@/components/ui/async-searchable-select";
 import type { CollectionRoute } from "@/lib/api/joy-route-orders";
-import { SfaSalesRepSelect, type PickedSalesRep } from "@/components/sales/SfaSalesRepPicker";
+import { updateSfaSalesRepTill } from "@/lib/api/sfa-sales-reps";
+import { SfaSalesRepSelect, pickSalesRep, type PickedSalesRep } from "@/components/sales/SfaSalesRepPicker";
 
 const selectClass = "block min-h-10 w-full rounded-md border bg-background px-3 py-2 text-sm";
 
 function matching<T extends AsyncSearchableSelectOption>(options: T[], query: string): T[] {
   const needle = query.trim().toLowerCase();
   return needle ? options.filter((option) => option.label.toLowerCase().includes(needle)) : options;
+}
+
+function errorText(error: unknown, fallback: string) {
+  return error instanceof Error && error.message ? error.message : fallback;
 }
 
 export function JoyOrderRouteFields(props: {
@@ -37,11 +43,20 @@ export function JoyOrderRouteFields(props: {
     date, onDateChange, routes, route, savedRoute, onRouteChange, salesRep, onSalesRepChange, tillNumber, onTillChange,
     legacyPickStoreLabel, loading, error, hasCustomer, captions = true,
   } = props;
-  const tills = [...new Set([
+  const collectorTills = [...new Set((route?.collectors.map((row) => row.tillNumber) ?? []).filter(Boolean))];
+  const knownTills = [...new Set([
     salesRep?.tillNumber,
     tillNumber,
-    ...(route?.collectors.map((row) => row.tillNumber) ?? []),
+    ...collectorTills,
   ].filter(Boolean))];
+  /** Free-text till only when this rep has none and the route has no collector tills to pick. */
+  const needsRepTill = Boolean(salesRep && !salesRep.tillNumber && collectorTills.length === 0);
+  const [draftTill, setDraftTill] = React.useState(tillNumber);
+  const [savingTill, setSavingTill] = React.useState(false);
+
+  React.useEffect(() => {
+    setDraftTill(tillNumber);
+  }, [tillNumber, salesRep?.id]);
 
   const routeOptions = React.useMemo<AsyncSearchableSelectOption[]>(
     () => routes.map((row) => ({
@@ -51,6 +66,32 @@ export function JoyOrderRouteFields(props: {
     })),
     [routes],
   );
+
+  const saveRepTill = async (raw: string) => {
+    if (!salesRep || savingTill) return;
+    const next = raw.trim();
+    if (!/^\d{3,20}$/.test(next)) {
+      toast.error("Enter a numeric M-Pesa till number (3–20 digits).");
+      return;
+    }
+    if (salesRep.tillNumber === next) {
+      onTillChange(next);
+      return;
+    }
+    setSavingTill(true);
+    try {
+      const updated = await updateSfaSalesRepTill(salesRep.id, next);
+      const picked = pickSalesRep(updated);
+      onSalesRepChange(picked);
+      onTillChange(picked.tillNumber ?? next);
+      toast.success(`Till ${next} saved on ${picked.name}.`);
+    } catch (err) {
+      toast.error(errorText(err, "Could not save the till on the sales rep."));
+    } finally {
+      setSavingTill(false);
+    }
+  };
+
   return (
     <div className="mt-4 grid gap-4 sm:grid-cols-2">
       <div className="space-y-1">
@@ -94,11 +135,46 @@ export function JoyOrderRouteFields(props: {
       </div>
       <div className="space-y-1">
         <Label htmlFor="joy-till-number">M-Pesa till</Label>
-        <select id="joy-till-number" className={selectClass} value={tills.includes(tillNumber) ? tillNumber : ""} disabled={!tills.length}
-          onChange={(e) => onTillChange(e.target.value)}>
-          <option value="">{tills.length ? "Select till" : salesRep ? "No till for this sales rep" : "Select a sales rep first"}</option>
-          {tills.map((till) => <option key={till} value={till}>{till}</option>)}
-        </select>
+        {needsRepTill ? (
+          <>
+            <Input
+              id="joy-till-number"
+              inputMode="numeric"
+              value={draftTill}
+              disabled={savingTill}
+              placeholder="Enter till for this sales rep"
+              onChange={(e) => {
+                setDraftTill(e.target.value);
+                onTillChange(e.target.value);
+              }}
+              onBlur={() => {
+                if (draftTill.trim()) void saveRepTill(draftTill);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void saveRepTill(draftTill);
+                }
+              }}
+            />
+            <p className="text-xs text-muted-foreground">
+              {savingTill ? "Saving till on the sales rep…" : "Saved on this sales rep in SFA for the next order."}
+            </p>
+          </>
+        ) : (
+          <select
+            id="joy-till-number"
+            className={selectClass}
+            value={knownTills.includes(tillNumber) ? tillNumber : ""}
+            disabled={!knownTills.length}
+            onChange={(e) => onTillChange(e.target.value)}
+          >
+            <option value="">
+              {knownTills.length ? "Select till" : salesRep ? "No till for this sales rep" : "Select a sales rep first"}
+            </option>
+            {knownTills.map((till) => <option key={till} value={till}>{till}</option>)}
+          </select>
+        )}
       </div>
     </div>
   );

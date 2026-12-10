@@ -25,7 +25,11 @@ export function pickSalesRep(rep: PickedSalesRep): PickedSalesRep {
 const repOption = (rep: PickedSalesRep & { areaName?: string; isActive?: boolean }): AsyncSearchableSelectOption => ({
   id: rep.id,
   label: rep.name,
-  description: [rep.phone, rep.areaName].filter(Boolean).join(" · ") || undefined,
+  description: [
+    rep.phone,
+    rep.areaName,
+    rep.tillNumber ? `Till ${rep.tillNumber}` : "No till yet",
+  ].filter(Boolean).join(" · ") || undefined,
 });
 
 function errorText(error: unknown, fallback: string) {
@@ -175,7 +179,7 @@ function AddButton({ onClick, disabled }: { onClick: () => void; disabled?: bool
   );
 }
 
-/** One rep. Used on route sales orders. */
+/** One rep. Used on route sales orders. Reps without a till still appear so ERP can set one. */
 export function SfaSalesRepSelect({
   id,
   value,
@@ -187,7 +191,7 @@ export function SfaSalesRepSelect({
   onChange: (rep: PickedSalesRep | null) => void;
   disabled?: boolean;
 }) {
-  const { loadOptions, find } = useSalesRepSearch([], { withTill: true });
+  const { loadOptions, find } = useSalesRepSearch([]);
   const [adding, setAdding] = React.useState<string | null>(null);
   return (
     <div className="flex min-w-0 items-start gap-1.5">
@@ -203,7 +207,7 @@ export function SfaSalesRepSelect({
           disabled={disabled}
           placeholder="Select sales rep"
           searchPlaceholder="Search name or phone"
-          emptyMessage="No sales rep with an M-Pesa till matches."
+          emptyMessage="No SFA sales rep matches."
           onCreateNew={(query) => setAdding(query)}
           createNewLabel="Add sales rep to SFA"
           wrapLabels

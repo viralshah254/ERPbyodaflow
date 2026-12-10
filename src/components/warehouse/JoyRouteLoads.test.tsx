@@ -58,6 +58,7 @@ vi.mock("@/lib/api/joy-dispatch", () => ({
 vi.mock("@/lib/api/sfa-sales-reps", () => ({
   fetchSfaSalesReps: vi.fn().mockResolvedValue({ reps: [], areas: [] }),
   createSfaSalesRep: vi.fn(),
+  updateSfaSalesRepTill: vi.fn(),
 }));
 afterEach(() => {
   cleanup();
