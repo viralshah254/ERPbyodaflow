@@ -2133,8 +2133,11 @@ export function DocumentCreateWizard({
         return;
       }
     }
-    // Credit check: if over limit and no override granted, open override dialog
+    // Joy Superbakers cutover: unpaid history and low limits must not stop the order.
+    // Backend credit-control.ts uses the same org id. Remove both when payments are in use.
+    const creditChecksPaused = currentOrgId === "org-sfa-6a890b7765042fb41c9d89a6";
     if (
+      !creditChecksPaused &&
       creditSummary?.isOverCredit &&
       !creditOverrideGranted &&
       (creditSummary?.creditControlMode === "AMOUNT" || creditSummary?.creditControlMode === "HYBRID")
