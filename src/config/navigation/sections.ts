@@ -1,5 +1,5 @@
 import type { NavSectionConfig } from "./types";
-import { FMCG_COMMERCE_TEMPLATE_IDS, FMCG_SELLING_TEMPLATE_IDS } from "../industry";
+import { FMCG_BAKERY_TEMPLATE_ID, FMCG_COMMERCE_TEMPLATE_IDS, FMCG_SELLING_TEMPLATE_IDS } from "../industry";
 
 export const NAV_SECTIONS_CONFIG: NavSectionConfig[] = [
   {
@@ -122,7 +122,16 @@ export const NAV_SECTIONS_CONFIG: NavSectionConfig[] = [
         requiresFlags: ["workOrders"],
         requiresPermissions: ["manufacturing.workorders.read"],
       },
-      { key: "manufacturing-quality", label: "Production QC release", href: "/manufacturing/quality", icon: "ClipboardCheck", moduleKey: "manufacturing", requiresPermissions: ["inventory.read"] },
+      {
+        key: "manufacturing-quality",
+        label: "Production QC release",
+        href: "/manufacturing/quality",
+        icon: "ClipboardCheck",
+        moduleKey: "manufacturing",
+        requiresPermissions: ["inventory.read"],
+        /** Bakery output is usable on complete — no quarantine QC step. */
+        excludesTemplates: [FMCG_BAKERY_TEMPLATE_ID],
+      },
       {
         key: "manufacturing-production-plan",
         label: "Production Plan",
