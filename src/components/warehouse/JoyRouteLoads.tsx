@@ -19,6 +19,8 @@ import {
   printJoyLoadNotePdf,
   fetchJoyLoadNotes,
   markJoyLoadDeparted,
+  saveJoyCrateSizes,
+  setJoyLoadCrateSizes,
   setJoyLoadSalesReps,
   type JoyLoadDocumentPlan,
   type JoyLoadNote,
@@ -30,6 +32,8 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { SfaSalesRepsField, type PickedSalesRep } from "@/components/sales/SfaSalesRepPicker";
 import { AsyncSearchableSelect, type AsyncSearchableSelectOption } from "@/components/ui/async-searchable-select";
+import { JoyCrateTable, useCrateDrafts, type CrateTableRow } from "@/components/warehouse/JoyCrateTable";
+import { crateSheetDirty, productCrateChanges, sortByJoySku } from "@/lib/warehouse/joy-crates";
 
 function roundQty(n: number): number {
   return Math.round(n * 10000) / 10000;
@@ -343,9 +347,10 @@ function LoadedProductsPanel({
       : "border-border/80 bg-muted/25";
   const listTone = tone === "attention" ? "divide-amber-500/20" : "divide-border/70";
   const skuLabel = `${lines.length} SKU${lines.length === 1 ? "" : "s"}`;
+  const orderedLines = sortByJoySku(lines.map((row) => ({ ...row, sku: row.line.sku, name: row.line.name })));
   const productList = (listClassName = "") => (
     <ul className={`divide-y ${listTone} ${listClassName}`.trim()}>
-      {lines.map(({ line, loaded }) => (
+      {orderedLines.map(({ line, loaded }) => (
         <li key={line.productId} className="flex items-start gap-3 px-3 py-2.5">
           <LoadedQtyBadge qty={loaded} unit={line.unit} />
           <div className="min-w-0 flex-1 pt-0.5">
@@ -505,6 +510,32 @@ function WaitingRouteCard({
     [truckOptions],
   );
   const totalUnits = roundQty(route.products.reduce((sum, product) => sum + product.orderedQty, 0));
+  const crateRows: CrateTableRow[] = sortByJoySku(route.products).map((product) => ({
+    productId: product.productId,
+    sku: product.sku,
+    name: product.name,
+    pieces: product.orderedQty,
+    piecesPerCrate: product.piecesPerCrate ?? null,
+    savedPiecesPerCrate: product.piecesPerCrate ?? null,
+  }));
+  const [crateDrafts, setCrateDraft] = useCrateDrafts(crateRows);
+  const [crateBusy, setCrateBusy] = React.useState(false);
+  const crateChanges = productCrateChanges(crateRows, crateDrafts);
+  const saveCrates = () => {
+    if (!crateChanges.ok) {
+      toast.error(crateChanges.message);
+      return;
+    }
+    if (!crateChanges.items.length) return;
+    setCrateBusy(true);
+    void saveJoyCrateSizes(crateChanges.items)
+      .then(async () => {
+        toast.success("Crate sizes saved on the products.");
+        await onChanged();
+      })
+      .catch((error) => toast.error(errorMessage(error, "Could not save the crate sizes")))
+      .finally(() => setCrateBusy(false));
+  };
   return (
     <Card id={`route-${route.warehouseId}`} className={focused ? "min-w-0 ring-2 ring-primary" : "min-w-0"}>
       <CardHeader className="space-y-1">
@@ -515,26 +546,15 @@ function WaitingRouteCard({
       </CardHeader>
       <CardContent className="space-y-4">
         <OrderRoster orders={ordersOnRoute(route)} />
-        <div className="overflow-x-auto rounded-lg border">
-          <table className="w-full min-w-[30rem] table-fixed text-sm">
-            <thead className="bg-muted/30 text-left text-xs text-muted-foreground">
-              <tr>
-                <th className="w-20 px-3 py-2 font-medium">SKU</th>
-                <th className="px-3 py-2 font-medium">Product</th>
-                <th className="w-24 px-3 py-2 text-right font-medium">Ordered</th>
-              </tr>
-            </thead>
-            <tbody>
-              {route.products.map((product) => (
-                <tr key={product.productId} className="border-t">
-                  <td className="px-3 py-1.5 align-top tabular-nums">{product.sku ?? ""}</td>
-                  <td className={`break-words px-3 py-1.5 align-top ${CAPS_ON_PRODUCT_CLASS}`}>{product.name}</td>
-                  <td className="px-3 py-1.5 text-right align-top font-medium tabular-nums">{product.orderedQty}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <JoyCrateTable
+          rows={crateRows}
+          drafts={crateDrafts}
+          editable={canLoad}
+          busy={busy || crateBusy}
+          onDraft={setCrateDraft}
+          onSaveProducts={canLoad ? saveCrates : undefined}
+          saveDisabled={!crateChanges.ok || crateChanges.items.length === 0}
+        />
         {activeNote ? (
           <p className="rounded-md border bg-muted/50 p-3 text-sm">
             Waiting for {activeNote.number} to clear.{" "}
@@ -566,12 +586,18 @@ function WaitingRouteCard({
               />
             </div>
             <Button
-              disabled={!truck || busy}
+              disabled={!truck || busy || crateBusy}
               onClick={() => {
+                const sheet = crateSheetDirty(crateRows, crateDrafts);
+                if (!sheet.ok) {
+                  toast.error(sheet.message);
+                  return;
+                }
                 setBusy(true);
                 void createJoyLoadNote({
                   warehouseId: route.warehouseId, truck, sourceWarehouseId: route.sourceWarehouseId,
                   salesRepIds: salesReps.map((rep) => rep.id),
+                  crateSizes: sheet.items,
                 })
                   .then((note) => {
                     toast.success(`Pick list ${note.number} created for ${note.truck}.`);
@@ -1037,6 +1063,49 @@ function ConfirmedNoteCard({
   const [busy, setBusy] = React.useState<string | null>(null);
   const [problem, setProblem] = React.useState<RouteStoreProblem | null>(null);
   const [mode, setMode] = React.useState<RouteDocuments>(() => readRouteDocuments(note));
+  const crateRows: CrateTableRow[] = sortByJoySku(note.lines).map((line) => ({
+    productId: line.productId,
+    sku: line.sku,
+    name: line.name,
+    pieces: line.orderedQty,
+    piecesPerCrate: line.piecesPerCrate ?? null,
+    crateSkipped: line.crateSkipped,
+    savedPiecesPerCrate: line.savedPiecesPerCrate ?? null,
+  }));
+  const [crateDrafts, setCrateDraft] = useCrateDrafts(crateRows);
+  const [crateBusy, setCrateBusy] = React.useState(false);
+  const crateChanges = productCrateChanges(crateRows, crateDrafts);
+  const saveCrates = () => {
+    if (!crateChanges.ok) {
+      toast.error(crateChanges.message);
+      return;
+    }
+    const sheet = crateSheetDirty(crateRows, crateDrafts);
+    if (!sheet.ok) {
+      toast.error(sheet.message);
+      return;
+    }
+    if (!crateChanges.items.length) return;
+    setCrateBusy(true);
+    void setJoyLoadCrateSizes(note.id, sheet.items, true)
+      .then(async () => {
+        toast.success("Crate sizes saved on the products.");
+        await onChanged();
+      })
+      .catch((error) => toast.error(errorMessage(error, "Could not save the crate sizes")))
+      .finally(() => setCrateBusy(false));
+  };
+  const printList = () => {
+    const sheet = crateSheetDirty(crateRows, crateDrafts);
+    if (!sheet.ok) {
+      toast.error(sheet.message);
+      return;
+    }
+    void printJoyLoadNotePdf(note, (message) => toast.error(message), canLoad && sheet.dirty ? async () => {
+      await setJoyLoadCrateSizes(note.id, sheet.items);
+      await onChanged();
+    } : undefined);
+  };
   const orders = ordersOnNote(note);
   const resultByOrder = new Map(note.results.map((row) => [row.salesOrderId, row]));
   const packed = (orderId: string) =>
@@ -1086,8 +1155,17 @@ function ConfirmedNoteCard({
     <Card id={`note-${note.id}`} className="min-w-0">
       <LoadNoteHeader note={note} routeHint={`Picked from ${placeLabel(note.fulfilmentWarehouseName)}`} />
       <CardContent className="space-y-4">
+        <JoyCrateTable
+          rows={crateRows}
+          drafts={crateDrafts}
+          editable={canLoad}
+          busy={busy != null || crateBusy}
+          onDraft={setCrateDraft}
+          onSaveProducts={canLoad ? saveCrates : undefined}
+          saveDisabled={!crateChanges.ok || crateChanges.items.length === 0}
+        />
         <div className="flex flex-wrap items-center gap-3">
-          <Button variant="outline" size="sm" onClick={() => void printJoyLoadNotePdf(note, (message) => toast.error(message))}>
+          <Button variant="outline" size="sm" disabled={crateBusy} onClick={printList}>
             Print pick list
           </Button>
           {canLoad && !started ? (

@@ -1,5 +1,5 @@
 import React from "react";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { JoyLoaderNote, JoyRouteLoads } from "./JoyRouteLoads";
@@ -15,7 +15,7 @@ const api = vi.hoisted(() => ({
     sourceWarehouseName?: string;
     orderCount: number;
     orders: Array<{ id: string; number: string; customerName: string; branchName: string; orderedAt?: string; lines: [] }>;
-    products: Array<{ productId: string; sku?: string; name: string; orderedQty: number; availableQty?: number; shortQty?: number }>;
+    products: Array<{ productId: string; sku?: string; name: string; orderedQty: number; availableQty?: number; shortQty?: number; piecesPerCrate?: number | null }>;
     salesReps?: Array<{ id: string; name: string; phone?: string }>;
   }>,
   notes: [] as Array<Record<string, unknown>>,
@@ -42,6 +42,9 @@ vi.mock("@/lib/api/joy-dispatch", () => ({
   allocateJoyLoad: (...args: unknown[]) => api.allocate(...args),
   createJoyLoadNote: (...args: unknown[]) => api.create(...args),
   createJoyRouteDocuments: (...args: unknown[]) => api.documents(...args),
+  saveJoyCrateSizes: vi.fn().mockResolvedValue({ saved: 0 }),
+  setJoyLoadCrateSizes: vi.fn().mockResolvedValue({}),
+  printJoyLoadNotePdf: vi.fn(),
 }));
 vi.mock("@/lib/api/sfa-sales-reps", () => ({
   fetchSfaSalesReps: vi.fn().mockResolvedValue({ reps: [], areas: [] }),
@@ -346,7 +349,41 @@ it("creates the pick list from the orders without any route stock warnings", asy
   const create = screen.getByRole("button", { name: "Create pick list" });
   expect(create).toBeEnabled();
   fireEvent.click(create);
-  await waitFor(() => expect(api.create).toHaveBeenCalledWith(expect.objectContaining({ warehouseId: "meru", truck: "KDA 123A" })));
+  await waitFor(() => expect(api.create).toHaveBeenCalledWith(expect.objectContaining({
+    warehouseId: "meru",
+    truck: "KDA 123A",
+    crateSizes: [
+      { productId: "p2", piecesPerCrate: null },
+      { productId: "p1", piecesPerCrate: null },
+    ],
+  })));
+});
+
+it("lists route products by item code and turns pieces into crates", async () => {
+  api.waiting = [{
+    warehouseId: "meru",
+    warehouseName: "MERU - EMBU",
+    orderCount: 1,
+    orders: [{ id: "so-2", number: "500013", customerName: "Shop", branchName: "", lines: [] }],
+    products: [
+      { productId: "p62", sku: "62", name: "JOY ORANGE CAKE", orderedQty: 30, piecesPerCrate: 25 },
+      { productId: "p13", sku: "13", name: "JOY LITTLE HEART", orderedQty: 354, piecesPerCrate: 28 },
+      { productId: "loose", sku: "", name: "LOOSE CAKE", orderedQty: 9 },
+    ],
+  }];
+  render(<JoyRouteLoads />);
+  const table = await screen.findByRole("table", { name: "Products to pick" });
+  const rows = within(table).getAllByRole("row").slice(1);
+  expect(rows.map((row) => row.textContent)).toEqual([
+    expect.stringContaining("JOY LITTLE HEART"),
+    expect.stringContaining("JOY ORANGE CAKE"),
+    expect.stringContaining("LOOSE CAKE"),
+  ]);
+  expect(rows[0]).toHaveTextContent("354");
+  expect(rows[0]).toHaveTextContent("12");
+  expect(rows[0]).toHaveTextContent("+ 18");
+  expect(rows[1]).toHaveTextContent("+ 5");
+  expect(rows[2]).toHaveTextContent("Write in");
 });
 
 it("goes from the pick list straight to invoices and lists what to transfer when the route store is short", async () => {

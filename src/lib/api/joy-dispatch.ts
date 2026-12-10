@@ -147,7 +147,15 @@ export type JoyRouteOrder = {
 };
 /** `availableQty` and `shortQty` are set only when the pick store cannot cover the orders yet. */
 export type JoyRouteProduct = {
-  productId: string; sku?: string; name: string; unit?: string; orderedQty: number; availableQty?: number; shortQty?: number;
+  productId: string;
+  sku?: string;
+  name: string;
+  unit?: string;
+  orderedQty: number;
+  availableQty?: number;
+  shortQty?: number;
+  /** Pieces in one crate saved on the product. Null when the product has no crate size. */
+  piecesPerCrate?: number | null;
 };
 export type JoyWaitingRoute = {
   warehouseId: string;
@@ -199,6 +207,12 @@ export type JoyLoadNote = {
     unit?: string;
     orderedQty: number;
     loadedQty?: number;
+    /** Pieces in one crate for this pick list. Null leaves crates blank on the printout. */
+    piecesPerCrate?: number | null;
+    /** True when this pick list leaves the crate cell blank on purpose. */
+    crateSkipped?: boolean;
+    /** Pieces in one crate stored on the product, for the next load. */
+    savedPiecesPerCrate?: number | null;
     allocations: JoyLoadAllocation[];
   }>;
   results: Array<{
@@ -269,10 +283,35 @@ export async function fetchJoyLoadNoteForDeliveryNote(
 }
 
 export async function createJoyLoadNote(input: {
-  warehouseId: string; truck: string; sourceWarehouseId?: string; salesRepIds?: string[];
+  warehouseId: string;
+  truck: string;
+  sourceWarehouseId?: string;
+  salesRepIds?: string[];
+  crateSizes?: Array<{ productId: string; piecesPerCrate: number | null }>;
 }): Promise<JoyLoadNote> {
   requireLiveApi(LOADS);
   return apiRequest("/api/joy-dispatch/load-notes", { method: "POST", body: input });
+}
+
+/** Saves pieces-per-crate on the products. The next load starts from these counts. */
+export async function saveJoyCrateSizes(
+  items: Array<{ productId: string; piecesPerCrate: number }>,
+): Promise<{ saved: number }> {
+  requireLiveApi(LOADS);
+  return apiRequest("/api/joy-dispatch/crate-sizes", { method: "PUT", body: { items } });
+}
+
+/** Crate sizes for this pick list. Set saveOnProduct to also keep filled counts on the products. */
+export async function setJoyLoadCrateSizes(
+  id: string,
+  items: Array<{ productId: string; piecesPerCrate: number | null }>,
+  saveOnProduct = false,
+): Promise<JoyLoadNote> {
+  requireLiveApi(LOADS);
+  return apiRequest(`/api/joy-dispatch/load-notes/${encodeURIComponent(id)}/crate-sizes`, {
+    method: "PUT",
+    body: { items, saveOnProduct },
+  });
 }
 
 /** Blank `toWarehouseId` moves the orders back to the dispatch store. */
@@ -336,7 +375,13 @@ export async function markJoyLoadDeparted(id: string): Promise<JoyLoadNote> {
 }
 
 /** Opens the browser print dialog for the loader note. The window must be opened before the PDF fetch so the click still counts as the user gesture. */
-async function printPdfInNewTab(path: string, title: string, what: string, onError: (message: string) => void) {
+async function printPdfInNewTab(
+  path: string,
+  title: string,
+  what: string,
+  onError: (message: string) => void,
+  beforeFetch?: () => Promise<void>,
+) {
   requireLiveApi(LOADS);
   const popup = window.open("", "_blank");
   if (!popup) {
@@ -346,6 +391,7 @@ async function printPdfInNewTab(path: string, title: string, what: string, onErr
   popup.document.title = title;
   popup.document.body.textContent = `Preparing the ${what}…`;
   try {
+    if (beforeFetch) await beforeFetch();
     const blob = await fetchApiBinary(path);
     if (!blob || blob.size === 0) {
       popup.close();
@@ -377,8 +423,18 @@ async function printPdfInNewTab(path: string, title: string, what: string, onErr
   }
 }
 
-export function printJoyLoadNotePdf(note: { id: string; number: string }, onError: (message: string) => void) {
-  return printPdfInNewTab(`/api/joy-dispatch/load-notes/${encodeURIComponent(note.id)}/pdf`, note.number, "pick list", onError);
+export function printJoyLoadNotePdf(
+  note: { id: string; number: string },
+  onError: (message: string) => void,
+  beforeFetch?: () => Promise<void>,
+) {
+  return printPdfInNewTab(
+    `/api/joy-dispatch/load-notes/${encodeURIComponent(note.id)}/pdf`,
+    note.number,
+    "pick list",
+    onError,
+    beforeFetch,
+  );
 }
 
 export async function fetchJoyMovementSummary(warehouseId: string, from: string, to: string) {
