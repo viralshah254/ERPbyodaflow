@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ArrowRight, LockKeyhole } from "lucide-react";
 import { useAuthStore } from "@/stores/auth-store";
 import { useOrgContextStore } from "@/stores/orgContextStore";
-import { productionTerms } from "@/lib/manufacturing/production-language";
+import { productionTerms, productionVoice } from "@/lib/manufacturing/production-language";
 import { cn } from "@/lib/utils";
 const SHARED_FLOWS = {
   sales: [
@@ -27,12 +27,13 @@ export function OperationalFlowNav({ flow, current }: { flow: "sales" | "purchas
   const permissions = useAuthStore((state) => state.permissions);
   const templateId = useOrgContextStore((state) => state.templateId);
   const terms = productionTerms(templateId);
+  const bakery = productionVoice(templateId) === "bakery";
   const steps = flow === "manufacturing"
     ? [
         { label: terms.formulasTitle, href: "/manufacturing/boms", permissions: ["manufacturing.bom.read", "manufacturing.read"] },
         { label: "Daily plan", href: "/manufacturing/production-plan", permissions: ["manufacturing.production.read", "manufacturing.read"] },
         { label: "Work orders", href: "/manufacturing/work-orders", permissions: ["manufacturing.workorders.read", "manufacturing.read"] },
-        { label: "Quality", href: "/manufacturing/quality", permissions: ["inventory.read"] },
+        ...(!bakery ? [{ label: "Quality", href: "/manufacturing/quality", permissions: ["inventory.read"] }] : []),
         { label: "Reports", href: "/reports", permissions: ["reports.read"] },
       ]
     : SHARED_FLOWS[flow];

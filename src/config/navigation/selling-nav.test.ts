@@ -60,5 +60,9 @@ describe("FMCG selling nav", () => {
     expect(manufacturer).toContain("/warehouse/route-pick-lists");
     expect(bakery).toContain("/warehouse/route-pick-lists");
     expect(legacyBakex).toContain("/warehouse/route-pick-lists");
+    expect(manufacturer).toContain("/manufacturing/quality");
+    expect(bakery).not.toContain("/manufacturing/quality");
+    expect(legacyBakex).not.toContain("/manufacturing/quality");
   });
 });
+

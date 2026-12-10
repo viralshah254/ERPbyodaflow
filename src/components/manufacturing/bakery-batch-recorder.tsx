@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { ArrowLeftRight, ArrowRight, CheckCircle2, Loader2, SlidersHorizontal, Warehouse } from "lucide-react";
+import { ArrowLeftRight, CheckCircle2, Loader2, SlidersHorizontal, Warehouse } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -240,12 +240,11 @@ export function BakeryBatchRecorder({
               </p>
             </div>
           </div>
-          <div className="flex flex-wrap gap-2">
-            {transferHref ? (
+          {transferHref ? (
+            <div className="flex flex-wrap gap-2">
               <Button variant="outline" asChild><Link href={transferHref}><ArrowLeftRight className="mr-2 h-4 w-4" />Move to another store</Link></Button>
-            ) : null}
-            <Button variant="outline" asChild><Link href="/manufacturing/quality">Check in QC<ArrowRight className="ml-2 h-4 w-4" /></Link></Button>
-          </div>
+            </div>
+          ) : null}
         </CardContent>
       </Card>
     );
