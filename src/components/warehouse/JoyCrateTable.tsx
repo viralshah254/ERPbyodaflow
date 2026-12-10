@@ -36,17 +36,11 @@ export function useCrateDrafts(rows: CrateDraftRow[]) {
   return [drafts, setDraft] as const;
 }
 
-function CrateCount({ pieces, draft }: { pieces: number; draft: string }) {
+function crateCells(pieces: number, draft: string): { crates: string; loose: string } | null {
   const parsed = parseCrateDraft(draft);
   const split = parsed.ok ? crateSplit(pieces, parsed.piecesPerCrate) : null;
-  if (!split) return <span className="text-muted-foreground">Write in</span>;
-  if (split.loose === 0) return <span className="font-medium tabular-nums">{split.crates}</span>;
-  return (
-    <span className="whitespace-nowrap tabular-nums">
-      <span className="font-medium">{split.crates}</span>
-      <span className="text-muted-foreground"> + {split.loose}</span>
-    </span>
-  );
+  if (!split) return null;
+  return { crates: String(split.crates), loose: String(split.loose) };
 }
 
 export function JoyCrateTable({
@@ -74,30 +68,35 @@ export function JoyCrateTable({
           Orders are counted in pieces. Crates use how many pieces fill one crate.
           Clear a box to leave that row blank on the printed pick list, so it can be written by hand.
         </p>
-        <p className="text-xs text-muted-foreground">12 + 18 means 12 full crates and 18 loose pieces.</p>
+        <p className="text-xs text-muted-foreground">Total is every piece. Crates are full crates. Pcs are the pieces left over.</p>
       </div>
       <div className="overflow-x-auto rounded-lg border">
-        <table className="w-full min-w-[44rem] table-fixed text-sm" aria-label="Products to pick">
+        <table className="w-full min-w-[48rem] table-fixed text-sm" aria-label="Products to pick">
           <thead className="bg-muted/30 text-left text-xs text-muted-foreground">
             <tr>
               <th className="w-16 px-3 py-2 font-medium">SKU</th>
               <th className="px-3 py-2 font-medium">Product</th>
-              <th className="w-24 px-3 py-2 text-right font-medium">Pieces</th>
-              <th className="w-28 px-3 py-2 text-right font-medium" title="Full crates, then loose pieces">Crates</th>
+              <th className="w-24 px-3 py-2 text-right font-medium">Total</th>
+              <th className="w-20 px-3 py-2 text-right font-medium">Crates</th>
+              <th className="w-16 px-3 py-2 text-right font-medium" title="Pieces left over after full crates">Pcs</th>
               <th className="w-32 px-3 py-2 text-right font-medium">Pieces / crate</th>
             </tr>
           </thead>
           <tbody>
             {ordered.map((row) => {
               const draft = drafts[row.productId] ?? "";
+              const packed = crateCells(row.pieces, draft);
               const invalid = draft.trim() !== "" && !parseCrateDraft(draft).ok;
               return (
                 <tr key={row.productId} className="border-t">
                   <td className="px-3 py-1.5 align-top tabular-nums">{row.sku?.trim() || "—"}</td>
                   <td className={`break-words px-3 py-1.5 align-top ${CAPS_ON_PRODUCT_CLASS}`}>{row.name}</td>
                   <td className="px-3 py-1.5 text-right align-top font-medium tabular-nums">{row.pieces}</td>
-                  <td className="px-3 py-1.5 text-right align-top">
-                    <CrateCount pieces={row.pieces} draft={draft} />
+                  <td className="px-3 py-1.5 text-right align-top font-medium tabular-nums">
+                    {packed ? packed.crates : <span className="font-normal text-muted-foreground">—</span>}
+                  </td>
+                  <td className="px-3 py-1.5 text-right align-top font-medium tabular-nums">
+                    {packed ? packed.loose : <span className="font-normal text-muted-foreground">—</span>}
                   </td>
                   <td className="px-3 py-1.5 text-right align-top">
                     {editable ? (

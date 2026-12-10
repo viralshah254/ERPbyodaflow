@@ -142,6 +142,7 @@ export type JoyRouteOrder = {
   number: string;
   customerName: string;
   branchName: string;
+  salesRepName?: string;
   orderedAt?: string;
   lines: JoyRouteOrderLine[];
 };
@@ -181,6 +182,7 @@ export type JoyLoadAllocation = {
   salesOrderNumber: string;
   customerName: string;
   branchName?: string;
+  salesRepName?: string;
   lineId: string;
   orderedQty: number;
   invoiceQty: number;

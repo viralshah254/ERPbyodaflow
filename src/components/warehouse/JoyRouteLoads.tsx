@@ -255,6 +255,7 @@ type LoadOrder = {
   id: string;
   number: string;
   customer: string;
+  salesRep?: string;
   branch?: string;
   when?: string;
 };
@@ -268,6 +269,7 @@ function ordersOnNote(note: JoyLoadNote): LoadOrder[] {
         id: row.salesOrderId,
         number: row.salesOrderNumber,
         customer: row.customerName,
+        salesRep: row.salesRepName,
         branch: row.branchName,
       });
     }
@@ -280,35 +282,36 @@ function ordersOnRoute(route: JoyWaitingRoute): LoadOrder[] {
     id: order.id,
     number: order.number,
     customer: order.customerName,
+    salesRep: order.salesRepName,
     branch: order.branchName,
     when: order.orderedAt,
   }));
 }
 
-function OrderRoster({ orders }: { orders: LoadOrder[] }) {
+function OrderRoster({ orders, hint }: { orders: LoadOrder[]; hint?: string }) {
   if (!orders.length) return null;
   return (
     <div className="space-y-1.5">
-      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Orders</p>
+      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Sales orders</p>
+      {hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
       <ul className="divide-y divide-border/80 overflow-hidden rounded-lg border bg-muted/10">
-        {orders.map((order) => (
-          <li key={order.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-sm">
-            <div className="min-w-0">
-              <p className="font-medium leading-snug">{order.customer}</p>
-              {(order.branch || order.when) ? (
-                <p className="mt-0.5 text-xs text-muted-foreground">
-                  {[order.branch, order.when ? formatWhen(order.when) : ""].filter(Boolean).join(" · ")}
-                </p>
-              ) : null}
-            </div>
-            <Link
-              className="shrink-0 rounded-md border border-border/80 bg-background px-2 py-0.5 font-mono text-xs font-medium text-primary transition-colors hover:bg-muted/40"
-              href={`/docs/sales-order/${encodeURIComponent(order.id)}`}
-            >
-              {order.number}
-            </Link>
-          </li>
-        ))}
+        {orders.map((order) => {
+          const detail = [order.salesRep, order.branch, order.when ? formatWhen(order.when) : ""].filter(Boolean).join(" · ");
+          return (
+            <li key={order.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-sm">
+              <div className="min-w-0">
+                <p className="font-medium leading-snug">{order.customer}</p>
+                {detail ? <p className="mt-0.5 text-xs text-muted-foreground">{detail}</p> : null}
+              </div>
+              <Link
+                className="shrink-0 rounded-md border border-border/80 bg-background px-2 py-0.5 font-mono text-xs font-medium text-primary transition-colors hover:bg-muted/40"
+                href={`/docs/sales-order/${encodeURIComponent(order.id)}`}
+              >
+                {order.number}
+              </Link>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
@@ -1155,6 +1158,10 @@ function ConfirmedNoteCard({
     <Card id={`note-${note.id}`} className="min-w-0">
       <LoadNoteHeader note={note} routeHint={`Picked from ${placeLabel(note.fulfilmentWarehouseName)}`} />
       <CardContent className="space-y-4">
+        <OrderRoster
+          orders={orders}
+          hint="Open a sales order to add a forgotten product or change a quantity."
+        />
         <JoyCrateTable
           rows={crateRows}
           drafts={crateDrafts}
@@ -1202,8 +1209,16 @@ function ConfirmedNoteCard({
               return (
                 <li key={order.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2.5">
                   <span className="min-w-0 flex-1">
-                    <span className="font-medium">{order.number}</span>
-                    <span className="text-muted-foreground"> · {order.customer}</span>
+                    <span className="block font-medium">{order.customer}</span>
+                    <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                      {order.salesRep ? <span>{order.salesRep}</span> : null}
+                      <Link
+                        className="font-mono font-medium text-primary hover:underline"
+                        href={`/docs/sales-order/${encodeURIComponent(order.id)}`}
+                      >
+                        {order.number}
+                      </Link>
+                    </span>
                   </span>
                   {row?.invoiceId ? (
                     <Link className="text-primary hover:underline" href={`/docs/invoice/${row.invoiceId}`} target="_blank" rel="noopener noreferrer">
