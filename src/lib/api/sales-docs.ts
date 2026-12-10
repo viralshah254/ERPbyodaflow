@@ -20,6 +20,16 @@ type BackendSalesDoc = {
   odaflowOrderTitle?: string;
   odaflowSalesRepName?: string;
   odaflowSourcePdfUrl?: string;
+  salesRepName?: string;
+  salesRepId?: string;
+  routeName?: string;
+  routeId?: string;
+};
+
+export type SalesOrderListFilterOptions = {
+  routes: { id: string; name: string }[];
+  warehouses: { id: string; name: string }[];
+  salesReps: { id: string; name: string }[];
 };
 
 type SalesDocType = "quote" | "sales-order" | "delivery-note" | "invoice";
@@ -49,7 +59,16 @@ function mapSalesDoc(item: BackendSalesDoc): SalesDocRow {
     odaflowOrderTitle: item.odaflowOrderTitle,
     odaflowSalesRepName: item.odaflowSalesRepName,
     odaflowSourcePdfUrl: item.odaflowSourcePdfUrl,
+    salesRepName: item.salesRepName,
+    salesRepId: item.salesRepId,
+    routeName: item.routeName,
+    routeId: item.routeId,
   };
+}
+
+export function fetchSalesOrderListFiltersApi() {
+  requireLiveApi("Sales order filters");
+  return apiRequest<SalesOrderListFilterOptions>("/api/sales/orders/filter-options");
 }
 
 export type SalesDocumentsPageResult = {
@@ -82,6 +101,14 @@ export type FetchSalesDocumentsPageOpts = {
   orderChannels?: string;
   /** FMCG channel. email_lpo, direct, distributor, or van_sales. */
   sfaIntake?: "email_lpo" | "direct" | "distributor" | "van_sales";
+  /** Delivery route warehouse. */
+  routeId?: string;
+  /** Store the order is picked from. */
+  warehouseId?: string;
+  /** Sales rep id stored on the order. */
+  salesRepId?: string;
+  /** Sales rep name, matched when the order has no id. */
+  salesRep?: string;
 };
 
 export async function fetchSalesDocumentsPageApi(
@@ -97,6 +124,10 @@ export async function fetchSalesDocumentsPageApi(
   if (opts?.status?.trim()) params.set("status", opts.status.trim());
   if (opts?.orderChannels?.trim()) params.set("orderChannels", opts.orderChannels.trim());
   if (opts?.sfaIntake) params.set("sfaIntake", opts.sfaIntake);
+  if (opts?.routeId?.trim()) params.set("routeId", opts.routeId.trim());
+  if (opts?.warehouseId?.trim()) params.set("warehouseId", opts.warehouseId.trim());
+  if (opts?.salesRepId?.trim()) params.set("salesRepId", opts.salesRepId.trim());
+  if (opts?.salesRep?.trim()) params.set("salesRep", opts.salesRep.trim());
   const payload = await apiRequest<{
     items: BackendSalesDoc[];
     limit?: number;

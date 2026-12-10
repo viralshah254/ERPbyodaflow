@@ -137,7 +137,7 @@ import { useOperatingProfile } from "@/lib/fmcg/operating-profile";
 import { isRouteDispatchMode } from "@/lib/api/sales-document-flow";
 import { fetchJoyLoadNoteForDeliveryNote, fetchJoyLoadNoteForOrder } from "@/lib/api/joy-dispatch";
 import { setJoyOrderSalesRep, type JoyOrderAssignment } from "@/lib/api/joy-route-orders";
-import { JoyOrderRouteField, JoyOrderShipToField, JoyOrderWarehouseField } from "@/components/docs/JoyOrderAssignmentFields";
+import { JoyOrderRouteField, JoyOrderShipToField } from "@/components/docs/JoyOrderAssignmentFields";
 import { EditableSalesRep } from "@/components/sales/SfaSalesRepPicker";
 import {
   FmcgPackagingConversionBlocker,
@@ -546,7 +546,6 @@ export default function DocViewPage() {
   const [warehouseOptions, setWarehouseOptions] = React.useState<Array<{ id: string; label: string }>>([]);
   const [warehouseTaskLink, setWarehouseTaskLink] = React.useState<{ label: string; href: string } | null>(null);
   const [deliveryNoteWarehouseLabel, setDeliveryNoteWarehouseLabel] = React.useState<string | null>(null);
-  const [sourceWarehouseLabel, setSourceWarehouseLabel] = React.useState<string | null>(null);
   const [podSheetOpen, setPodSheetOpen] = React.useState(false);
   const [signedPodSheetOpen, setSignedPodSheetOpen] = React.useState(false);
   const [signedPodFile, setSignedPodFile] = React.useState<File | null>(null);
@@ -1470,19 +1469,14 @@ export default function DocViewPage() {
         if (cancelled) return;
         const m = opts.find((o) => o.id === document?.warehouseId);
         setDeliveryNoteWarehouseLabel(m?.label ?? document?.warehouseId ?? null);
-        const source = document?.sourceWarehouseId;
-        setSourceWarehouseLabel(source ? opts.find((o) => o.id === source)?.label ?? source : null);
       })
       .catch(() => {
-        if (!cancelled) {
-          setDeliveryNoteWarehouseLabel(document?.warehouseId ?? null);
-          setSourceWarehouseLabel(document?.sourceWarehouseId ?? null);
-        }
+        if (!cancelled) setDeliveryNoteWarehouseLabel(document?.warehouseId ?? null);
       });
     return () => {
       cancelled = true;
     };
-  }, [type, document?.warehouseId, document?.sourceWarehouseId, routeDispatch]);
+  }, [type, document?.warehouseId, routeDispatch]);
 
   React.useEffect(() => {
     if (!odaflowApprovalOpen || !needsRouteWarehouse) return;
@@ -2763,21 +2757,7 @@ export default function DocViewPage() {
                 : []),
               ...(joyOrderCards ? [
                 {
-                  label: "Warehouse",
-                  span: 2,
-                  value: (
-                    <JoyOrderWarehouseField
-                      documentId={id}
-                      sourceWarehouseId={document.sourceWarehouseId}
-                      canEdit={canEditJoyRoute}
-                      lockedNote={joyRouteLockedNote}
-                      onSaved={applyJoyAssignment}
-                    />
-                  ),
-                },
-                {
-                  label: "Route",
-                  span: 2,
+                  label: "Route warehouse",
                   value: (
                     <JoyOrderRouteField
                       documentId={id}
@@ -2785,20 +2765,6 @@ export default function DocViewPage() {
                       routeName={document.joyRoute?.routeName || deliveryNoteWarehouseLabel}
                       canEdit={canEditJoyRoute}
                       lockedNote={joyRouteLockedNote}
-                      onSaved={applyJoyAssignment}
-                    />
-                  ),
-                },
-                {
-                  label: "Ship to",
-                  span: 2,
-                  value: (
-                    <JoyOrderShipToField
-                      documentId={id}
-                      partyId={document.partyId}
-                      shipToSiteId={document.shipToSiteId}
-                      deliveryAddress={document.deliveryAddress}
-                      canEdit={canEditJoyShip}
                       onSaved={applyJoyAssignment}
                     />
                   ),
@@ -2811,7 +2777,6 @@ export default function DocViewPage() {
                 ] : []),
                 {
                   label: "Sales rep",
-                  span: 2,
                   tone: type === "sales-order" && !document.joyRoute?.salesRep?.trim() ? "warning" as const : undefined,
                   value: (
                     <EditableSalesRep
@@ -2833,11 +2798,22 @@ export default function DocViewPage() {
                   ),
                 },
                 { label: "M-Pesa till", value: document.joyRoute?.tillNumber || "—" },
-                ...(document.joyRoute?.routeWarehouseId && !joyOrderCards
-                  ? (document.sourceWarehouseId && document.sourceWarehouseId === document.warehouseId
-                    ? []
-                    : [{ label: "Pick from store", value: sourceWarehouseLabel ?? "DISPATCH" }])
-                  : []),
+              ] : []),
+              ...(joyOrderCards ? [
+                {
+                  label: "Ship to",
+                  span: 2,
+                  value: (
+                    <JoyOrderShipToField
+                      documentId={id}
+                      partyId={document.partyId}
+                      shipToSiteId={document.shipToSiteId}
+                      deliveryAddress={document.deliveryAddress}
+                      canEdit={canEditJoyShip}
+                      onSaved={applyJoyAssignment}
+                    />
+                  ),
+                },
               ] : []),
               ...(type === "sales-order" && routeDispatch && !document.joyRoute && !joyOrderCards
                 ? [
@@ -2846,10 +2822,6 @@ export default function DocViewPage() {
                       value: document?.warehouseId?.trim()
                         ? (deliveryNoteWarehouseLabel ?? document.warehouseId)
                         : "Not selected",
-                    },
-                    {
-                      label: "Pick from store",
-                      value: sourceWarehouseLabel ?? "DISPATCH",
                     },
                   ]
                 : []),

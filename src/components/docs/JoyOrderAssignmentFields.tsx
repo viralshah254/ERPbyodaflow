@@ -16,8 +16,14 @@ import {
 } from "@/lib/api/joy-route-orders";
 import { customerDeliveryAddressText } from "@/lib/docs/customer-delivery-address";
 
-const DISPATCH_ID = "__dispatch__";
 const CUSTOMER_ADDRESS_ID = "__main__";
+
+/** Warehouse options are "CODE - name". A route whose code is its name should read once. */
+function routeOptionLabel(label: string) {
+  const parts = label.split(" - ");
+  if (parts.length === 2 && parts[0].trim().toUpperCase() === parts[1].trim().toUpperCase()) return parts[1].trim();
+  return label;
+}
 
 function useAssignmentSave(documentId: string, onSaved: (patch: JoyOrderAssignment) => void) {
   const [busy, setBusy] = React.useState(false);
@@ -93,74 +99,6 @@ function ReadOnlyValue({ value, note }: { value: string; note?: string }) {
   );
 }
 
-export function JoyOrderWarehouseField({
-  documentId,
-  sourceWarehouseId,
-  canEdit,
-  lockedNote,
-  onSaved,
-}: {
-  documentId: string;
-  sourceWarehouseId?: string | null;
-  canEdit: boolean;
-  lockedNote?: string;
-  onSaved: (patch: JoyOrderAssignment) => void;
-}) {
-  const { busy, save } = useAssignmentSave(documentId, onSaved);
-  const [options, setOptions] = React.useState<AsyncSearchableSelectOption[]>([]);
-  const [error, setError] = React.useState("");
-  React.useEffect(() => {
-    let live = true;
-    void fetchWarehouseOptions()
-      .then((rows) => {
-        if (!live) return;
-        const savedId = sourceWarehouseId?.trim();
-        const stores = rows.flatMap((row) => {
-          if (/dispatch/i.test(row.label) && row.id !== savedId) return [];
-          return [{ id: row.id, label: row.label }];
-        });
-        setOptions([
-          { id: DISPATCH_ID, label: "DISPATCH", description: "Default pick store" },
-          ...stores,
-        ]);
-      })
-      .catch((loadError: Error) => {
-        if (live) setError(loadError.message || "Warehouses could not load.");
-      });
-    return () => { live = false; };
-  }, [sourceWarehouseId]);
-
-  const value = sourceWarehouseId?.trim() || DISPATCH_ID;
-  const selected = options.find((option) => option.id === value)
-    ?? (value === DISPATCH_ID ? { id: DISPATCH_ID, label: "DISPATCH" } : { id: value, label: value });
-  if (!canEdit) return <ReadOnlyValue value={selected.label} note={lockedNote} />;
-
-  return (
-    <div className="space-y-1 font-normal">
-      <StoreSelect
-        id="joy-order-warehouse"
-        value={value}
-        selected={selected}
-        options={options.length ? options : [selected]}
-        disabled={busy}
-        placeholder="Select a warehouse"
-        searchPlaceholder="Find a warehouse"
-        emptyMessage="No warehouse matches."
-        onChange={(next) => {
-          if (!next || next === value) return;
-          void save(
-            { sourceWarehouseId: next === DISPATCH_ID ? "" : next },
-            next === DISPATCH_ID ? "Warehouse set to DISPATCH." : "Warehouse updated.",
-          );
-        }}
-      />
-      <p className={`text-xs ${error ? "text-destructive" : "text-muted-foreground"}`}>
-        {error || "Where this order is picked from."}
-      </p>
-    </div>
-  );
-}
-
 export function JoyOrderRouteField({
   documentId,
   routeId,
@@ -186,7 +124,7 @@ export function JoyOrderRouteField({
         if (!live) return;
         const routes = rows
           .filter((row) => !/dispatch/i.test(row.label))
-          .map((row) => ({ id: row.id, label: row.label }));
+          .map((row) => ({ id: row.id, label: routeOptionLabel(row.label) }));
         const savedId = routeId?.trim();
         if (savedId && !routes.some((row) => row.id === savedId)) {
           routes.unshift({ id: savedId, label: routeName?.trim() || savedId });
@@ -212,17 +150,15 @@ export function JoyOrderRouteField({
         selected={selected}
         options={options}
         disabled={busy}
-        placeholder="Select a route"
-        searchPlaceholder="Find a route"
-        emptyMessage="No route matches."
+        placeholder="Select route warehouse"
+        searchPlaceholder="Find a route warehouse"
+        emptyMessage="No route warehouse matches."
         onChange={(next) => {
           if (!next || next === value) return;
-          void save({ routeWarehouseId: next }, "Route updated.");
+          void save({ routeWarehouseId: next }, "Route warehouse updated.");
         }}
       />
-      <p className={`text-xs ${error ? "text-destructive" : "text-muted-foreground"}`}>
-        {error || "The delivery route this order goes on."}
-      </p>
+      {error ? <p className="text-xs text-destructive">{error}</p> : null}
     </div>
   );
 }

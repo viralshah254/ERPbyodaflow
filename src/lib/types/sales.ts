@@ -21,4 +21,10 @@ export type SalesDocRow = {
   odaflowOrderTitle?: string;
   odaflowSalesRepName?: string;
   odaflowSourcePdfUrl?: string;
+  /** Sales rep on a route order, or the SFA rep who placed it. */
+  salesRepName?: string;
+  salesRepId?: string;
+  /** Delivery route for a route sales order. */
+  routeName?: string;
+  routeId?: string;
 };

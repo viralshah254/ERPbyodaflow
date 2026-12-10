@@ -179,6 +179,47 @@ it("shows the order and customer on the loader note page", async () => {
   expect(screen.getByRole("heading", { name: "KBT 749H" })).toBeVisible();
 });
 
+it("shows the customer, sales rep, and a link to the sales order on a created pick list", async () => {
+  api.notes = [{
+    id: "n1",
+    number: "LDN-0006",
+    date: "2026-12-10T19:43:00.000Z",
+    createdAt: "2026-12-10T19:43:00.000Z",
+    status: "CONFIRMED",
+    truck: "KDS 368F",
+    routeWarehouseId: "meru",
+    routeWarehouseName: "TR FRIDAY",
+    fulfilmentWarehouseName: "DISPATCH",
+    salesOrderIds: ["so-56"],
+    salesReps: [{ id: "rep-1", name: "PETER NYAMWANGE", phone: "+254790019622" }],
+    lines: [{
+      productId: "p1",
+      sku: "1",
+      name: "JOY QUEEN CAKES 4PCS (135 GMS)",
+      unit: "EA",
+      orderedQty: 56,
+      loadedQty: 56,
+      allocations: [{
+        salesOrderId: "so-56",
+        salesOrderNumber: "SO0056",
+        customerName: "POWERSTAR EXPRESS LTD",
+        salesRepName: "PETER NYAMWANGE",
+        lineId: "l1",
+        orderedQty: 56,
+        invoiceQty: 56,
+      }],
+    }],
+    results: [],
+  }];
+  render(<JoyLoaderNote noteId="n1" />);
+  expect((await screen.findAllByText("POWERSTAR EXPRESS LTD")).length).toBeGreaterThan(0);
+  expect(screen.getAllByText("PETER NYAMWANGE").length).toBeGreaterThan(0);
+  const links = screen.getAllByRole("link", { name: "SO0056" });
+  expect(links.length).toBeGreaterThan(0);
+  expect(links[0]).toHaveAttribute("href", "/docs/sales-order/so-56");
+  expect(screen.getByText("Open a sales order to add a forgotten product or change a quantity.")).toBeVisible();
+});
+
 it("offers a delivery note only beside an invoice and delivery note on a full finance load", async () => {
   access.write = true;
   location.search = "step=finance";
@@ -381,9 +422,13 @@ it("lists route products by item code and turns pieces into crates", async () =>
   ]);
   expect(rows[0]).toHaveTextContent("354");
   expect(rows[0]).toHaveTextContent("12");
-  expect(rows[0]).toHaveTextContent("+ 18");
-  expect(rows[1]).toHaveTextContent("+ 5");
-  expect(rows[2]).toHaveTextContent("Write in");
+  expect(rows[0]).toHaveTextContent("18");
+  expect(rows[0].textContent).not.toContain("+");
+  expect(rows[1]).toHaveTextContent("5");
+  expect(rows[1].textContent).not.toContain("+");
+  expect(rows[2].textContent).not.toContain("+");
+  expect(screen.getByRole("columnheader", { name: "Total" })).toBeVisible();
+  expect(screen.getByRole("columnheader", { name: "Pcs" })).toBeVisible();
 });
 
 it("goes from the pick list straight to invoices and lists what to transfer when the route store is short", async () => {

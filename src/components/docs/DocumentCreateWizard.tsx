@@ -3072,7 +3072,7 @@ export function DocumentCreateWizard({
         </div>
       )}
       {explicitSheetEdit && !deliveryNoteEdit ? <p role="status" className="rounded border p-3 text-sm">Changes stay in this form until you choose Save changes. Customer defaults are not changed.</p> : null}
-      {submittedSalesOrderEdit && !explicitSheetEdit ? <p role="status" className="rounded border p-3 text-sm">This order is already submitted. Lines, warehouse, route, and ship to stay in this form until you choose Save changes.</p> : null}
+      {submittedSalesOrderEdit && !explicitSheetEdit ? <p role="status" className="rounded border p-3 text-sm">This order is already submitted. Lines, route warehouse, and ship to stay in this form until you choose Save changes.</p> : null}
       {deliveryNoteEdit ? <p role="status" className="rounded border p-3 text-sm">Changes stay in this form until you choose Save changes. You give a reason when you save, and the delivery note keeps each saved version in its edit history.</p> : null}
       <DocumentStepper
         step={step}
