@@ -1,4 +1,5 @@
-import { fetchWarehouseOptions } from "@/lib/api/lookups";
+import { fetchBranchOptions, fetchWarehouseOptions } from "@/lib/api/lookups";
+import { fetchPartyByIdApi, updatePartyApi } from "@/lib/api/parties";
 import React from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -45,6 +46,8 @@ vi.mock("@/lib/api/sfa-sales-reps", () => ({
 vi.mock("@/lib/api/party-sites", () => ({
   fetchPartySitesApi: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
   fetchPartySiteApi: vi.fn(),
+  createPartySiteApi: vi.fn(),
+  updatePartySiteApi: vi.fn(),
 }));
 vi.mock("@/components/ui/select", () => ({
   Select: ({ children, value, onValueChange }: any) => <select value={value ?? ""} onChange={(event) => onValueChange?.(event.target.value)}>{children}</select>,
@@ -55,7 +58,14 @@ vi.mock("@/components/ui/select", () => ({
 vi.mock("@/lib/api/client", () => ({ isApiConfigured: () => true }));
 vi.mock("@/lib/api/documents", () => ({ patchDocumentApi: vi.fn(), createDocumentApi: vi.fn(), previewDocumentPostingApi: vi.fn().mockResolvedValue([]) }));
 vi.mock("@/lib/api/document-drafts", () => ({ deleteDocumentDraftApi: vi.fn().mockResolvedValue(undefined) }));
-vi.mock("@/lib/api/lookups", () => ({ fetchBranchOptions: vi.fn().mockResolvedValue([]), fetchWarehouseOptions: vi.fn().mockResolvedValue([]) }));
+vi.mock("@/lib/api/lookups", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/api/lookups")>("@/lib/api/lookups");
+  return {
+    headOfficeBranchId: actual.headOfficeBranchId,
+    fetchBranchOptions: vi.fn().mockResolvedValue([]),
+    fetchWarehouseOptions: vi.fn().mockResolvedValue([]),
+  };
+});
 vi.mock("@/lib/api/pricing", () => ({
   fetchCustomerDefaultPriceLists: vi.fn().mockResolvedValue([{ customerId: "customer", priceListId: "current" }]),
   fetchSupplierDefaultCostLists: vi.fn().mockResolvedValue([]),
@@ -81,7 +91,12 @@ vi.mock("@/lib/fmcg/operating-profile", () => ({
   }),
 }));
 vi.mock("@/lib/data/products.repo", () => ({ hydrateProductsFromApi: vi.fn().mockResolvedValue([]), listProducts: () => [] }));
-vi.mock("@/lib/api/parties", () => ({ fetchPartyByIdApi: vi.fn().mockResolvedValue({ id: "customer", name: "Synthetic QA customer" }), fetchPartyCreditSummaryApi: vi.fn().mockResolvedValue(null), toPartyLookupOption: (row: any) => ({ id: row.id, label: row.name }) }));
+vi.mock("@/lib/api/parties", () => ({
+  fetchPartyByIdApi: vi.fn().mockResolvedValue({ id: "customer", name: "Synthetic QA customer" }),
+  fetchPartyCreditSummaryApi: vi.fn().mockResolvedValue(null),
+  updatePartyApi: vi.fn().mockResolvedValue({ id: "customer", name: "Synthetic QA customer" }),
+  toPartyLookupOption: (row: any) => ({ id: row.id, label: row.name }),
+}));
 vi.mock("@/components/customers/CustomerLink", () => ({ CustomerLink: ({ label }: any) => <span>{label}</span> }));
 vi.mock("@/components/customers/QuickAddCustomerSheet", () => ({ QuickAddCustomerSheet: () => null }));
 vi.mock("@/components/suppliers/QuickAddSupplierSheet", () => ({ QuickAddSupplierSheet: () => null }));
@@ -337,6 +352,28 @@ it("keeps routes without collection settings usable during rollout", async () =>
   expect(screen.getByLabelText("M-Pesa till")).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Next" }));
   expect(await screen.findByText(/Step 2 of 3/)).toBeInTheDocument();
+});
+
+it("starts a new sales order on headquarters and shows the customer address as the delivery address", async () => {
+  vi.mocked(fetchBranchOptions).mockResolvedValueOnce([
+    { id: "town", label: "Town" },
+    { id: "hq", label: "Headquarters", isDefault: true },
+  ]);
+  vi.mocked(fetchPartyByIdApi).mockResolvedValueOnce({
+    id: "customer",
+    name: "Synthetic QA customer",
+    address: { line1: "Buru Buru", city: "Nairobi" },
+  } as Awaited<ReturnType<typeof fetchPartyByIdApi>>);
+  render(<DocumentCreateWizard type="sales-order" />);
+  await waitFor(() => expect(screen.getByRole("button", { name: "Headquarters" })).toBeInTheDocument());
+  fireEvent.change(screen.getByLabelText("Select customer"), { target: { value: "customer" } });
+  const address = await screen.findByLabelText("Delivery address");
+  await waitFor(() => expect(address).toHaveValue("Buru Buru, Nairobi"));
+  fireEvent.change(address, { target: { value: "Eastleigh stage" } });
+  expect(address).toHaveValue("Eastleigh stage");
+  await waitFor(() => expect(updatePartyApi).toHaveBeenCalledWith("customer", {
+    address: { line1: "Eastleigh stage" },
+  }));
 });
 
 it("has no pick store on a new Joy order", async () => {

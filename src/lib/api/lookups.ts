@@ -3,6 +3,8 @@ import { apiRequest, requireLiveApi } from "@/lib/api/client";
 export interface LookupOption {
   id: string;
   label: string;
+  /** Head-office branch. New documents select this when the user has not chosen one. */
+  isDefault?: boolean;
   /** When set, warehouse belongs to this branch (for defaulting GRN warehouse from PO branch). */
   branchId?: string;
   /** Why stock cannot be transferred out of this store. */
@@ -12,12 +14,22 @@ export interface LookupOption {
   transferTargetIssue?: TransferSourceIssue;
 }
 
+/** Headquarters, marked on the branch or named as the head office. */
+export function headOfficeBranchId(branches: LookupOption[]): string | undefined {
+  const marked = branches.find((branch) => branch.isDefault);
+  if (marked) return marked.id;
+  return branches.find((branch) =>
+    /\b(headquarters|head office)\b/i.test(branch.label) || /(^|[^A-Za-z])HQ([^A-Za-z]|$)/i.test(branch.label)
+  )?.id;
+}
+
 export async function fetchBranchOptions(): Promise<LookupOption[]> {
   requireLiveApi("Branch options");
-  const payload = await apiRequest<{ items: Array<{ id: string; name: string; code?: string }> }>("/api/branches");
+  const payload = await apiRequest<{ items: Array<{ id: string; name: string; code?: string; isDefault?: boolean }> }>("/api/branches");
   return (payload.items ?? []).map((item) => ({
     id: item.id,
     label: item.code ? `${item.code} - ${item.name}` : item.name,
+    ...(item.isDefault ? { isDefault: true } : {}),
   }));
 }
 
