@@ -8,7 +8,7 @@ import { DataTableToolbar } from "@/components/ui/data-table-toolbar";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/ui/status-badge";
-import { fetchSalesDocumentsPageApi } from "@/lib/api/sales-docs";
+import { fetchSalesDocumentsPageApi, fetchSalesOrderListFiltersApi, type SalesOrderListFilterOptions } from "@/lib/api/sales-docs";
 import type { SalesDocRow } from "@/lib/types/sales";
 import { exportDocumentListApi } from "@/lib/api/documents";
 import { isApiConfigured } from "@/lib/api/client";
@@ -21,15 +21,17 @@ import { downloadCsv } from "@/lib/export/csv";
 import { DualCurrencyAmount } from "@/components/ui/dual-currency-amount";
 import { useBaseCurrency } from "@/lib/org/useBaseCurrency";
 import { SkeletonDataTable } from "@/components/ui/skeleton";
-import { TablePagination } from "@/components/ui/table-pagination";
 import { LIST_TABLE_STATIC_CLASS } from "@/components/layout/page-shell";
 import { cn } from "@/lib/utils";
 import { formatDocumentCreatedLabel } from "@/lib/format/nairobi-datetime";
 import { isOdaflowSalesOrder } from "@/lib/odaflow/sales-order-source";
 import { modernTradeArrival } from "@/lib/odaflow/queue-display";
 import { isFmcgOrg } from "@/lib/fmcg/sfa-customer";
+import { isBakeryTemplate } from "@/config/industry";
 import { CustomerLink } from "@/components/customers/CustomerLink";
 import { useOrgContextStore } from "@/stores/orgContextStore";
+import { useAuthStore } from "@/stores/auth-store";
+import { useOperatingProfile } from "@/lib/fmcg/operating-profile";
 import * as Icons from "lucide-react";
 import {
   DropdownMenu,
@@ -38,15 +40,28 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
-const PAGE_SIZE_OPTIONS = [10, 15, 20, 25, 50] as const;
-const DEFAULT_PAGE_SIZE = 25;
+const PAGE_SIZE = 25;
 
-/**
- * At least a viewport of orders, and never shorter than ~20 compact rows.
- * The page scrolls only when the window is shorter than that.
- */
-const ORDERS_TABLE_MIN_HEIGHT_CLASS =
-  "min-h-[max(calc(100dvh-24rem),calc(2.25rem*20+2.5rem))]";
+const EMPTY_FILTER_OPTIONS: SalesOrderListFilterOptions = {
+  routes: [],
+  warehouses: [],
+  salesReps: [],
+};
+
+function repOptionValue(rep: { id: string; name: string }) {
+  return rep.id || `name:${rep.name}`;
+}
+
+/** The list page scrolls inside a panel, not the window. */
+function scrollParent(node: HTMLElement | null): HTMLElement | null {
+  let current = node?.parentElement ?? null;
+  while (current) {
+    const overflow = getComputedStyle(current).overflowY;
+    if (overflow === "auto" || overflow === "scroll" || overflow === "overlay") return current;
+    current = current.parentElement;
+  }
+  return null;
+}
 
 const STATUS_OPTIONS = [
   { label: "All", value: "" },
@@ -112,22 +127,31 @@ export function SalesOrdersListPanel({
   const baseCurrency = useBaseCurrency();
   const templateId = useOrgContextStore((s) => s.templateId);
   const industryCategory = useOrgContextStore((s) => s.industryCategory);
+  const orgId = useAuthStore((s) => s.org?.orgId);
+  const routeColumns = useOperatingProfile(orgId).routeCollectionsEnabled || isBakeryTemplate(templateId);
   const fmcg = industryCategory === "FMCG" || (industryCategory !== "SEAFOOD" && isFmcgOrg(templateId));
   const [search, setSearch] = React.useState("");
   const [debouncedSearch, setDebouncedSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState(initialStatus);
   const [channelFilter, setChannelFilter] = React.useState("");
+  const [routeFilter, setRouteFilter] = React.useState("");
+  const [warehouseFilter, setWarehouseFilter] = React.useState("");
+  const [salesRepId, setSalesRepId] = React.useState("");
+  const [salesRepName, setSalesRepName] = React.useState("");
+  const [filterOptions, setFilterOptions] = React.useState<SalesOrderListFilterOptions>(EMPTY_FILTER_OPTIONS);
   const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
   const [currentViewId, setCurrentViewId] = React.useState<string | null>(null);
   const [savedViews, setSavedViews] = React.useState<SavedView[]>(() => getSavedViews(savedViewsScope));
   const [rows, setRows] = React.useState<SalesDocRow[]>([]);
   const [loading, setLoading] = React.useState(true);
-  const [pageSize, setPageSize] = React.useState<number>(DEFAULT_PAGE_SIZE);
-  const [pageSizeOptions, setPageSizeOptions] = React.useState<number[]>([...PAGE_SIZE_OPTIONS]);
-  const [pageOffset, setPageOffset] = React.useState(0);
+  const [loadingMore, setLoadingMore] = React.useState(false);
+  const [appendError, setAppendError] = React.useState(false);
   const [nextCursor, setNextCursor] = React.useState<string | null>(null);
   const [hasMore, setHasMore] = React.useState(false);
   const [actionLoadingId, setActionLoadingId] = React.useState<string | null>(null);
+  const sentinelRef = React.useRef<HTMLDivElement>(null);
+  const generation = React.useRef(0);
+  const loadingMoreLock = React.useRef(false);
 
   React.useEffect(() => {
     setStatusFilter(initialStatus);
@@ -139,12 +163,21 @@ export function SalesOrdersListPanel({
   }, [search]);
 
   const loadPage = React.useCallback(
-    async (offset: number) => {
-      setLoading(true);
+    async (mode: "replace" | "append", cursor?: string) => {
+      const gen = mode === "replace" ? ++generation.current : generation.current;
+      if (mode === "replace") {
+        setLoading(true);
+        setLoadingMore(false);
+        setAppendError(false);
+        setRows([]);
+        setSelectedIds([]);
+      } else {
+        setLoadingMore(true);
+      }
       try {
         const page = await fetchSalesDocumentsPageApi("sales-order", {
-          limit: pageSize,
-          cursor: String(offset),
+          limit: PAGE_SIZE,
+          cursor: mode === "append" ? cursor : undefined,
           search: debouncedSearch.trim() || undefined,
           status: statusFilter || undefined,
           orderChannels: channelFilter === "whatsapp" ? "WHATSAPP,COOLCATCH_WA" : undefined,
@@ -152,47 +185,88 @@ export function SalesOrdersListPanel({
             fmcg && SFA_CHANNEL_VALUES.has(channelFilter)
               ? (channelFilter as "email_lpo" | "direct" | "distributor" | "van_sales")
               : undefined,
+          routeId: routeColumns ? routeFilter || undefined : undefined,
+          warehouseId: routeColumns ? warehouseFilter || undefined : undefined,
+          salesRepId: routeColumns ? salesRepId || undefined : undefined,
+          salesRep: routeColumns ? salesRepName || undefined : undefined,
         });
-        setRows(page.items);
-        setPageOffset(page.offset);
+        if (gen !== generation.current) return;
+        setRows((current) => {
+          if (mode !== "append") return page.items;
+          const seen = new Set(current.map((row) => row.id));
+          return [...current, ...page.items.filter((row) => !seen.has(row.id))];
+        });
         setNextCursor(page.nextCursor);
         setHasMore(page.hasMore);
-        if (page.pageSizeOptions?.length) setPageSizeOptions(page.pageSizeOptions);
-        setSelectedIds([]);
+        setAppendError(false);
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : "Failed to load sales orders.");
+        if (gen !== generation.current) return;
+        if (mode === "append") setAppendError(true);
+        else toast.error(error instanceof Error ? error.message : "Failed to load sales orders.");
       } finally {
-        setLoading(false);
+        if (gen !== generation.current) return;
+        if (mode === "replace") setLoading(false);
+        else setLoadingMore(false);
       }
     },
-    [debouncedSearch, statusFilter, channelFilter, fmcg, pageSize]
+    [debouncedSearch, statusFilter, channelFilter, fmcg, routeColumns, routeFilter, warehouseFilter, salesRepId, salesRepName]
   );
 
   React.useEffect(() => {
-    void loadPage(0);
+    void loadPage("replace");
   }, [loadPage]);
 
+  const previousOrgId = React.useRef(orgId);
+  React.useEffect(() => {
+    if (previousOrgId.current === orgId) return;
+    previousOrgId.current = orgId;
+    setRouteFilter("");
+    setWarehouseFilter("");
+    setSalesRepId("");
+    setSalesRepName("");
+    setFilterOptions(EMPTY_FILTER_OPTIONS);
+  }, [orgId]);
+
+  React.useEffect(() => {
+    if (!routeColumns) return;
+    let active = true;
+    void fetchSalesOrderListFiltersApi()
+      .then((options) => {
+        if (active) setFilterOptions(options);
+      })
+      .catch(() => {
+        if (active) toast.error("Could not load route, warehouse, and sales rep filters.");
+      });
+    return () => {
+      active = false;
+    };
+  }, [routeColumns, orgId]);
+
   const handleRefresh = React.useCallback(() => {
-    void loadPage(pageOffset);
-  }, [loadPage, pageOffset]);
+    void loadPage("replace");
+  }, [loadPage]);
 
-  const goToPreviousPage = () => {
-    if (pageOffset <= 0 || loading) return;
-    void loadPage(Math.max(0, pageOffset - pageSize));
-  };
+  const loadMore = React.useCallback(() => {
+    if (loadingMoreLock.current || !hasMore || !nextCursor || loading || loadingMore || appendError) return;
+    loadingMoreLock.current = true;
+    void loadPage("append", nextCursor).finally(() => {
+      loadingMoreLock.current = false;
+    });
+  }, [appendError, hasMore, loadPage, loading, loadingMore, nextCursor]);
 
-  const goToNextPage = () => {
-    if (!hasMore || loading || !nextCursor) return;
-    const offset = Number(nextCursor);
-    if (!Number.isFinite(offset) || offset < 0) return;
-    void loadPage(offset);
-  };
-
-  const handlePageSizeChange = (size: number) => {
-    if (size === pageSize) return;
-    setPageOffset(0);
-    setPageSize(size);
-  };
+  React.useEffect(() => {
+    const node = sentinelRef.current;
+    if (!node || !hasMore || loading || loadingMore || appendError) return;
+    const root = scrollParent(node);
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) loadMore();
+      },
+      { root, rootMargin: "240px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [appendError, hasMore, loadMore, loading, loadingMore, rows.length]);
 
   const filterChips: FilterChip[] = React.useMemo(() => {
     const chips: FilterChip[] = [];
@@ -204,9 +278,21 @@ export function SalesOrdersListPanel({
       const opt = (fmcg ? FMCG_CHANNEL_OPTIONS : CHANNEL_OPTIONS).find((o) => o.value === channelFilter);
       chips.push({ id: "channel", label: "Channel", value: opt?.label ?? channelFilter });
     }
+    if (routeFilter) {
+      const route = filterOptions.routes.find((row) => row.id === routeFilter);
+      chips.push({ id: "route", label: "Route", value: route?.name ?? routeFilter });
+    }
+    if (warehouseFilter) {
+      const store = filterOptions.warehouses.find((row) => row.id === warehouseFilter);
+      chips.push({ id: "warehouse", label: "Warehouse", value: store?.name ?? warehouseFilter });
+    }
+    if (salesRepId || salesRepName) {
+      const rep = filterOptions.salesReps.find((row) => row.id === salesRepId && row.id);
+      chips.push({ id: "salesRep", label: "Sales rep", value: rep?.name ?? (salesRepName || salesRepId) });
+    }
     if (search.trim()) chips.push({ id: "q", label: "Search", value: search.trim() });
     return chips;
-  }, [statusFilter, channelFilter, fmcg, search]);
+  }, [statusFilter, channelFilter, fmcg, search, routeFilter, warehouseFilter, salesRepId, salesRepName, filterOptions]);
 
   const columns = React.useMemo(
     () => [
@@ -238,6 +324,34 @@ export function SalesOrdersListPanel({
           />
         ),
       },
+      ...(routeColumns
+        ? [
+            {
+              id: "salesRep",
+              header: "Sales rep",
+              accessor: (r: SalesDocRow) =>
+                r.salesRepName?.trim() ? (
+                  <span className="block max-w-[12rem] truncate" title={r.salesRepName}>
+                    {r.salesRepName}
+                  </span>
+                ) : (
+                  <span className="text-muted-foreground">—</span>
+                ),
+            },
+            {
+              id: "route",
+              header: "Route",
+              accessor: (r: SalesDocRow) =>
+                r.routeName?.trim() ? (
+                  <span className="block max-w-[12rem] truncate" title={r.routeName}>
+                    {r.routeName}
+                  </span>
+                ) : (
+                  <span className="text-muted-foreground">—</span>
+                ),
+            },
+          ]
+        : []),
       ...(fmcg
         ? [
             {
@@ -245,7 +359,7 @@ export function SalesOrdersListPanel({
               header: "Type",
               accessor: (r: SalesDocRow) => {
                 const type = salesOrderTypeLabel(r);
-                const placedBy = r.odaflowSalesRepName?.trim();
+                const placedBy = routeColumns ? "" : r.odaflowSalesRepName?.trim();
                 if (!type && !placedBy) return <span className="text-muted-foreground">—</span>;
                 const detail = [type, placedBy ? `Placed by ${placedBy}` : null]
                   .filter(Boolean)
@@ -335,7 +449,9 @@ export function SalesOrdersListPanel({
                     setActionLoadingId(r.id);
                     try {
                       await documentActionApi("sales-order", r.id, "approve");
-                      await loadPage(pageOffset);
+                      setRows((current) =>
+                        current.map((row) => (row.id === r.id ? { ...row, status: "APPROVED" } : row))
+                      );
                       toast.success(`${r.number} approved.`);
                     } catch (e) {
                       toast.error((e as Error).message);
@@ -353,25 +469,56 @@ export function SalesOrdersListPanel({
         ),
       },
     ],
-    [actionLoadingId, baseCurrency, fmcg, loadPage, pageOffset]
+    [actionLoadingId, baseCurrency, fmcg, routeColumns]
   );
 
   const handleClearFilters = () => {
     setStatusFilter("");
     setChannelFilter("");
+    setRouteFilter("");
+    setWarehouseFilter("");
+    setSalesRepId("");
+    setSalesRepName("");
     setSearch("");
   };
 
   const handleRemoveFilterChip = (id: string) => {
     if (id === "status") setStatusFilter("");
     if (id === "channel") setChannelFilter("");
+    if (id === "route") setRouteFilter("");
+    if (id === "warehouse") setWarehouseFilter("");
+    if (id === "salesRep") {
+      setSalesRepId("");
+      setSalesRepName("");
+    }
     if (id === "q") setSearch("");
   };
+
+  const selectSalesRep = (value: string) => {
+    if (!value) {
+      setSalesRepId("");
+      setSalesRepName("");
+      return;
+    }
+    const rep = filterOptions.salesReps.find((row) => repOptionValue(row) === value);
+    setSalesRepId(rep?.id ?? "");
+    setSalesRepName(rep?.name ?? "");
+  };
+
+  const salesRepValue = salesRepId || (salesRepName ? `name:${salesRepName}` : "");
 
   const handleSaveView = () => {
     const v = saveView(savedViewsScope, {
       name: `View ${savedViews.length + 1}`,
-      filters: { q: search, status: statusFilter, channel: channelFilter },
+      filters: {
+        q: search,
+        status: statusFilter,
+        channel: channelFilter,
+        routeId: routeFilter,
+        warehouseId: warehouseFilter,
+        salesRepId,
+        salesRep: salesRepName,
+      },
     });
     setSavedViews(getSavedViews(savedViewsScope));
     setCurrentViewId(v.id);
@@ -384,6 +531,10 @@ export function SalesOrdersListPanel({
       setStatusFilter((v.filters.status as string) ?? "");
       const savedChannel = (v.filters.channel as string) || (v.filters.type as string) || "";
       setChannelFilter(savedChannel === "field" ? "" : savedChannel);
+      setRouteFilter((v.filters.routeId as string) ?? "");
+      setWarehouseFilter((v.filters.warehouseId as string) ?? "");
+      setSalesRepId((v.filters.salesRepId as string) ?? "");
+      setSalesRepName((v.filters.salesRep as string) ?? "");
     }
     setCurrentViewId(id);
   };
@@ -417,6 +568,43 @@ export function SalesOrdersListPanel({
             onChange: (v) => setChannelFilter(v),
             triggerClassName: "w-[220px]",
           },
+          ...(routeColumns
+            ? [
+                {
+                  id: "route",
+                  label: "Route",
+                  options: [
+                    { label: "All routes", value: "" },
+                    ...filterOptions.routes.map((route) => ({ label: route.name, value: route.id })),
+                  ],
+                  value: routeFilter,
+                  onChange: (value: string) => setRouteFilter(value),
+                  triggerClassName: "w-[180px]",
+                },
+                {
+                  id: "warehouse",
+                  label: "Warehouse",
+                  options: [
+                    { label: "All warehouses", value: "" },
+                    ...filterOptions.warehouses.map((store) => ({ label: store.name, value: store.id })),
+                  ],
+                  value: warehouseFilter,
+                  onChange: (value: string) => setWarehouseFilter(value),
+                  triggerClassName: "w-[180px]",
+                },
+                {
+                  id: "salesRep",
+                  label: "Sales rep",
+                  options: [
+                    { label: "All sales reps", value: "" },
+                    ...filterOptions.salesReps.map((rep) => ({ label: rep.name, value: repOptionValue(rep) })),
+                  ],
+                  value: salesRepValue,
+                  onChange: selectSalesRep,
+                  triggerClassName: "w-[200px]",
+                },
+              ]
+            : []),
         ]}
         activeFiltersCount={filterChips.length}
         onClearFilters={handleClearFilters}
@@ -445,21 +633,28 @@ export function SalesOrdersListPanel({
               number: row.number,
               date: row.date,
               party: row.party ?? "",
+              salesRep: row.salesRepName ?? "",
+              route: row.routeName ?? "",
               total: row.total ?? 0,
               status: row.status,
             }))
           );
         }}
       />
-      <div className={cn(LIST_TABLE_STATIC_CLASS, ORDERS_TABLE_MIN_HEIGHT_CLASS)}>
-        {loading ? (
+      <div className={LIST_TABLE_STATIC_CLASS}>
+        {loading && rows.length === 0 ? (
           <SkeletonDataTable
-            rows={pageSize}
-            columnWidths={
-              fmcg
-                ? ["w-20", "w-24", "w-36", "w-40", "w-28", "w-24", "w-8"]
-                : ["w-20", "w-24", "w-36", "w-28", "w-24", "w-8"]
-            }
+            rows={8}
+            columnWidths={[
+              "w-20",
+              "w-24",
+              "w-36",
+              ...(routeColumns ? ["w-28", "w-28"] : []),
+              ...(fmcg ? ["w-40"] : []),
+              "w-28",
+              "w-24",
+              "w-8",
+            ]}
           />
         ) : (
           <DataTable<SalesDocRow>
@@ -475,19 +670,23 @@ export function SalesOrdersListPanel({
             className="border-0 shadow-none" searchable={false}
           />
         )}
+        <div ref={sentinelRef} className="flex min-h-8 items-center justify-center" aria-live="polite">
+          {loadingMore ? (
+            <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+              <Icons.Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+              Loading more orders
+            </span>
+          ) : appendError ? (
+            <button
+              type="button"
+              className="text-xs text-muted-foreground underline underline-offset-2"
+              onClick={() => setAppendError(false)}
+            >
+              Could not load more. Try again.
+            </button>
+          ) : null}
+        </div>
       </div>
-      <TablePagination
-        pageOffset={pageOffset}
-        pageSize={pageSize}
-        itemCount={loading ? 0 : rows.length}
-        hasMore={hasMore}
-        loading={loading}
-        onPrevious={goToPreviousPage}
-        onNext={goToNextPage}
-        entityLabel="sales orders"
-        pageSizeOptions={pageSizeOptions}
-        onPageSizeChange={handlePageSizeChange}
-      />
     </div>
   );
 }
