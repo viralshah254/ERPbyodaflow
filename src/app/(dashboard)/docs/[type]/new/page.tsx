@@ -7,8 +7,9 @@ import { PageShell } from "@/components/layout/page-shell";
 import { PageHeader } from "@/components/layout/page-header";
 import { DocumentCreateWizard } from "@/components/docs/DocumentCreateWizard";
 import { getDocTypeConfig } from "@/config/documents";
+import { isBakeryTemplate } from "@/config/industry";
 import { t } from "@/lib/terminology";
-import { useTerminology } from "@/stores/orgContextStore";
+import { useOrgContextStore, useTerminology } from "@/stores/orgContextStore";
 import { useCanWriteDocType, useSessionReady } from "@/lib/rbac/use-write-guard";
 import * as Icons from "lucide-react";
 
@@ -18,6 +19,8 @@ export default function DocTypeNewPage() {
   const searchParams = useSearchParams();
   const type = (typeof params.type === "string" && params.type) || "grn";
   const terminology = useTerminology();
+  const templateId = useOrgContextStore((s) => s.templateId);
+  const denseCatalogue = isBakeryTemplate(templateId) && ["sales-order", "invoice", "credit-note", "delivery-note"].includes(type);
   const config = getDocTypeConfig(type);
   const label = config ? t(config.termKey, terminology) : type;
   const canWrite = useCanWriteDocType(type);
@@ -48,7 +51,8 @@ export default function DocTypeNewPage() {
     <PageShell>
       <PageHeader
         title={`New ${label}`}
-        description="Complete the steps below. Leaving this page asks you to discard the document."
+        description={denseCatalogue ? undefined : "Complete the steps below. Leaving this page asks you to discard the document."}
+        titleClassName={denseCatalogue ? "text-base sm:text-lg" : undefined}
         breadcrumbs={[
           { label: "Documents", href: "/docs" },
           { label, href: `/docs/${type}` },
@@ -57,6 +61,7 @@ export default function DocTypeNewPage() {
         sticky
         showCommandHint
         dense
+        className={denseCatalogue ? "py-1" : undefined}
         actions={
           <DocumentHubUploadButton
             label="Scan document"
@@ -70,7 +75,7 @@ export default function DocTypeNewPage() {
           />
         }
       />
-      <div className="p-4 pb-8 w-full max-w-screen-2xl mx-auto">
+      <div className={denseCatalogue ? "w-full max-w-none px-1 pb-1 pt-1" : "p-4 pb-8 w-full max-w-screen-2xl mx-auto"}>
         <DocumentCreateWizard type={type} initialPoId={initialPoId} initialGrnId={initialGrnId} />
       </div>
     </PageShell>

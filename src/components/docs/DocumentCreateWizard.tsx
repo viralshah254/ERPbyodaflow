@@ -4,7 +4,7 @@ import { todayNairobiYmd } from "@/lib/format/nairobi-datetime";
 import { fetchJoyOrderRoute, type CollectionRoute } from "@/lib/api/joy-route-orders";
 import { JoyOrderRouteFields } from "./JoyOrderRouteFields";
 import type { PickedSalesRep } from "@/components/sales/SfaSalesRepPicker";
-import { fetchPartySiteApi, fetchPartySitesApi, type PartySiteRow } from "@/lib/api/party-sites";
+import { createPartySiteApi, fetchPartySiteApi, fetchPartySitesApi, updatePartySiteApi, type PartySiteRow } from "@/lib/api/party-sites";
 import * as React from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -76,12 +76,14 @@ import {
   searchPartyLookupOptionsApi,
   searchPartyLookupPageApi,
   toPartyLookupOption,
+  updatePartyApi,
   type PartyDetail,
   type PartyCreditSummary,
 } from "@/lib/api/parties";
 import { searchArCustomerOptionsApi } from "@/lib/api/payments";
 import { fetchFranchiseOutletHqSupplier } from "@/lib/api/cool-catch";
-import { fetchBranchOptions, fetchWarehouseOptions, type LookupOption } from "@/lib/api/lookups";
+import { fetchBranchOptions, fetchWarehouseOptions, headOfficeBranchId, type LookupOption } from "@/lib/api/lookups";
+import { customerDeliveryAddressText } from "@/lib/docs/customer-delivery-address";
 import {
   fetchCustomerDefaultPriceLists,
   fetchPriceListOptions,
@@ -642,6 +644,7 @@ export function DocumentCreateWizard({
   const explicitSheetEdit = isEditMode && sheetFinishedGoods;
   /** Delivery note edits save once with a reason, so each save is one entry in its edit history. */
   const deliveryNoteEdit = isEditMode && type === "delivery-note";
+  const submittedSalesOrderEdit = isEditMode && type === "sales-order" && !!existingDocument && existingDocument.status !== "DRAFT";
   const [editReason, setEditReason] = React.useState("");
   const [repriceExistingRevision, setRepriceExistingRevision] = React.useState(0);
   const billableLines = React.useMemo(
@@ -783,6 +786,15 @@ export function DocumentCreateWizard({
   const showShipTo = ["sales-order", "invoice", "delivery-note"].includes(type);
   const [deliverySiteError, setDeliverySiteError] = React.useState("");
   const [deliverySiteSelection, setDeliverySiteSelection] = React.useState<{ partyId: string; id: string | null }>();
+  const [shipToListVersion, setShipToListVersion] = React.useState(0);
+  const [shipAddressSaving, setShipAddressSaving] = React.useState(false);
+  const [shipAddressDraft, setShipAddressDraft] = React.useState<{
+    partyId: string;
+    siteKey: string;
+    text: string;
+    dirty: boolean;
+  } | null>(null);
+  const shipAddressSavedRef = React.useRef("");
   const shipToPartyRef = React.useRef(selectedPartyId);
   shipToPartyRef.current = selectedPartyId;
   const shipToCacheRef = React.useRef<Map<string, PartySiteRow>>(new Map());
@@ -815,23 +827,46 @@ export function DocumentCreateWizard({
       setDeliverySiteError("");
       const options = result.items.map(shipToOption);
       const mainLabel = "Customer’s main address";
+      const mainAddress = selectedPartyDetail?.id === partyId
+        ? customerDeliveryAddressText(selectedPartyDetail.address)
+        : "";
       const q = query.trim().toLowerCase();
-      if (!cursor && (!q || mainLabel.toLowerCase().includes(q))) {
-        options.unshift({ id: SHIP_TO_MAIN_ID, label: mainLabel, description: "Address on the customer record" });
+      const mainMatches = !q
+        || mainLabel.toLowerCase().includes(q)
+        || mainAddress.toLowerCase().includes(q);
+      if (!cursor && mainMatches) {
+        options.unshift({
+          id: SHIP_TO_MAIN_ID,
+          label: mainLabel,
+          description: mainAddress || "Address on the customer record",
+        });
       }
       return { options, nextCursor: result.nextCursor };
     } catch {
       if (shipToPartyRef.current === partyId) setDeliverySiteError("Delivery locations could not load.");
       return { options: [], nextCursor: null };
     }
-  }, [selectedPartyId]);
-  const selectedSiteAddress = selectedDeliverySite
-    ? pickedShipTo?.address
-    : selectedPartyDetail?.id === selectedPartyId ? selectedPartyDetail?.address : undefined;
-  const shipToPreview = selectedSiteAddress && [
-    selectedSiteAddress.line1, selectedSiteAddress.line2, selectedSiteAddress.city,
-    selectedSiteAddress.region, selectedSiteAddress.postalCode, selectedSiteAddress.country,
-  ].filter(Boolean).join(", ");
+  }, [selectedPartyId, selectedPartyDetail]);
+  const shipSiteKey = selectedDeliverySite ?? SHIP_TO_MAIN_ID;
+  const shipAddressDraftForSelection = shipAddressDraft
+    && shipAddressDraft.partyId === selectedPartyId
+    && shipAddressDraft.siteKey === shipSiteKey
+    ? shipAddressDraft
+    : null;
+  const savedShipDocument = existingDocument?.partyId === selectedPartyId ? existingDocument : undefined;
+  const savedShipAddress = savedShipDocument
+    && (savedShipDocument.shipToSiteId ?? null) === (selectedDeliverySite ?? null)
+    ? (savedShipDocument.deliveryAddress?.trim() ?? "")
+    : "";
+  const partyForShip = selectedPartyDetail && selectedPartyDetail.id === selectedPartyId ? selectedPartyDetail : null;
+  const locationAddress = selectedDeliverySite
+    ? customerDeliveryAddressText(pickedShipTo?.address)
+    : customerDeliveryAddressText(partyForShip?.address);
+  const shipAddressText = shipAddressDraftForSelection
+    ? shipAddressDraftForSelection.text
+    : (savedShipAddress || locationAddress);
+  const shipAddressTextRef = React.useRef("");
+  shipAddressTextRef.current = shipAddressText;
   const hasDeliverySiteChange = deliverySiteSelection?.partyId === selectedPartyId &&
     deliverySiteSelection?.id !== (existingDocument?.shipToSiteId ?? null);
 
@@ -839,6 +874,117 @@ export function DocumentCreateWizard({
     shipToCacheRef.current.clear();
     setResolvedShipTo(null);
     setDeliverySiteError("");
+    setShipAddressDraft(null);
+    shipAddressSavedRef.current = "";
+  }, [selectedPartyId]);
+
+  React.useEffect(() => {
+    if (!showShipTo || !shipAddressDraftForSelection?.dirty || !selectedPartyId) return;
+    const text = shipAddressDraftForSelection.text.trim();
+    if (!text || text === locationAddress.trim()) return;
+    const partyId = selectedPartyId;
+    const siteId = selectedDeliverySite ?? null;
+    const siteKey = shipSiteKey;
+    const saveKey = `${partyId}:${siteKey}:${text}`;
+    if (shipAddressSavedRef.current === saveKey) return;
+    const country = siteId
+      ? pickedShipTo?.address?.country
+      : selectedPartyDetail?.id === partyId ? selectedPartyDetail.address?.country : undefined;
+    const address = { line1: text, ...(country ? { country } : {}) };
+    const timer = window.setTimeout(() => {
+      if (shipToPartyRef.current !== partyId) return;
+      shipAddressSavedRef.current = saveKey;
+      setShipAddressSaving(true);
+      const save = siteId
+        ? updatePartySiteApi(siteId, { address }).then((site) => {
+            if (shipToPartyRef.current !== partyId || site.partyId !== partyId) return;
+            shipToCacheRef.current.set(site.id, site);
+            setResolvedShipTo({ partyId, site });
+          })
+        : updatePartyApi(partyId, { address }).then(() => {
+            if (shipToPartyRef.current !== partyId) return;
+            setSelectedPartyDetail((current) => current && current.id === partyId ? { ...current, address } : current);
+          });
+      void save
+        .then(() => {
+          if (shipToPartyRef.current !== partyId) return;
+          setShipAddressDraft((current) => current && current.partyId === partyId && current.siteKey === siteKey && current.text.trim() === text
+            ? { ...current, dirty: false }
+            : current);
+          setDeliverySiteError("");
+        })
+        .catch((error: Error) => {
+          if (shipAddressSavedRef.current === saveKey) shipAddressSavedRef.current = "";
+          if (shipToPartyRef.current === partyId) setDeliverySiteError(error.message || "Could not save this address on the customer.");
+        })
+        .finally(() => {
+          if (shipToPartyRef.current === partyId) setShipAddressSaving(false);
+        });
+    }, 700);
+    return () => window.clearTimeout(timer);
+  }, [
+    showShipTo,
+    shipAddressDraftForSelection,
+    locationAddress,
+    selectedPartyId,
+    selectedDeliverySite,
+    shipSiteKey,
+    pickedShipTo?.address?.country,
+    selectedPartyDetail,
+  ]);
+
+  const saveTypedDeliveryAddress = React.useCallback(async (query: string) => {
+    const text = query.trim();
+    const partyId = selectedPartyId;
+    if (!partyId) return;
+    if (!text) {
+      toast.error("Type the delivery address in the search, then save it on this customer.");
+      return;
+    }
+    if (!isApiConfigured()) return;
+    setShipAddressSaving(true);
+    setDeliverySiteError("");
+    try {
+      const existing = await fetchPartySitesApi({ partyId, status: "ACTIVE", search: text, limit: 20 });
+      const typed = text.toLowerCase();
+      const match = existing.items.find((site) => {
+        const name = site.name.trim().toLowerCase();
+        const address = customerDeliveryAddressText(site.address).toLowerCase();
+        return name === typed || address === typed;
+      });
+      const site: PartySiteRow = match ?? await (async () => {
+        const created = await createPartySiteApi({
+          partyId,
+          siteType: "OUTLET",
+          name: text.slice(0, 120),
+          address: { line1: text },
+          status: "ACTIVE",
+        });
+        return {
+          id: created.id,
+          partyId,
+          siteType: "OUTLET" as const,
+          name: text.slice(0, 120),
+          address: { line1: text },
+          status: "ACTIVE",
+        };
+      })();
+      if (shipToPartyRef.current !== partyId) return;
+      shipToCacheRef.current.set(site.id, site);
+      setResolvedShipTo({ partyId, site });
+      setDeliverySiteSelection({ partyId, id: site.id });
+      setShipAddressDraft(null);
+      setShipToListVersion((version) => version + 1);
+      toast.success(match
+        ? "That delivery address is already on this customer."
+        : "Saved on this customer. It shows in the list next time.");
+    } catch (error) {
+      if (shipToPartyRef.current === partyId) {
+        setDeliverySiteError((error as Error).message || "Could not save this delivery address.");
+      }
+    } finally {
+      if (shipToPartyRef.current === partyId) setShipAddressSaving(false);
+    }
   }, [selectedPartyId]);
 
   React.useEffect(() => {
@@ -1222,6 +1368,10 @@ export function DocumentCreateWizard({
         if (cancelled) return;
         setFieldOptions({ branch: branches, warehouse: warehouses });
         setBranchWarehouseReady(true);
+        if (!isEditMode && !String(form.getValues("branch") ?? "").trim()) {
+          const headOfficeId = headOfficeBranchId(branches);
+          if (headOfficeId) form.setValue("branch", headOfficeId);
+        }
       })
       .catch(() => {
         if (!cancelled) {
@@ -1788,6 +1938,9 @@ export function DocumentCreateWizard({
         branchId: form.getValues("branch") || undefined,
         partyId: form.getValues("party") || undefined,
         ...(showShipTo && hasDeliverySiteChange ? { shipToSiteId: selectedDeliverySite ?? null } : {}),
+        ...(showShipTo && shipAddressTextRef.current.trim()
+          ? { deliveryAddress: shipAddressTextRef.current.trim() }
+          : {}),
         warehouseId: joyRouteOrderEnabled
           ? (activeCollectionRoute?.id || (isEditMode ? form.getValues("warehouse") || undefined : undefined))
           : form.getValues("warehouse") || undefined,
@@ -1918,7 +2071,7 @@ export function DocumentCreateWizard({
 
   const persistEditDraft = React.useCallback(
     (immediate = false) => {
-      if (!salesLayoutReady || explicitSheetEdit || deliveryNoteEdit || !isEditMode || !existingDocument || !editHydratedRef.current || skipEditAutosaveRef.current || !isApiConfigured()) return;
+      if (!salesLayoutReady || explicitSheetEdit || deliveryNoteEdit || submittedSalesOrderEdit || !isEditMode || !existingDocument || !editHydratedRef.current || skipEditAutosaveRef.current || !isApiConfigured()) return;
       const doSave = () => {
         if (isOdaflowFmcgEdit && odaflowBaselineRef.current) {
           const baseline = odaflowBaselineRef.current;
@@ -1942,7 +2095,7 @@ export function DocumentCreateWizard({
       }
       editAutosaveTimerRef.current = setTimeout(doSave, EDIT_AUTOSAVE_DEBOUNCE_MS);
     },
-    [buildDraftPayload, existingDocument, form, isEditMode, explicitSheetEdit, deliveryNoteEdit, isOdaflowFmcgEdit, lines, salesLayoutReady, type]
+    [buildDraftPayload, existingDocument, form, isEditMode, explicitSheetEdit, deliveryNoteEdit, submittedSalesOrderEdit, isOdaflowFmcgEdit, lines, salesLayoutReady, type]
   );
 
   const persistWizardProgress = React.useCallback(
@@ -2908,8 +3061,10 @@ export function DocumentCreateWizard({
     };
   }, [isEditMode, explicitSheetEdit, type]);
 
+  const denseLines = bakeryOrg && sheetFinishedGoods && step === 2;
+
   return (
-    <div className="space-y-4">
+    <div className={cn("space-y-4", denseLines && "space-y-1.5")}>
       {hqSupplierName && (type === "purchase-order" || type === "purchase-request") && (
         <div className="flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-4 py-2 text-sm">
           <Icons.Store className="h-4 w-4 text-primary shrink-0" />
@@ -2917,6 +3072,7 @@ export function DocumentCreateWizard({
         </div>
       )}
       {explicitSheetEdit && !deliveryNoteEdit ? <p role="status" className="rounded border p-3 text-sm">Changes stay in this form until you choose Save changes. Customer defaults are not changed.</p> : null}
+      {submittedSalesOrderEdit && !explicitSheetEdit ? <p role="status" className="rounded border p-3 text-sm">This order is already submitted. Lines, warehouse, route, and ship to stay in this form until you choose Save changes.</p> : null}
       {deliveryNoteEdit ? <p role="status" className="rounded border p-3 text-sm">Changes stay in this form until you choose Save changes. You give a reason when you save, and the delivery note keeps each saved version in its edit history.</p> : null}
       <DocumentStepper
         step={step}
@@ -2924,6 +3080,7 @@ export function DocumentCreateWizard({
         maxForwardStep={explicitSheetEdit && step === 1 ? 2 : linesStepReady ? STEPS.length : Math.min(maxStepReached, 2)}
         steps={STEPS}
         onStepSelect={(s) => void goToStep(s)}
+        compact={denseLines}
       />
 
       {step === 1 && (
@@ -3166,30 +3323,62 @@ export function DocumentCreateWizard({
                 </div>
               ) : null}
               {showShipTo && selectedPartyId && (
-                <div className="mt-3 max-w-xl space-y-1">
-                  <Label htmlFor="ship-to-site">Ship to</Label>
-                  <AsyncSearchableSelect
-                    id="ship-to-site"
-                    value={selectedDeliverySite ?? SHIP_TO_MAIN_ID}
-                    onValueChange={(id) => {
-                      const siteId = !id || id === SHIP_TO_MAIN_ID ? null : id;
-                      setDeliverySiteSelection({ partyId: selectedPartyId, id: siteId });
-                      if (!siteId) {
-                        setResolvedShipTo(null);
-                        return;
-                      }
-                      const site = shipToCacheRef.current.get(siteId);
-                      if (site?.partyId === selectedPartyId) setResolvedShipTo({ partyId: selectedPartyId, site });
-                    }}
-                    loadOptions={loadShipToOptions}
-                    selectedOption={selectedShipToOption}
-                    placeholder="Customer’s main address"
-                    searchPlaceholder="Search branch name, code, or town"
-                    emptyMessage="No branches match that search."
-                    reloadToken={selectedPartyId}
-                    recentStorageKey={`lookup:recent-ship-to:${selectedPartyId}`}
-                  />
-                  {shipToPreview && <p className="text-xs text-muted-foreground">{shipToPreview}</p>}
+                <div className="mt-3 max-w-xl space-y-2">
+                  <div className="space-y-1">
+                    <Label htmlFor="ship-to-site">Ship to</Label>
+                    <AsyncSearchableSelect
+                      id="ship-to-site"
+                      value={selectedDeliverySite ?? SHIP_TO_MAIN_ID}
+                      onValueChange={(id) => {
+                        const siteId = !id || id === SHIP_TO_MAIN_ID ? null : id;
+                        setShipAddressDraft(null);
+                        setDeliverySiteSelection({ partyId: selectedPartyId, id: siteId });
+                        if (!siteId) {
+                          setResolvedShipTo(null);
+                          return;
+                        }
+                        const site = shipToCacheRef.current.get(siteId);
+                        if (site?.partyId === selectedPartyId) setResolvedShipTo({ partyId: selectedPartyId, site });
+                      }}
+                      loadOptions={loadShipToOptions}
+                      selectedOption={selectedShipToOption}
+                      placeholder="Customer’s main address"
+                      searchPlaceholder="Search a delivery address, or type a new one"
+                      emptyMessage="No delivery address matches. Save what you typed and it stays on this customer."
+                      onCreateNew={(query) => { void saveTypedDeliveryAddress(query); }}
+                      createNewLabel="Save typed address on this customer"
+                      reloadToken={`${selectedPartyId}:${shipToListVersion}`}
+                      recentStorageKey={`lookup:recent-ship-to:${selectedPartyId}`}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="delivery-address">Delivery address</Label>
+                    <Textarea
+                      id="delivery-address"
+                      value={shipAddressText}
+                      onChange={(event) => {
+                        setDeliverySiteError("");
+                        setShipAddressDraft({
+                          partyId: selectedPartyId,
+                          siteKey: selectedDeliverySite ?? SHIP_TO_MAIN_ID,
+                          text: event.target.value,
+                          dirty: true,
+                        });
+                      }}
+                      placeholder={selectedDeliverySite
+                        ? "Type the delivery address for this location"
+                        : "Type the address on the customer record"}
+                      rows={2}
+                      className="min-h-[60px] resize-y"
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      {shipAddressSaving
+                        ? "Saving on the customer…"
+                        : selectedDeliverySite
+                          ? "This delivery address stays on the customer. Edit it here and the next order can pick the updated one."
+                          : "This is the address on the customer record. Edit it here and the customer keeps the new one."}
+                    </p>
+                  </div>
                   {deliverySiteError && <p className="text-xs text-destructive">{deliverySiteError}</p>}
                 </div>
               )}
@@ -3363,8 +3552,8 @@ export function DocumentCreateWizard({
               </p>
             </div>
           )}
-          <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0">
-            <CardTitle>2. Lines</CardTitle>
+          <CardHeader className={cn("flex flex-row flex-wrap items-center justify-between gap-3 space-y-0", denseLines && "p-3 pb-1")}>
+            <CardTitle className={denseLines ? "text-base" : undefined}>2. Lines</CardTitle>
             <div className="flex items-center gap-2">
               {fmcgOrg && (lineEditorMode === "sales" || fmcgPurchaseDoc) && (
                 <div className="flex flex-wrap items-end justify-end gap-3">
@@ -3392,7 +3581,7 @@ export function DocumentCreateWizard({
                           </SelectContent>
                         </Select>
                       </div>
-                      {selectedPartyId && !overridePriceListId && customerPriceListSources[selectedPartyId] === "category" && (
+                      {!denseLines && selectedPartyId && !overridePriceListId && customerPriceListSources[selectedPartyId] === "category" && (
                         <span className="text-[10px] text-muted-foreground pr-0.5">
                           From customer category
                         </span>
@@ -3424,7 +3613,7 @@ export function DocumentCreateWizard({
                           </SelectContent>
                         </Select>
                       </div>
-                      {effectiveTaxConfig ? (
+                      {!denseLines && effectiveTaxConfig ? (
                         <span className="text-[10px] text-muted-foreground pr-0.5">
                           {effectiveTaxConfig.rate}% ·{" "}
                           {effectiveTaxConfig.pricesAreTaxInclusive ? "Inclusive" : "Exclusive"}
@@ -3444,7 +3633,7 @@ export function DocumentCreateWizard({
               ) : null}
             </div>
           </CardHeader>
-          <CardContent>
+          <CardContent className={denseLines ? "px-3 pb-2" : undefined}>
             {type === "grn" && linkedPoId && (
               <div className="mb-4 flex items-center gap-2 rounded-md bg-blue-500/10 px-3 py-2 text-sm text-blue-700 dark:text-blue-300">
                 <Icons.Link className="h-3.5 w-3.5 shrink-0" />
@@ -3474,6 +3663,7 @@ export function DocumentCreateWizard({
             <div className={cn(!linesStepReady && !skipEmptyQuantities && "pointer-events-none opacity-60")}>
             {salesLayoutReady ? <DocumentLineEditor
               sheetFinishedGoods={sheetFinishedGoods}
+              denseCatalogue={bakeryOrg && sheetFinishedGoods}
               finishedGoodsOnly={bakeryFinishedCatalogue}
               fixedOrderSheet={lineEditorMode === "sales" && operatingProfile.fixedOrderSheet}
               lineByLine={lineByLine}
@@ -3524,7 +3714,7 @@ export function DocumentCreateWizard({
               }
             /> : null}
             </div>
-            {fmcgOrg && effectiveTaxConfig ? (
+            {denseLines ? null : fmcgOrg && effectiveTaxConfig ? (
               <div className="mt-4 flex items-center gap-1 text-sm">
                 <span>{effectiveTaxConfig.name}</span>
                 <Popover>
@@ -3800,7 +3990,7 @@ export function DocumentCreateWizard({
           ) : null}
         </div>
       ) : null}
-      <div className="sticky bottom-0 z-30 -mx-4 flex justify-between border-t bg-background/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6">
+      <div className={cn("sticky bottom-0 z-30 -mx-4 flex justify-between border-t bg-background/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6", denseLines && "py-1.5 [&_button]:h-8")}>
         <div className="flex gap-2">
           {step > 1 && (
             <Button

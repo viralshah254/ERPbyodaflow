@@ -19,6 +19,8 @@ type DocumentStepperProps = {
   steps: readonly DocumentStepperStep[];
   /** Navigate to another step (target is 1-based). */
   onStepSelect?: (step: number) => void;
+  /** Shorter step marks, for a catalogue that needs the vertical space. */
+  compact?: boolean;
 };
 
 export function DocumentStepper({
@@ -27,12 +29,13 @@ export function DocumentStepper({
   maxForwardStep,
   steps,
   onStepSelect,
+  compact = false,
 }: DocumentStepperProps) {
   const forwardLimit = maxForwardStep ?? steps.length;
   const progress = (step / steps.length) * 100;
 
   return (
-    <div className="space-y-3">
+    <div className={compact ? "space-y-1" : "space-y-3"}>
       <div className="flex items-center justify-between gap-4 text-sm">
         <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted">
           <div
@@ -70,7 +73,7 @@ export function DocumentStepper({
                 <div
                   aria-hidden
                   className={cn(
-                    "mt-4 hidden h-px min-w-4 flex-1 sm:block",
+                    compact ? "mt-3 hidden h-px min-w-4 flex-1 sm:block" : "mt-4 hidden h-px min-w-4 flex-1 sm:block",
                     isCompleted || isCurrent || isReachableForward ? "bg-primary/40" : "bg-border"
                   )}
                 />
@@ -94,7 +97,9 @@ export function DocumentStepper({
                   if (clickable) onStepSelect?.(stepNumber);
                 }}
                 className={cn(
-                  "group flex min-w-0 flex-1 flex-col items-center gap-1.5 rounded-lg px-1 py-1 transition-colors sm:px-2",
+                  compact
+                    ? "group flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-md px-1 py-0 transition-colors sm:px-2"
+                    : "group flex min-w-0 flex-1 flex-col items-center gap-1.5 rounded-lg px-1 py-1 transition-colors sm:px-2",
                   isCurrent && "bg-primary/5",
                   clickable && "cursor-pointer hover:bg-muted",
                   !clickable && !isCurrent && "cursor-not-allowed",
@@ -103,7 +108,9 @@ export function DocumentStepper({
               >
                 <span
                   className={cn(
-                    "flex h-8 w-8 items-center justify-center rounded-full text-sm font-semibold transition-colors",
+                    compact
+                      ? "flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold transition-colors"
+                      : "flex h-8 w-8 items-center justify-center rounded-full text-sm font-semibold transition-colors",
                     isCurrent && "bg-primary text-primary-foreground shadow-sm",
                     isCompleted && "bg-emerald-600 text-white",
                     isReachableForward &&

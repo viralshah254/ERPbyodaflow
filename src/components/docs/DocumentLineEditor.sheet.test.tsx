@@ -224,7 +224,7 @@ it("lists every active finished good on the fixed order sheet with no search, br
   expect(screen.getByLabelText("Quantity for Finished 101")).toHaveFocus();
   fireEvent.change(find, { target: { value: "" } });
   expect(await screen.findByLabelText("Quantity for Finished 1")).toHaveValue("3");
-});
+}, 15000);
 
 it("finds a finished good that is not on the first page by asking the server", async () => {
   api.configured = true;

@@ -136,7 +136,8 @@ import { ODAFLOW_SALES_REP_ROLE, odaflowBuyerTypeLabel } from "@/lib/odaflow/cha
 import { useOperatingProfile } from "@/lib/fmcg/operating-profile";
 import { isRouteDispatchMode } from "@/lib/api/sales-document-flow";
 import { fetchJoyLoadNoteForDeliveryNote, fetchJoyLoadNoteForOrder } from "@/lib/api/joy-dispatch";
-import { setJoyOrderSalesRep } from "@/lib/api/joy-route-orders";
+import { setJoyOrderSalesRep, type JoyOrderAssignment } from "@/lib/api/joy-route-orders";
+import { JoyOrderRouteField, JoyOrderShipToField, JoyOrderWarehouseField } from "@/components/docs/JoyOrderAssignmentFields";
 import { EditableSalesRep } from "@/components/sales/SfaSalesRepPicker";
 import {
   FmcgPackagingConversionBlocker,
@@ -1801,6 +1802,37 @@ export default function DocViewPage() {
     </DocumentPageShell>;
   }
 
+  const joyOrderCards =
+    type === "sales-order" &&
+    (isBakeryTemplate(templateId) || operatingProfile.routeCollectionsEnabled);
+  const joyAssignmentStatus = String(document.status ?? "").toUpperCase();
+  const canEditJoyShip =
+    joyOrderCards && canWrite && !["CANCELLED", "FULFILLED"].includes(joyAssignmentStatus);
+  const canEditJoyRoute =
+    canEditJoyShip &&
+    ["DRAFT", "PENDING_APPROVAL", "APPROVED"].includes(joyAssignmentStatus) &&
+    !joyLoadNote;
+  const joyRouteLockedNote = joyLoadNote
+    ? `On loading note ${joyLoadNote.number}.`
+    : joyAssignmentStatus === "PARTIALLY_FULFILLED"
+      ? "Already being fulfilled."
+      : undefined;
+  const showDocumentEdit = canWrite && !fiscallySigned && !fiscalUnresolved && (
+    document.status === "DRAFT" ||
+    (type === "sales-order" && ["PENDING_APPROVAL", "APPROVED"].includes(document.status))
+  );
+  const applyJoyAssignment = (patch: JoyOrderAssignment) => {
+    setDocument((prev) => prev ? {
+      ...prev,
+      warehouseId: patch.warehouseId || prev.warehouseId,
+      sourceWarehouseId: patch.sourceWarehouseId || undefined,
+      shipToSiteId: patch.shipToSiteId || undefined,
+      deliveryAddress: patch.deliveryAddress ?? "",
+      joyRoute: patch.joyRoute ?? prev.joyRoute,
+    } : prev);
+    if (patch.joyRoute?.routeName) setDeliveryNoteWarehouseLabel(patch.joyRoute.routeName);
+  };
+
   const compactInvoice = type === "invoice";
   const isAdjustment = ["credit-note", "debit-note", "purchase-credit-note", "purchase-debit-note"].includes(type);
   const compactSalesDocument = compactInvoice || isFulfilmentDoc || type === "quote";
@@ -1928,7 +1960,7 @@ export default function DocViewPage() {
                       }
                     />
                   )}
-                {(type === "sales-order" || type === "delivery-note" || type === "invoice" || (type === "credit-note" && fmcgSellingOrg)) && document ? (
+                {((type === "sales-order" && !joyOrderCards) || type === "delivery-note" || type === "invoice" || (type === "credit-note" && fmcgSellingOrg)) && document ? (
                   <div className="mt-4 pt-4 border-t space-y-2">
                     <Label htmlFor="document-delivery-address">{type === "invoice" || type === "delivery-note" ? "Ship to" : "Delivery address"}</Label>
                     <p className="text-xs text-muted-foreground">
@@ -2186,11 +2218,10 @@ export default function DocViewPage() {
               toast.success(items.length === 1 ? "Scan attached to this document." : "Scans attached to this document.");
             }}
           />
-          {canWrite && document?.status === "DRAFT" && (
+          {showDocumentEdit && (
             <Button
               size="sm"
               variant="outline"
-              disabled={fiscallySigned || fiscalUnresolved}
               onClick={() => router.push(`/docs/${type}/${id}/edit`)}
             >
               <Icons.Pencil className="mr-2 h-4 w-4" />
@@ -2730,9 +2761,52 @@ export default function DocViewPage() {
                     },
                   ]
                 : []),
+              ...(joyOrderCards ? [
+                {
+                  label: "Warehouse",
+                  span: 2,
+                  value: (
+                    <JoyOrderWarehouseField
+                      documentId={id}
+                      sourceWarehouseId={document.sourceWarehouseId}
+                      canEdit={canEditJoyRoute}
+                      lockedNote={joyRouteLockedNote}
+                      onSaved={applyJoyAssignment}
+                    />
+                  ),
+                },
+                {
+                  label: "Route",
+                  span: 2,
+                  value: (
+                    <JoyOrderRouteField
+                      documentId={id}
+                      routeId={document.joyRoute?.routeWarehouseId || document.warehouseId}
+                      routeName={document.joyRoute?.routeName || deliveryNoteWarehouseLabel}
+                      canEdit={canEditJoyRoute}
+                      lockedNote={joyRouteLockedNote}
+                      onSaved={applyJoyAssignment}
+                    />
+                  ),
+                },
+                {
+                  label: "Ship to",
+                  span: 2,
+                  value: (
+                    <JoyOrderShipToField
+                      documentId={id}
+                      partyId={document.partyId}
+                      shipToSiteId={document.shipToSiteId}
+                      deliveryAddress={document.deliveryAddress}
+                      canEdit={canEditJoyShip}
+                      onSaved={applyJoyAssignment}
+                    />
+                  ),
+                },
+              ] : []),
               ...(document.joyRoute || (isBakeryTemplate(templateId) && ["sales-order", "invoice", "credit-note"].includes(type)) ? [
                 ...(document.joyRoute?.routeName ? [
-                  { label: "Delivery route", value: document.joyRoute.routeName },
+                  ...(!joyOrderCards ? [{ label: "Delivery route", value: document.joyRoute.routeName }] : []),
                   { label: "Delivery date", value: document.joyRoute.deliveryDate || "—" },
                 ] : []),
                 {
@@ -2759,13 +2833,13 @@ export default function DocViewPage() {
                   ),
                 },
                 { label: "M-Pesa till", value: document.joyRoute?.tillNumber || "—" },
-                ...(document.joyRoute?.routeWarehouseId
+                ...(document.joyRoute?.routeWarehouseId && !joyOrderCards
                   ? (document.sourceWarehouseId && document.sourceWarehouseId === document.warehouseId
                     ? []
                     : [{ label: "Pick from store", value: sourceWarehouseLabel ?? "DISPATCH" }])
                   : []),
               ] : []),
-              ...(type === "sales-order" && routeDispatch && !document.joyRoute
+              ...(type === "sales-order" && routeDispatch && !document.joyRoute && !joyOrderCards
                 ? [
                     {
                       label: "Route warehouse",
@@ -2869,6 +2943,14 @@ export default function DocViewPage() {
           lines={draftCredit ? null :
             <Card>
               <CardContent className={compactDocument ? "p-2 sm:p-3" : "pt-4"}>
+                {showDocumentEdit && type === "sales-order" ? (
+                  <div className="mb-3 flex justify-end">
+                    <Button size="sm" variant="outline" onClick={() => router.push(`/docs/${type}/${id}/edit`)}>
+                      <Icons.Pencil className="mr-2 h-4 w-4" />
+                      Edit lines
+                    </Button>
+                  </div>
+                ) : null}
                 {initialLoading && !document ? (
                   <div className="space-y-2 py-2">
                     {[1, 2, 3].map((n) => (
@@ -2883,9 +2965,9 @@ export default function DocViewPage() {
                 ) : (document?.lines ?? []).length === 0 ? (
                   <div className="rounded border border-dashed py-12 text-center">
                     <p className="text-muted-foreground mb-1">No line items</p>
-                    {document?.status === "DRAFT" ? (
+                    {document?.status === "DRAFT" || (type === "sales-order" && ["PENDING_APPROVAL", "APPROVED"].includes(document?.status ?? "")) ? (
                       <p className="text-sm text-muted-foreground">
-                        Add lines to complete this document.
+                        Use Edit to add or change lines.
                       </p>
                     ) : (
                       <p className="text-sm text-muted-foreground">

@@ -120,6 +120,8 @@ interface DocumentLineEditorProps {
    * No search, browse or row removal; quantities left at zero are not saved.
    */
   fixedOrderSheet?: boolean;
+  /** Joy’s order sheet: short rows and several columns so the whole catalogue fits on the screen. */
+  denseCatalogue?: boolean;
   /** Finished goods only, including when the pack-size name rule is off. Joy credit notes, invoices, and delivery notes. */
   finishedGoodsOnly?: boolean;
   lineByLine?: boolean;
@@ -278,6 +280,7 @@ export function DocumentLineEditor({
   productFilter,
   sheetFinishedGoods = false,
   fixedOrderSheet = false,
+  denseCatalogue = false,
   finishedGoodsOnly = false,
   lineByLine = false,
   pagedReceiving = false,
@@ -300,6 +303,7 @@ export function DocumentLineEditor({
 }: DocumentLineEditorProps) {
   const inlineCatalogue = lineByLine && !fmcgOrg;
   const fixedSheet = sheetFinishedGoods && fixedOrderSheet;
+  const denseSheet = denseCatalogue && fixedSheet;
   const catalogueFinishedOnly = finishedGoodsOnly || packSizeFromName;
   const linesRef = React.useRef(lines);
   linesRef.current = lines;
@@ -1907,8 +1911,8 @@ export function DocumentLineEditor({
   );
 
   return (
-    <div ref={editorRef} className="min-w-0 space-y-3" onKeyDown={onEditorKeyDown}>
-      <Label>{lineItemsLabel}</Label>
+    <div ref={editorRef} className={cn("min-w-0", denseSheet ? "space-y-1" : "space-y-3")} onKeyDown={onEditorKeyDown}>
+      {denseSheet ? null : <Label>{lineItemsLabel}</Label>}
       {!inlineCatalogue && !fixedSheet && !pagedReceiving ? composer : null}
       {fixedSheet && !catalogError && filteredProducts == null ? (
         <p className="text-sm text-muted-foreground">Loading order sheet…</p>
@@ -1949,7 +1953,7 @@ export function DocumentLineEditor({
           <p className="text-sm text-muted-foreground">No lines yet. Search above to add the first product.</p>
         )
       ) : (
-        <div className="min-w-0 space-y-2">
+        <div className={cn("min-w-0", denseSheet ? "space-y-1" : "space-y-2")}>
           {pagedReceiving ? (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="relative min-w-[16rem] max-w-md flex-1">
@@ -2010,13 +2014,13 @@ export function DocumentLineEditor({
             </p>
           ) : null}
           {fixedSheet ? (
-            <div className="relative max-w-md">
-              <Icons.Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <div className={cn("relative", denseSheet ? "max-w-sm" : "max-w-md")}>
+              <Icons.Search className={cn("pointer-events-none absolute top-1/2 -translate-y-1/2 text-muted-foreground", denseSheet ? "left-2 h-3.5 w-3.5" : "left-2.5 h-4 w-4")} />
               <Input
                 type="search"
                 aria-label="Find a product on the order sheet"
                 placeholder="Find by name, code or barcode"
-                className="h-9 pl-9"
+                className={cn(denseSheet ? "h-7 pl-7 text-xs" : "h-9 pl-9")}
                 value={sheetFilter}
                 onChange={(e) => setSheetFilter(e.target.value)}
                 onKeyDown={(e) => {
@@ -2034,7 +2038,128 @@ export function DocumentLineEditor({
           {fixedSheet && sheetFilterQuery && displayedLines.length === 0 ? (
             <p className="text-sm text-muted-foreground">No product on the sheet matches “{sheetFilter.trim()}”.</p>
           ) : null}
-          <div className={cn("min-w-0 overflow-hidden rounded-md border", pagedReceiving && pagedLoading && "opacity-60 transition-opacity")} aria-busy={pagedReceiving && pagedLoading ? true : undefined}>
+          {denseSheet ? (
+            <div className="grid grid-cols-1">
+              {displayedLines.map((l) => {
+                const product = products.find((p) => p.id === l.productId) ?? getProductById(l.productId);
+                const nameRuleUnit = packSizeFromName && product
+                  ? salesUnitFromPackSizeInName(product, packagingByProductId?.[l.productId], fmcgCatalogByProductId?.[l.productId]?.packPrices)
+                  : undefined;
+                const taxCode = taxCodes.find((t) => t.id === l.taxCodeId);
+                const lineVariants = variantsByProductId[l.productId] ?? [];
+                const expanded = Boolean(expandedLineIds[l.id]);
+                const itemId = (product ? displayItemCode(product) : l.sku) || l.sku;
+                const stockShort = stockShortByProductId?.[l.productId];
+                const productName = l.name || product?.name || l.sku;
+                return (
+                  <React.Fragment key={l.id}>
+                    <div
+                      data-line-row
+                      data-stock-short={stockShort ? "" : undefined}
+                      className={cn(
+                        "flex min-w-0 items-center gap-3 border-b border-border px-1 py-1.5 even:bg-muted/40",
+                        stockShort && "bg-red-500/10"
+                      )}
+                    >
+                      {itemId ? (
+                        <ItemCodeMark code={itemId} className="min-w-[1.35rem] rounded px-1.5 py-0.5 text-xs shadow-none" />
+                      ) : null}
+                      <p className={cn("min-w-0 flex-1 truncate text-sm font-medium leading-5", CAPS_ON_PRODUCT_CLASS)} title={`${productName}${taxCode ? ` · ${taxCode.rate}%` : ""} · ${formatMoney(l.price, currency)}`}>
+                        {productName}
+                      </p>
+                      <FormattedDecimalInput
+                        data-line-qty={l.id}
+                        data-line-id={l.id}
+                        data-line-field="qty"
+                        className="h-8 w-16 shrink-0 px-2 text-sm"
+                        aria-label={`Quantity for ${productName}`}
+                        value={l.qty === 0 && lineQtyValue(l) === "0" ? "" : lineQtyValue(l)}
+                        placeholder="0"
+                        onValueChange={(raw) => handleLineQtyDraft(l.id, raw)}
+                        onBlur={() => finalizeLineQtyDraft(l.id, lineQtyValue(l))}
+                        onKeyDown={(event) => onFieldKeyDown(event, l.id, "qty")}
+                      />
+                      <UomSelect
+                        lineId={l.id}
+                        productId={l.productId}
+                        productName={productName}
+                        value={l.uom}
+                        onChange={setUom}
+                        packagingForProduct={nameRuleUnit === "PACK"
+                          ? retailPackPricingRows(product, packagingByProductId?.[l.productId], fmcgCatalogByProductId?.[l.productId]?.packPrices)
+                          : packagingByProductId?.[l.productId]}
+                        fmcgOrg={fmcgOrg}
+                        baseUom={documentLineBaseUom(product ?? {}, fmcgOrg)}
+                        equivalentUnit={nameRuleUnit === "PCS" ? nameRuleUnit : undefined}
+                        onPackagingUpdated={onPackagingUpdated}
+                        triggerClassName="h-8 w-16 shrink-0 gap-1 px-2 text-xs [&>svg]:h-3.5 [&>svg]:w-3.5"
+                      />
+                      <span className="w-24 shrink-0 truncate text-right text-sm tabular-nums" title={l.qty > 0 ? `${formatMoney(l.price, currency)} each · ${formatMoney(l.amount, currency)}` : formatMoney(l.price, currency)}>
+                        {formatMoney(l.qty > 0 ? l.amount : l.price, currency)}
+                      </span>
+                      <button
+                        type="button"
+                        className="shrink-0 rounded text-muted-foreground hover:text-foreground"
+                        aria-expanded={expanded}
+                        aria-label={expanded ? `Hide details for ${productName}` : `Show details for ${productName}`}
+                        onClick={() => {
+                          ensureVariantsLoaded(l.productId);
+                          setExpandedLineIds((prev) => ({ ...prev, [l.id]: !prev[l.id] }));
+                        }}
+                      >
+                        {expanded ? <Icons.ChevronDown className="h-3 w-3" /> : <Icons.ChevronRight className="h-3 w-3" />}
+                      </button>
+                    </div>
+                    {expanded ? (
+                      <div className="col-span-full border-b bg-muted/30 px-2 py-2 text-xs">
+                        <div className="flex flex-wrap items-end gap-3">
+                          {taxCodes.length > 0 ? (
+                            <label className="flex flex-col gap-1">
+                              <span className="text-[10px] text-muted-foreground">Tax{taxCode ? ` ${taxCode.rate}%` : ""}</span>
+                              <Select
+                                value={l.taxCodeId ?? "__none__"}
+                                onValueChange={(v) => updateLine(l.id, { taxCodeId: v === "__none__" ? undefined : v })}
+                              >
+                                <SelectTrigger className="h-7 w-40 text-xs">
+                                  <SelectValue placeholder="None" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="__none__">None</SelectItem>
+                                  {taxCodes.map((t) => (
+                                    <SelectItem key={t.id} value={t.id}>{t.code} ({t.rate}%)</SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </label>
+                          ) : null}
+                          {lineVariants.length > 0 ? (
+                            <label className="flex flex-col gap-1">
+                              <span className="text-[10px] text-muted-foreground">Pack</span>
+                              <Select value={l.variantId ?? "_none_"} onValueChange={(v) => setVariant(l.id, v)}>
+                                <SelectTrigger className="h-7 w-40 text-xs">
+                                  <SelectValue placeholder="No variant" />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  <SelectItem value="_none_">None</SelectItem>
+                                  {lineVariants.filter((v) => v.status === "ACTIVE").map((v) => (
+                                    <SelectItem key={v.id} value={v.id}>{v.sku}</SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </label>
+                          ) : null}
+                          {stockShort ? (
+                            <p className="text-[11px] font-medium text-red-600">Not enough stock: {stockShort.available} available, needs {stockShort.need}</p>
+                          ) : null}
+                        </div>
+                      </div>
+                    ) : null}
+                  </React.Fragment>
+                );
+              })}
+            </div>
+          ) : null}
+          {!denseSheet ? <div className={cn("min-w-0 overflow-hidden rounded-md border", pagedReceiving && pagedLoading && "opacity-60 transition-opacity")} aria-busy={pagedReceiving && pagedLoading ? true : undefined}>
             <LineTable className="w-full table-fixed border-collapse text-sm">
               <thead>
                 <tr className="border-b text-left text-xs text-muted-foreground">
@@ -2312,10 +2437,10 @@ export function DocumentLineEditor({
                 }}
               />
             ) : null}
-          </div>
+          </div> : null}
           {inlineCatalogue ? composer : null}
-          <div className="mt-4 flex justify-end">
-            <dl className="w-full max-w-xs space-y-1.5 text-sm">
+          <div className={cn("flex justify-end", denseSheet ? "mt-1" : "mt-4")}>
+            <dl className={cn("w-full max-w-xs text-sm", denseSheet ? "space-y-0.5 text-xs" : "space-y-1.5")}>
               {totalTax > 0 && !linesAreTaxInclusive ? (
                 <>
                   <div className="flex items-baseline justify-between gap-8 text-muted-foreground">
@@ -2356,6 +2481,7 @@ function UomSelect({
   baseUom = "PCS",
   equivalentUnit,
   onPackagingUpdated,
+  triggerClassName,
 }: {
   lineId: string;
   productId: string;
@@ -2367,6 +2493,7 @@ function UomSelect({
   baseUom?: string;
   equivalentUnit?: string;
   onPackagingUpdated?: (productId: string, items: ProductPackaging[]) => void;
+  triggerClassName?: string;
 }) {
   const selectValue = value.trim().toUpperCase() || baseUom;
   const options = [...new Set([
@@ -2386,7 +2513,7 @@ function UomSelect({
         value={selectValue}
         onValueChange={(v) => onChange(lineId, v)}
       >
-        <SelectTrigger className="h-8 w-full min-w-0 px-2">
+        <SelectTrigger className={cn("h-8 w-full min-w-0 px-2", triggerClassName)}>
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
