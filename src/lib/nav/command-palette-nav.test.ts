@@ -14,6 +14,18 @@ describe("UOM catalog command search", () => {
   });
 });
 
+describe("site network command search", () => {
+  const siteNetwork = COMMAND_NAV_FALLBACK_ITEMS.find((item) => item.href === "/settings/site-network");
+
+  it("opens site network settings for the names people use", () => {
+    expect(siteNetwork).toBeDefined();
+    for (const query of ["site network", "ip", "whitelist", "allowlist", "wifi", "onsite", "location"]) {
+      const tokens = query.split(/\s+/).filter(Boolean);
+      expect(scoreNavItem(siteNetwork!, tokens)).toBeGreaterThan(0);
+    }
+  });
+});
+
 describe("lock screen command search", () => {
   const lockScreen = COMMAND_ACTION_ITEMS.find((item) => item.action === "lock-screen");
   const changePassword = COMMAND_NAV_FALLBACK_ITEMS.find((item) => item.href === "/change-password");

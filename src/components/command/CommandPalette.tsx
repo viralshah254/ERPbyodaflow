@@ -45,6 +45,7 @@ import { searchErpApi, type ErpSearchHit } from "@/lib/api/erp-search";
 import { isRecordListHref, recordHref } from "@/lib/nav/record-destination";
 import { useCopilotFeatureEnabled } from "@/lib/copilot-feature";
 import { STOCK_CORRECTION_HREF, STOCK_CORRECTION_KEYWORDS, useStockCorrectionAccess } from "@/lib/inventory/stock-correction";
+import { canSeeHubItem } from "@/lib/settings/hub-permissions";
 import * as Icons from "lucide-react";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -187,9 +188,12 @@ export function CommandPalette() {
 
   // Flatten sidebar to nav items for the palette (memoized, won't change unless sidebar changes)
   const { canCorrect: canCorrectStock } = useStockCorrectionAccess();
+  const canOpenSiteNetwork = canSeeHubItem(permissions, ["settings.org.read", "admin.settings"]);
   const navItems = React.useMemo(
     () => flattenNavSectionsToCommandItems(visibleSections, [
-      ...COMMAND_NAV_FALLBACK_ITEMS,
+      ...COMMAND_NAV_FALLBACK_ITEMS.filter(
+        (item) => item.href !== "/settings/site-network" || canOpenSiteNetwork
+      ),
       ...(canCorrectStock ? [{
         id: "nav-stock-correction",
         label: "Stock correction (damage, loss, recount)",
@@ -199,7 +203,7 @@ export function CommandPalette() {
         icon: "ShieldAlert",
       }] : []),
     ]),
-    [visibleSections, canCorrectStock]
+    [visibleSections, canCorrectStock, canOpenSiteNetwork]
   );
 
   // All non-nav items
