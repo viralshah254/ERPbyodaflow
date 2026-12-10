@@ -54,6 +54,18 @@ function draftsFrom(exemptions: SiteNetworkExemption[]): DraftExemption[] {
   }));
 }
 
+/** True when a site row is this browser’s public address, with or without a single-host prefix. */
+function listsThisConnection(observedIp: string, cidr: string): boolean {
+  const host = observedIp.trim().toLowerCase();
+  const rule = cidr.trim().toLowerCase();
+  if (!host || !rule) return false;
+  if (rule === host) return true;
+  const slash = rule.indexOf("/");
+  if (slash === -1) return false;
+  const prefix = rule.slice(slash + 1);
+  return rule.slice(0, slash) === host && (prefix === "32" || prefix === "128");
+}
+
 export function SiteNetworkEditor({
   settings,
   loading,
@@ -100,12 +112,10 @@ export function SiteNetworkEditor({
   });
   const earliest = toLocalInput(new Date().toISOString());
 
+  const currentConnectionListed = Boolean(observedIp) && networks.some((network) => listsThisConnection(observedIp, network.cidr));
+
   const useThisConnection = () => {
-    if (!observedIp) return;
-    if (networks.some((network) => network.cidr.trim() === observedIp)) {
-      toast.info("This connection is already on the list.");
-      return;
-    }
+    if (!observedIp || currentConnectionListed) return;
     setNetworks((current) => [...current, { id: "", label: "This site", cidr: observedIp }]);
   };
 
@@ -151,7 +161,7 @@ export function SiteNetworkEditor({
   return (
     <div className="space-y-6">
       <p className="text-sm text-muted-foreground">{intro}</p>
-      {showCurrentConnection ? (
+      {showCurrentConnection && !currentConnectionListed ? (
         <div className="rounded-lg border bg-muted/40 p-4">
           <p className="text-sm font-medium">This connection</p>
           <p className="mt-1 font-mono text-sm">{observedIp || (loading ? "Reading address…" : "Address unavailable")}</p>
