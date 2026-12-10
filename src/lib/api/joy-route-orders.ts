@@ -27,6 +27,31 @@ export function saveJoyCollectionRoute(routeId: string, collectors: RouteCollect
   });
 }
 
+export type JoyOrderAssignmentInput = {
+  routeWarehouseId?: string;
+  /** Blank or null picks from the dispatch store. */
+  sourceWarehouseId?: string | null;
+  /** Blank or null uses the customer address instead of a branch. */
+  shipToSiteId?: string | null;
+  deliveryAddress?: string | null;
+};
+
+export type JoyOrderAssignment = {
+  warehouseId?: string;
+  sourceWarehouseId?: string | null;
+  shipToSiteId?: string | null;
+  deliveryAddress?: string;
+  joyRoute?: JoyRouteSnapshot;
+};
+
+/** Warehouse, delivery route, and ship-to on a Joy sales order. */
+export function updateJoySalesOrderAssignment(documentId: string, body: JoyOrderAssignmentInput) {
+  return apiRequest<JoyOrderAssignment>(
+    `/api/joy-dispatch/sales-orders/${encodeURIComponent(documentId)}/assignment`,
+    { method: "PUT", body },
+  );
+}
+
 /** Change, add or (with a blank id) remove the SFA rep. The rep's till is saved with them. */
 export function setJoyOrderSalesRep(
   documentId: string,

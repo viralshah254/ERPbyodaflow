@@ -64,8 +64,11 @@ export default function DocEditPage() {
           router.replace(`/docs/${type}/${id}`);
           return;
         }
-        if (doc.status !== "DRAFT") {
-          toast.error("Only draft documents can be edited.");
+        const submittedSalesOrder = type === "sales-order" && ["PENDING_APPROVAL", "APPROVED"].includes(doc.status);
+        if (doc.status !== "DRAFT" && !submittedSalesOrder) {
+          toast.error(type === "sales-order"
+            ? "This sales order is already being fulfilled and can no longer be edited."
+            : "Only draft documents can be edited.");
           router.replace(`/docs/${type}/${id}`);
           return;
         }
@@ -123,7 +126,9 @@ export default function DocEditPage() {
             ? "Update quantities in the full product sheet, review totals, then choose Save changes."
             : type === "delivery-note"
               ? "Modify header and line items, then give a reason and choose Save changes. Each saved edit is kept in the delivery note history."
-              : "Modify header and line items. Use the numbered steps to go back; changes autosave as you work."
+              : type === "sales-order" && document && document.status !== "DRAFT"
+                ? "This order is already submitted. Change the lines, warehouse, route, or ship to, then choose Save changes."
+                : "Modify header and line items. Use the numbered steps to go back; changes autosave as you work."
         }
         breadcrumbs={[
           { label: "Documents", href: "/docs" },

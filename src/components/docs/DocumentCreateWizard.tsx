@@ -644,6 +644,7 @@ export function DocumentCreateWizard({
   const explicitSheetEdit = isEditMode && sheetFinishedGoods;
   /** Delivery note edits save once with a reason, so each save is one entry in its edit history. */
   const deliveryNoteEdit = isEditMode && type === "delivery-note";
+  const submittedSalesOrderEdit = isEditMode && type === "sales-order" && !!existingDocument && existingDocument.status !== "DRAFT";
   const [editReason, setEditReason] = React.useState("");
   const [repriceExistingRevision, setRepriceExistingRevision] = React.useState(0);
   const billableLines = React.useMemo(
@@ -2070,7 +2071,7 @@ export function DocumentCreateWizard({
 
   const persistEditDraft = React.useCallback(
     (immediate = false) => {
-      if (!salesLayoutReady || explicitSheetEdit || deliveryNoteEdit || !isEditMode || !existingDocument || !editHydratedRef.current || skipEditAutosaveRef.current || !isApiConfigured()) return;
+      if (!salesLayoutReady || explicitSheetEdit || deliveryNoteEdit || submittedSalesOrderEdit || !isEditMode || !existingDocument || !editHydratedRef.current || skipEditAutosaveRef.current || !isApiConfigured()) return;
       const doSave = () => {
         if (isOdaflowFmcgEdit && odaflowBaselineRef.current) {
           const baseline = odaflowBaselineRef.current;
@@ -2094,7 +2095,7 @@ export function DocumentCreateWizard({
       }
       editAutosaveTimerRef.current = setTimeout(doSave, EDIT_AUTOSAVE_DEBOUNCE_MS);
     },
-    [buildDraftPayload, existingDocument, form, isEditMode, explicitSheetEdit, deliveryNoteEdit, isOdaflowFmcgEdit, lines, salesLayoutReady, type]
+    [buildDraftPayload, existingDocument, form, isEditMode, explicitSheetEdit, deliveryNoteEdit, submittedSalesOrderEdit, isOdaflowFmcgEdit, lines, salesLayoutReady, type]
   );
 
   const persistWizardProgress = React.useCallback(
@@ -3071,6 +3072,7 @@ export function DocumentCreateWizard({
         </div>
       )}
       {explicitSheetEdit && !deliveryNoteEdit ? <p role="status" className="rounded border p-3 text-sm">Changes stay in this form until you choose Save changes. Customer defaults are not changed.</p> : null}
+      {submittedSalesOrderEdit && !explicitSheetEdit ? <p role="status" className="rounded border p-3 text-sm">This order is already submitted. Lines, warehouse, route, and ship to stay in this form until you choose Save changes.</p> : null}
       {deliveryNoteEdit ? <p role="status" className="rounded border p-3 text-sm">Changes stay in this form until you choose Save changes. You give a reason when you save, and the delivery note keeps each saved version in its edit history.</p> : null}
       <DocumentStepper
         step={step}
