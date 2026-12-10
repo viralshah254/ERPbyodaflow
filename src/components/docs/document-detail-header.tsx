@@ -6,7 +6,7 @@ import { DualCurrencyAmount } from "@/components/ui/dual-currency-amount";
 import { cn } from "@/lib/utils";
 import { Building2, Calendar, Hash, Wallet } from "lucide-react";
 
-const DETAIL_GRID = "grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-3";
+const DETAIL_GRID = "grid min-w-0 items-start grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-3";
 
 export type DocumentDetailHeaderField = {
   label: string;
@@ -35,7 +35,7 @@ export function DocumentDetailHeader({
     <div
       className={cn(
         compact
-          ? "grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-2"
+          ? "grid min-w-0 items-start grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-2"
           : DETAIL_GRID,
         className
       )}
@@ -45,7 +45,7 @@ export function DocumentDetailHeader({
         const inner = (
           <div
             className={cn(
-              "h-full min-w-0 rounded-lg border bg-gradient-to-b from-card to-muted/20 shadow-sm transition-shadow hover:shadow-md",
+              "min-w-0 rounded-lg border bg-gradient-to-b from-card to-muted/20 shadow-sm transition-shadow hover:shadow-md",
               field.tone === "warning" && "border-amber-400 bg-amber-50 dark:border-amber-500 dark:bg-amber-950/40",
               compact ? "px-2.5 py-2" : "rounded-xl p-4"
             )}

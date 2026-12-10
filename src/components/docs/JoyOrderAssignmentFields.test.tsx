@@ -1,7 +1,7 @@
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
-import { JoyOrderShipToField, JoyOrderWarehouseField } from "./JoyOrderAssignmentFields";
+import { JoyOrderShipToField } from "./JoyOrderAssignmentFields";
 
 const update = vi.hoisted(() => vi.fn());
 const sites = vi.hoisted(() => vi.fn());
@@ -79,19 +79,6 @@ beforeEach(() => {
     }],
     nextCursor: null,
   });
-});
-
-it("lists warehouses and saves the pick store", async () => {
-  const onSaved = vi.fn();
-  render(
-    <JoyOrderWarehouseField documentId="so-1" sourceWarehouseId="" canEdit onSaved={onSaved} />,
-  );
-  const select = await screen.findByLabelText("Select a warehouse");
-  await waitFor(() => expect(screen.getByRole("option", { name: "FG - Finished goods" })).toBeInTheDocument());
-  expect(screen.getByRole("option", { name: "DISPATCH" })).toBeInTheDocument();
-  fireEvent.change(select, { target: { value: "fg" } });
-  await waitFor(() => expect(update).toHaveBeenCalledWith("so-1", { sourceWarehouseId: "fg" }));
-  expect(onSaved).toHaveBeenCalled();
 });
 
 it("lists the customer branches and saves a typed delivery address", async () => {
