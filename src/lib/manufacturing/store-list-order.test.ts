@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareStoresForBatch, recommendOutputStore } from "./store-list-order";
+import { compareStoresForBatch, findProductionStore, recommendOutputStore } from "./store-list-order";
 
 const route = { id: "c4", code: "C4", name: "C4 FRIDAY" };
 const production = { id: "prd", code: "PRD", name: "PRODUCTION WARE HOUSE", purpose: "STORAGE" };
@@ -28,5 +28,10 @@ describe("batch store list order", () => {
 
   it("does not recommend a route store named on the formula", () => {
     expect(recommendOutputStore([route, dispatch, production], route.id)?.id).toBe("prd");
+  });
+
+  it("finds the production warehouse by PRD code or production in the name", () => {
+    expect(findProductionStore([route, dispatch, production])?.id).toBe("prd");
+    expect(findProductionStore([route, dispatch])?.id).toBeUndefined();
   });
 });

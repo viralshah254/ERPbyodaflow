@@ -34,7 +34,7 @@ import {
 } from "@/lib/api/manufacturing";
 import { fetchGRNs } from "@/lib/api/grn";
 import { fetchAllWarehousesApi } from "@/lib/api/warehouses";
-import { compareStoresForBatch, recommendOutputStore } from "@/lib/manufacturing/store-list-order";
+import { compareStoresForBatch, findProductionStore, recommendOutputStore } from "@/lib/manufacturing/store-list-order";
 import { bomUnitGapText } from "@/lib/manufacturing/unit-gaps";
 import { toastWithUnitFix } from "@/lib/manufacturing/unit-conversion-notice";
 import { productionVoice } from "@/lib/manufacturing/production-language";
@@ -351,14 +351,21 @@ export const NewWorkOrderSheet = React.memo(function NewWorkOrderSheet({
       ? [{ id: storeRecommendation.warehouseId, code: storeRecommendation.code, name: storeRecommendation.name || storeRecommendation.code || "Recommended store" }, ...warehouses]
       : warehouses
   ), [storeRecommendation, warehouses]);
-  const recommendedId = storeRecommendation?.warehouseId;
-  const recommendationReason = storeRecommendation
+  const productionStore = React.useMemo(() => findProductionStore(storeCatalog), [storeCatalog]);
+  const recommendedId = bakery ? productionStore?.id : storeRecommendation?.warehouseId;
+  const recommendationReason = bakery
+    ? (productionStore ? "Production warehouse. Ingredients come from here by default." : "")
+    : storeRecommendation
     ? `Input store. Has ${storeRecommendation.linesCovered} of ${storeRecommendation.linesNeeded} ingredients this batch needs: ${storeRecommendation.lines.filter((line) => line.covered).map((line) => line.productName || "ingredient").join(", ") || "part of the ingredients"}.${storeRecommendation.lines.some((line) => !line.covered) ? ` Still short: ${storeRecommendation.lines.filter((line) => !line.covered).map((line) => line.productName || "ingredient").join(", ")}.` : ""}`
     : "";
   const formulaOutputId = bomById.current.get(bomId)?.outputWarehouseId;
-  const outputRecommendation = recommendOutputStore(storeCatalog, formulaOutputId);
+  const outputRecommendation = bakery
+    ? productionStore
+    : recommendOutputStore(storeCatalog, formulaOutputId);
   const outputRecommendedId = outputRecommendation?.id;
-  const outputRecommendationReason = "Shelf store. A completed batch shows on the shelf when it is received into Storage, Receiving, Dispatch, or Transit.";
+  const outputRecommendationReason = bakery
+    ? "Production warehouse. Finished batches are received here by default."
+    : "Shelf store. A completed batch shows on the shelf when it is received into Storage, Receiving, Dispatch, or Transit.";
   const sortedInputs = React.useMemo(
     () => [...storeCatalog].sort((a, b) => compareStoresForBatch(a, b, recommendedId, storeOptionLabel)),
     [storeCatalog, recommendedId],
@@ -369,9 +376,15 @@ export const NewWorkOrderSheet = React.memo(function NewWorkOrderSheet({
   );
 
   React.useEffect(() => {
-    if (!open || outputWarehouseId || !outputRecommendedId) return;
+    if (!open || !bakery || !productionStore) return;
+    if (!inputWarehouseIds.length) setInputWarehouseIds([productionStore.id]);
+    if (!outputWarehouseId) setOutputWarehouseId(productionStore.id);
+  }, [open, bakery, productionStore, inputWarehouseIds.length, outputWarehouseId]);
+
+  React.useEffect(() => {
+    if (!open || bakery || outputWarehouseId || !outputRecommendedId) return;
     setOutputWarehouseId(outputRecommendedId);
-  }, [open, outputWarehouseId, outputRecommendedId]);
+  }, [open, bakery, outputWarehouseId, outputRecommendedId]);
 
   return (
     <Sheet
