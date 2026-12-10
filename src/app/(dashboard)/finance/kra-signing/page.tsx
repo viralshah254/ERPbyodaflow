@@ -34,6 +34,7 @@ import { toast } from "sonner";
 import * as Icons from "lucide-react";
 
 const PAGE_SIZE = 25;
+const SEARCH_DEBOUNCE_MS = 400;
 
 const STATUS_OPTIONS = [
   { label: "All", value: "all" },
@@ -63,6 +64,8 @@ export default function KraSigningMonitorPage() {
   const [statusFilter, setStatusFilter] = React.useState("all");
   const [typeFilter, setTypeFilter] = React.useState("all");
   const [providerFilter, setProviderFilter] = React.useState("all");
+  const [searchInput, setSearchInput] = React.useState("");
+  const [debouncedSearch, setDebouncedSearch] = React.useState("");
   const [customerPinEnabled, setCustomerPinEnabled] = React.useState(false);
   const [pinFilter, setPinFilter] = React.useState<CustomerPinFilter>("all");
   const [rows, setRows] = React.useState<IncotexMonitorRow[]>([]);
@@ -72,6 +75,11 @@ export default function KraSigningMonitorPage() {
   const [retryingId, setRetryingId] = React.useState<string | null>(null);
   const [retryingQueue, setRetryingQueue] = React.useState(false);
 
+  React.useEffect(() => {
+    const id = window.setTimeout(() => setDebouncedSearch(searchInput.trim()), SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(id);
+  }, [searchInput]);
+
   const loadPage = React.useCallback(async (offset: number) => {
     setLoading(true);
     try {
@@ -80,6 +88,7 @@ export default function KraSigningMonitorPage() {
         typeKey: typeFilter as IncotexSignableDocType | "all",
         provider: providerFilter as "all" | "incotex" | "etims_oscu",
         customerPin: pinFilter,
+        search: debouncedSearch || undefined,
         limit: PAGE_SIZE,
         offset,
       });
@@ -92,7 +101,7 @@ export default function KraSigningMonitorPage() {
     } finally {
       setLoading(false);
     }
-  }, [statusFilter, typeFilter, providerFilter, pinFilter]);
+  }, [statusFilter, typeFilter, providerFilter, pinFilter, debouncedSearch]);
 
   React.useEffect(() => {
     void loadPage(0);
@@ -234,6 +243,9 @@ export default function KraSigningMonitorPage() {
       <div className={LIST_PAGE_BODY_CLASS}>
         <DataTableToolbar
           className="shrink-0"
+          searchPlaceholder="Invoice number, customer, or CU number"
+          searchValue={searchInput}
+          onSearchChange={setSearchInput}
           filters={[
             {
               id: "status",
@@ -287,6 +299,7 @@ export default function KraSigningMonitorPage() {
             columns={columns}
             scrollMode="fill"
             maxVisibleRows={PAGE_SIZE}
+            searchable={false}
             className="min-h-0 flex-1 border-0"
             onRowClick={(row) => router.push(`/docs/${row.typeKey}/${row.id}`)}
             emptyMessage={loading ? "Loading…" : "No KRA signing records match these filters."}
