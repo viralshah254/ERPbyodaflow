@@ -874,6 +874,7 @@ export function FmcgPriceTagItemsEditor({
               <Table>
                 <TableHeader>
                   <TableRow>
+                    <SortableHead label="SKU" field="sku" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} className="h-9 w-[96px]" />
                     <SortableHead label="Product" field="name" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} className="h-9" />
                     <SortableHead label="Size" field="size" sortBy={sortBy} sortDir={sortDir} onSort={toggleSort} className="h-9 w-[88px]" />
                     <TableHead className="h-9 w-[88px]">Stock</TableHead>
@@ -888,7 +889,7 @@ export function FmcgPriceTagItemsEditor({
                 <TableBody>
                   {showEmptySearch ? (
                     <TableRow>
-                      <TableCell colSpan={9} className="h-24 text-center text-muted-foreground">
+                      <TableCell colSpan={10} className="h-24 text-center text-muted-foreground">
                         {pricedStatus === "priced"
                           ? "No products with a price match. Choose “No price yet” to list products still missing a price on this tag."
                           : pricedStatus === "unpriced"
@@ -899,6 +900,7 @@ export function FmcgPriceTagItemsEditor({
                   ) : (
                     rows.map((r) => (
                       <TableRow key={r.productId}>
+                        <TableCell className="px-3 py-1.5 font-mono text-xs tabular-nums">{r.sku || "—"}</TableCell>
                         <TableCell className="px-3 py-1.5 text-sm">
                           <span className={`block font-medium ${CAPS_ON_PRODUCT_CLASS}`}>{r.name}</span>
                           {r.barcode ? (
