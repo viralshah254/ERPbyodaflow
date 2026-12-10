@@ -2057,21 +2057,21 @@ export function DocumentLineEditor({
                       data-line-row
                       data-stock-short={stockShort ? "" : undefined}
                       className={cn(
-                        "flex min-w-0 items-center gap-3 border-b border-border px-1 py-1.5 even:bg-muted/40",
+                        "flex min-w-0 items-center gap-2 border-b border-border px-1 py-0.5 even:bg-muted/40",
                         stockShort && "bg-red-500/10"
                       )}
                     >
                       {itemId ? (
-                        <ItemCodeMark code={itemId} className="min-w-[1.35rem] rounded px-1.5 py-0.5 text-xs shadow-none" />
+                        <ItemCodeMark code={itemId} className="min-w-[1.15rem] rounded px-1 py-0 text-[11px] font-semibold leading-none shadow-none" />
                       ) : null}
-                      <p className={cn("min-w-0 flex-1 truncate text-sm font-medium leading-5", CAPS_ON_PRODUCT_CLASS)} title={`${productName}${taxCode ? ` · ${taxCode.rate}%` : ""} · ${formatMoney(l.price, currency)}`}>
+                      <p className={cn("min-w-0 flex-1 truncate text-xs font-medium leading-4", CAPS_ON_PRODUCT_CLASS)} title={`${productName}${taxCode ? ` · ${taxCode.rate}%` : ""} · ${formatMoney(l.price, currency)}`}>
                         {productName}
                       </p>
                       <FormattedDecimalInput
                         data-line-qty={l.id}
                         data-line-id={l.id}
                         data-line-field="qty"
-                        className="h-8 w-16 shrink-0 px-2 text-sm"
+                        className="h-6 w-14 shrink-0 px-1.5 py-0 text-xs"
                         aria-label={`Quantity for ${productName}`}
                         value={l.qty === 0 && lineQtyValue(l) === "0" ? "" : lineQtyValue(l)}
                         placeholder="0"
@@ -2092,9 +2092,9 @@ export function DocumentLineEditor({
                         baseUom={documentLineBaseUom(product ?? {}, fmcgOrg)}
                         equivalentUnit={nameRuleUnit === "PCS" ? nameRuleUnit : undefined}
                         onPackagingUpdated={onPackagingUpdated}
-                        triggerClassName="h-8 w-16 shrink-0 gap-1 px-2 text-xs [&>svg]:h-3.5 [&>svg]:w-3.5"
+                        triggerClassName="h-6 w-14 shrink-0 gap-0.5 px-1.5 py-0 text-[11px] [&>svg]:h-3 [&>svg]:w-3"
                       />
-                      <span className="w-24 shrink-0 truncate text-right text-sm tabular-nums" title={l.qty > 0 ? `${formatMoney(l.price, currency)} each · ${formatMoney(l.amount, currency)}` : formatMoney(l.price, currency)}>
+                      <span className="w-20 shrink-0 truncate text-right text-xs tabular-nums leading-4" title={l.qty > 0 ? `${formatMoney(l.price, currency)} each · ${formatMoney(l.amount, currency)}` : formatMoney(l.price, currency)}>
                         {formatMoney(l.qty > 0 ? l.amount : l.price, currency)}
                       </span>
                       <button

@@ -18,6 +18,7 @@ const KEYWORD_HINTS: Record<string, string[]> = {
   "/approvals/requests": ["submitted", "my approvals"],
   "/inventory/products": ["sku", "catalogue", "catalog", "items"],
   "/docs/sales-order": ["so", "sales order"],
+  "/sales/sfa-sales-rep-tills": ["till", "mpesa", "sales rep", "sfa"],
   "/docs/purchase-order": ["po", "purchase order"],
   "/docs/invoice": ["inv", "billing", "ar"],
   "/ap/bills": ["supplier invoice", "ap"],

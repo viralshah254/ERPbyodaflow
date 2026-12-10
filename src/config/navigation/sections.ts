@@ -398,6 +398,15 @@ export const NAV_SECTIONS_CONFIG: NavSectionConfig[] = [
         requiresPermissions: ["inventory.read", "automation.integrations.read"],
         requiresTemplates: [...FMCG_SELLING_TEMPLATE_IDS],
       },
+      {
+        key: "odaflow-sales-rep-tills",
+        label: "Sales rep tills",
+        href: "/sales/sfa-sales-rep-tills",
+        icon: "Wallet",
+        moduleKey: "sales",
+        requiresPermissions: ["sales.read", "sales.write", "inventory.read"],
+        requiresTemplates: [...FMCG_SELLING_TEMPLATE_IDS],
+      },
     ],
   },
   {
