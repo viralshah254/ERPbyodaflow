@@ -62,6 +62,7 @@ export default function PlatformCustomersPage() {
           branches: session.branches,
           permissions: session.permissions,
           isPlatformOperator: session.isPlatformOperator,
+          siteNetworkBlocked: session.siteNetworkBlocked,
         });
         useOrgContextStore.getState().hydrateFromBackend({
           orgType: session.org.orgType,
@@ -161,6 +162,7 @@ export default function PlatformCustomersPage() {
                   branches: session.branches,
                   permissions: session.permissions,
                   isPlatformOperator: session.isPlatformOperator,
+                  siteNetworkBlocked: session.siteNetworkBlocked,
                 });
               } finally {
                 setRefreshingAccess(false);

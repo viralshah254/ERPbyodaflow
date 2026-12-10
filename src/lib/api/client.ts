@@ -167,6 +167,7 @@ const NON_SESSION_FORBIDDEN = new Set([
   "APPROVAL_BRANCH_FORBIDDEN",
   "NOT_FRANCHISEE",
   "SERVICE_PRINCIPAL_FORBIDDEN",
+  "SITE_NETWORK_DENIED",
 ]);
 
 /**
@@ -465,12 +466,11 @@ export async function apiRequest<T = unknown>(
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const payload = data as { error?: string; message?: string; reason?: string; code?: string };
-    if (
-      typeof window !== "undefined" &&
-      payload.code === "COLLECTIONS_HOLD" &&
-      !window.location.pathname.startsWith("/collections-hold")
-    ) {
+    if (typeof window !== "undefined" && payload.code === "COLLECTIONS_HOLD" && !window.location.pathname.startsWith("/collections-hold")) {
       window.location.replace("/collections-hold");
+    }
+    if (typeof window !== "undefined" && payload.code === "SITE_NETWORK_DENIED" && !window.location.pathname.startsWith("/site-network")) {
+      window.location.replace("/site-network");
     }
     const err = new Error(
       payload.error ?? payload.message ?? payload.reason ?? `Request failed (${res.status})`

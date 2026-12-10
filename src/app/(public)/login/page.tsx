@@ -136,6 +136,7 @@ function LoginContent() {
         permissions: session.permissions,
         isPlatformOperator: session.isPlatformOperator,
         collectionsHold: session.collectionsHold,
+        siteNetworkBlocked: session.siteNetworkBlocked,
       });
       hydrateFromBackend({
         orgType: session.org.orgType,
@@ -162,6 +163,10 @@ function LoginContent() {
       setIsLoading(false);
       if (session.user.mustChangePassword) {
         router.push("/change-password");
+        return;
+      }
+      if (session.siteNetworkBlocked) {
+        router.push("/site-network");
         return;
       }
       if (session.collectionsHold?.enabled) {

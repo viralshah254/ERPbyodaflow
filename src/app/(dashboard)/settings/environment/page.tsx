@@ -144,6 +144,7 @@ export default function EnvironmentSettingsPage() {
       branches: session.branches,
       permissions: session.permissions,
       isPlatformOperator: session.isPlatformOperator,
+      siteNetworkBlocked: session.siteNetworkBlocked,
     });
   }
 

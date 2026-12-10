@@ -13,6 +13,7 @@ interface AuthState {
   isLoading: boolean;
   isPlatformOperator: boolean;
   collectionsHold: CollectionsHold | null;
+  siteNetworkBlocked: boolean;
 
   setUser: (user: User | null) => void;
   setOrg: (org: Org | null) => void;
@@ -29,6 +30,7 @@ interface AuthState {
     permissions: string[];
     isPlatformOperator?: boolean;
     collectionsHold?: CollectionsHold | null;
+    siteNetworkBlocked?: boolean;
   }) => void;
   finishHydration: () => void;
   logout: () => void;
@@ -45,6 +47,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   isLoading: true,
   isPlatformOperator: false,
   collectionsHold: null,
+  siteNetworkBlocked: false,
 
   setUser: (user) => set({ user, isAuthenticated: !!user }),
   setOrg: (org) => set({ org }),
@@ -52,7 +55,7 @@ export const useAuthStore = create<AuthState>((set) => ({
   setCurrentBranch: (branch) => set({ currentBranch: branch }),
   setBranches: (branches) => set({ branches }),
   setPermissions: (permissions) => set({ permissions }),
-  setSession: ({ user, org, tenant, currentBranch, branches, permissions, isPlatformOperator, collectionsHold }) =>
+  setSession: ({ user, org, tenant, currentBranch, branches, permissions, isPlatformOperator, collectionsHold, siteNetworkBlocked }) =>
     set((state) => ({
       user,
       org,
@@ -64,6 +67,7 @@ export const useAuthStore = create<AuthState>((set) => ({
       isLoading: false,
       isPlatformOperator: isPlatformOperator === true,
       collectionsHold: collectionsHold !== undefined ? collectionsHold : state.collectionsHold,
+      siteNetworkBlocked: siteNetworkBlocked !== undefined ? siteNetworkBlocked : state.siteNetworkBlocked,
     })),
   finishHydration: () => set({ isLoading: false }),
   logout: () => set({
@@ -77,6 +81,7 @@ export const useAuthStore = create<AuthState>((set) => ({
     isLoading: false,
     isPlatformOperator: false,
     collectionsHold: null,
+    siteNetworkBlocked: false,
   }),
 }));
 

@@ -21,6 +21,8 @@ import {
   type PlatformTenantUserRow,
 } from "@/lib/api/platform";
 import { isApiConfigured } from "@/lib/api/client";
+import { SiteNetworkEditor } from "@/components/settings/site-network-editor";
+import { fetchPlatformSiteNetworkApi, savePlatformSiteNetworkApi, type SiteNetworkSettings } from "@/lib/api/site-network";
 import { ArrowLeft } from "lucide-react";
 import { toast } from "sonner";
 import { useAuthStore } from "@/stores/auth-store";
@@ -38,6 +40,11 @@ export default function PlatformCustomerDetailPage() {
   const [editStatus, setEditStatus] = React.useState("");
   const [updatingOrgId, setUpdatingOrgId] = React.useState<string | null>(null);
   const canOwnerManage = useAuthStore((s) => s.permissions.includes("platform.owner.manage"));
+  const [siteOrgId, setSiteOrgId] = React.useState<string | null>(null);
+  const [siteSettings, setSiteSettings] = React.useState<SiteNetworkSettings | null>(null);
+  const [siteLoading, setSiteLoading] = React.useState(false);
+  const [siteSaving, setSiteSaving] = React.useState(false);
+  const [siteError, setSiteError] = React.useState("");
 
   React.useEffect(() => {
     if (!tenantId) return;
@@ -112,6 +119,24 @@ export default function PlatformCustomerDetailPage() {
       toast.error((err as Error).message);
     } finally {
       setUpdatingOrgId(null);
+    }
+  };
+
+  const openSiteNetwork = async (orgId: string) => {
+    if (siteOrgId === orgId) {
+      setSiteOrgId(null);
+      return;
+    }
+    setSiteOrgId(orgId);
+    setSiteSettings(null);
+    setSiteError("");
+    setSiteLoading(true);
+    try {
+      setSiteSettings(await fetchPlatformSiteNetworkApi(orgId));
+    } catch (err) {
+      setSiteError(err instanceof Error ? err.message : "Could not load site network.");
+    } finally {
+      setSiteLoading(false);
     }
   };
 
@@ -297,14 +322,24 @@ export default function PlatformCustomerDetailPage() {
                     <TableCell>{o.userCount ?? 0}</TableCell>
                     <TableCell>{o.isActive ? "Yes" : "No"}</TableCell>
                     <TableCell>
-                      <Button
-                        size="sm"
-                        variant={o.isActive ? "destructive" : "default"}
-                        disabled={!canOwnerManage || updatingOrgId === o.id}
-                        onClick={() => void toggleOrgAccess(o.id, !o.isActive)}
-                      >
-                        {o.isActive ? "Disable" : "Enable"}
-                      </Button>
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          size="sm"
+                          variant={o.isActive ? "destructive" : "default"}
+                          disabled={!canOwnerManage || updatingOrgId === o.id}
+                          onClick={() => void toggleOrgAccess(o.id, !o.isActive)}
+                        >
+                          {o.isActive ? "Disable" : "Enable"}
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={!canOwnerManage}
+                          onClick={() => void openSiteNetwork(o.id)}
+                        >
+                          {siteOrgId === o.id ? "Close site network" : "Site network"}
+                        </Button>
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}
@@ -313,6 +348,40 @@ export default function PlatformCustomerDetailPage() {
           )}
         </CardContent>
       </Card>
+
+      {siteOrgId ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Site network · {orgs.find((org) => org.id === siteOrgId)?.name ?? "Organisation"}</CardTitle>
+            <CardDescription>
+              Odaflow admins and this organisation’s admins can set a permanent limit or a temporary one that ends on its own.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <SiteNetworkEditor
+              settings={siteSettings}
+              loading={siteLoading}
+              loadError={siteError}
+              canManage={canOwnerManage}
+              saving={siteSaving}
+              showCurrentConnection={false}
+              intro="A permanent limit stays until you or their organisation admin turns it off. A temporary limit ends at the time you set."
+              onSave={async (body) => {
+                setSiteSaving(true);
+                try {
+                  const next = await savePlatformSiteNetworkApi(siteOrgId, body);
+                  setSiteSettings(next);
+                  toast.success(next.enabled ? "Site network limit saved." : "Site network settings saved.");
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Could not save site network.");
+                } finally {
+                  setSiteSaving(false);
+                }
+              }}
+            />
+          </CardContent>
+        </Card>
+      ) : null}
 
       <div className="flex gap-2">
         <Button variant="outline" asChild>

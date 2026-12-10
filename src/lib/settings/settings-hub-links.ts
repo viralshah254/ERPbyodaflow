@@ -61,6 +61,7 @@ export const SETTINGS_HUB_GROUPS: SettingsHubGroup[] = [
     title: "People & access",
     links: [
       { href: "/settings/users-roles", label: "Users & roles", description: "Users, roles, and permissions", icon: "Users", requiresPermissions: ["settings.users.read"] },
+      { href: "/settings/site-network", label: "Site network", description: "Permanent or temporary limit to each site’s internet connection", icon: "Wifi", requiresPermissions: ["settings.org.read", "admin.settings"] },
       { href: "/settings/teams", label: "Teams", description: "Groups of users with a lead, by branch", icon: "UsersRound", requiresPermissions: ["settings.users.read"] },
       { href: "/settings/preferences", label: "Preferences", description: "Org-wide preferences", icon: "Settings", requiresPermissions: ["settings.preferences.read"] },
       { href: "/settings/sequences", label: "Numbering sequences", description: "Document and reference numbering", icon: "Hash", requiresPermissions: ["settings.sequences.read"] },

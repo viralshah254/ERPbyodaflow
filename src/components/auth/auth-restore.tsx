@@ -61,6 +61,9 @@ export function AuthRestore() {
           const session = await fetchRuntimeSession();
           if (!cancelled) {
             setSession(session);
+            if (session.siteNetworkBlocked && !window.location.pathname.startsWith("/site-network")) {
+              window.location.replace("/site-network");
+            }
             useOrgContextStore.getState().hydrateFromBackend({ ...session.orgContext, orgType: session.org.orgType });
           }
         } catch {
@@ -138,7 +141,14 @@ export function AuthRestore() {
                   permissions: session.permissions,
                   isPlatformOperator: session.isPlatformOperator,
                   collectionsHold: session.collectionsHold,
+                  siteNetworkBlocked: session.siteNetworkBlocked,
                 });
+                if (session.siteNetworkBlocked && typeof window !== "undefined") {
+                  const path = window.location.pathname;
+                  if (!path.startsWith("/site-network") && !path.startsWith("/login") && !path.startsWith("/auth/")) {
+                    window.location.replace("/site-network");
+                  }
+                }
                 if (session.collectionsHold?.enabled && typeof window !== "undefined") {
                   const path = window.location.pathname;
                   if (!path.startsWith("/collections-hold") && !path.startsWith("/login") && !path.startsWith("/auth/")) {

@@ -101,6 +101,7 @@ async function reloadPermissionsOnce(): Promise<boolean> {
       permissions: session.permissions,
       isPlatformOperator: session.isPlatformOperator,
       collectionsHold: session.collectionsHold,
+      siteNetworkBlocked: session.siteNetworkBlocked,
     });
     setApiAuth({ bearerToken: token, branchId: session.currentBranch?.branchId });
     return true;

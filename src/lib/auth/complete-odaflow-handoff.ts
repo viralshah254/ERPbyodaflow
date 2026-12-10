@@ -95,6 +95,7 @@ async function sessionOn(base: string, token: string): Promise<string> {
     permissions: session.permissions,
     isPlatformOperator: session.isPlatformOperator,
     collectionsHold: session.collectionsHold,
+    siteNetworkBlocked: session.siteNetworkBlocked,
   });
   hydrateFromBackend({
     orgType: session.org.orgType,
@@ -114,6 +115,7 @@ async function sessionOn(base: string, token: string): Promise<string> {
     franchisePersona: session.orgContext.franchisePersona,
   });
   clearErpScreenLock(session.user.userId);
+  if (session.siteNetworkBlocked) return "/site-network";
   if (session.collectionsHold?.enabled) return "/collections-hold";
   return session.isPlatformOperator ? "/platform" : "/dashboard";
 }

@@ -62,8 +62,9 @@ export default function ChangePasswordPage() {
         branches: session.branches,
         permissions: session.permissions,
         isPlatformOperator: session.isPlatformOperator,
+        siteNetworkBlocked: session.siteNetworkBlocked,
       });
-      router.push(session.isPlatformOperator ? "/platform" : "/dashboard");
+      router.push(session.siteNetworkBlocked ? "/site-network" : session.isPlatformOperator ? "/platform" : "/dashboard");
     } catch (err) {
       const message =
         err && typeof err === "object" && "message" in err

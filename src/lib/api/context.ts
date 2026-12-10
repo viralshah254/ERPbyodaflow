@@ -100,6 +100,7 @@ type BackendSession = {
   isPlatformOperator?: boolean;
   hasPlatformOwnerManage?: boolean;
   collectionsHold?: unknown;
+  siteNetwork?: { enabled?: boolean; blocked?: boolean };
 };
 
 function mapDate(value?: string): Date {
@@ -198,6 +199,7 @@ export async function fetchRuntimeSession(): Promise<{
   isPlatformOperator: boolean;
   hasPlatformOwnerManage: boolean;
   collectionsHold: CollectionsHold | null;
+  siteNetworkBlocked: boolean;
 }> {
   requireLiveApi("Runtime session");
   const payload = await apiRequest<BackendSession>("/api/me");
@@ -213,6 +215,7 @@ export async function fetchRuntimeSession(): Promise<{
     isPlatformOperator: payload.isPlatformOperator === true,
     hasPlatformOwnerManage: payload.hasPlatformOwnerManage === true,
     collectionsHold: parseCollectionsHold(payload.collectionsHold),
+    siteNetworkBlocked: payload.siteNetwork?.blocked === true,
   };
 }
 

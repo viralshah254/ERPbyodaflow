@@ -25,7 +25,7 @@ export default function DashboardLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const { isLoading, isPlatformOperator, user, collectionsHold, permissions } = useAuthStore();
+  const { isLoading, isPlatformOperator, user, collectionsHold, permissions, siteNetworkBlocked } = useAuthStore();
   const router = useRouter();
   const [accessReady, setAccessReady] = useState(false);
 
@@ -39,10 +39,14 @@ export default function DashboardLayout({
   }, [isLoading, isPlatformOperator, router]);
 
   useEffect(() => {
+    if (!isLoading && siteNetworkBlocked && !isPlatformOperator) {
+      router.replace("/site-network");
+      return;
+    }
     if (!isLoading && collectionsHold?.enabled && !isPlatformOperator) {
       router.replace("/collections-hold");
     }
-  }, [isLoading, collectionsHold, isPlatformOperator, router]);
+  }, [isLoading, collectionsHold, siteNetworkBlocked, isPlatformOperator, router]);
 
   // Redirect only after AuthRestore has finished and we're still not authenticated.
   // Keep the opened path so a real resume returns here instead of the dashboard.
@@ -104,7 +108,7 @@ export default function DashboardLayout({
             actions are disabled.
           </div>
         ) : null}
-        {isLoading || !user || !accessReady ? null : children}
+        {isLoading || !user || !accessReady || siteNetworkBlocked ? null : children}
       </MainLayout>
     </>
   );
