@@ -95,7 +95,6 @@ export default function WorkOrderDetailPage() {
   const canWrite = useCanWriteManufacturing();
   const canApprove = useHasPermission("manufacturing.production.approve");
   const canTransfer = useCanWriteInventory();
-  const [transferOfferOpen, setTransferOfferOpen] = React.useState(false);
   const [varianceReason, setVarianceReason] = React.useState("");
   const [wasteQuantity, setWasteQuantity] = React.useState("");
   const [wasteReason, setWasteReason] = React.useState("");
@@ -249,7 +248,6 @@ export default function WorkOrderDetailPage() {
                 : "Cancelled."
       );
       if (action === "complete") { setMeasuredWeight(""); setDeviceReadingId(""); }
-      if (action === "complete" && next.status === "COMPLETED" && canTransfer) setTransferOfferOpen(true);
       if (action === "reopen") setEditingStores(true);
       if (action === "reopen") window.setTimeout(() => document.getElementById("prepare-batch")?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
       if (action === "cancel") router.push("/manufacturing/work-orders");
@@ -273,6 +271,7 @@ export default function WorkOrderDetailPage() {
 
   const productName = order?.productName?.trim() || order?.productId || "";
   const transfer = order?.status === "COMPLETED" && canTransfer ? outputTransfer(order, storeNames) : null;
+  const productCode = order?.productSku?.trim();
   const productBarcode = order?.productBarcode?.trim();
 
   return (
@@ -286,8 +285,10 @@ export default function WorkOrderDetailPage() {
               ? (
                   <>
                     <span className="block">{productName}</span>
-                    {productBarcode ? (
-                      <span className="mt-0.5 block font-mono text-xs">{productBarcode}</span>
+                    {productCode || productBarcode ? (
+                      <span className="mt-0.5 block font-mono text-xs">
+                        {[productCode, productBarcode && productBarcode !== productCode ? productBarcode : null].filter(Boolean).join(" · ")}
+                      </span>
                     ) : null}
                     <span className="mt-1 block">
                       {bakery
@@ -342,6 +343,7 @@ export default function WorkOrderDetailPage() {
                 <div id="prepare-batch">
                   <WorkOrderPreparation
                     quick
+                    preferProductionStore
                     order={order}
                     onSaved={(next) => { setOrder(next); setEditingStores(false); }}
                     onCancel={order.materialLines.length && order.preparationStatus !== "REQUIRED" ? () => setEditingStores(false) : undefined}
@@ -357,7 +359,7 @@ export default function WorkOrderDetailPage() {
                   canApprove={canApprove}
                   transferHref={transfer?.href}
                   onOrderChange={setOrder}
-                  onCompleted={() => { if (canTransfer) setTransferOfferOpen(true); }}
+                  onCompleted={() => {}}
                   onChangeStores={order.status === "DRAFT" ? () => setEditingStores(true) : canChangeStores(order) ? () => setPendingAction("reopen") : undefined}
                   onCancelBatch={(order.status === "DRAFT" || order.status === "RELEASED") && order.producedQuantity <= 0 && !order.materialLines.some((line) => line.issuedQuantity - line.returnedQuantity - line.consumedQuantity > 1e-9) ? () => setPendingAction("cancel") : undefined}
                 />
@@ -620,15 +622,6 @@ export default function WorkOrderDetailPage() {
           </>
         )}
       </div>
-      <ConfirmDialog
-        open={transferOfferOpen && Boolean(transfer)}
-        onOpenChange={setTransferOfferOpen}
-        title="Move the output to another store?"
-        description={transfer ? `${transfer.summary} went into ${transfer.storeName}. Open a transfer with these quantities filled in? You can skip this and transfer later.` : undefined}
-        confirmLabel="Open transfer"
-        cancelLabel="Not now"
-        onConfirm={() => { if (transfer) router.push(transfer.href); }}
-      />
       <ConfirmDialog
         open={pendingAction !== null}
         onOpenChange={(open) => { if (!open) setPendingAction(null); }}

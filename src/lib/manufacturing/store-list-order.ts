@@ -16,10 +16,15 @@ export function isShelfStore(store: StoreRow): boolean {
   return SHELF_PURPOSES.has(purposeOf(store));
 }
 
-function looksLikeProductionStore(store: StoreRow): boolean {
+export function looksLikeProductionStore(store: StoreRow): boolean {
   const code = store.code?.trim().toLowerCase() ?? "";
   const name = store.name?.trim().toLowerCase() ?? "";
   return code === "prd" || name.includes("production");
+}
+
+/** Joy bakery (and similar) keep ingredients and finished stock in the production warehouse. */
+export function findProductionStore<T extends StoreRow>(stores: T[]): T | undefined {
+  return stores.find(looksLikeProductionStore);
 }
 
 /**

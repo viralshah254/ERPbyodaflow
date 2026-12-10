@@ -71,7 +71,9 @@ export function BakeryBatchRecorder({
   const canQc = useHasPermission("inventory.qc.write");
   const mainOutput = order.outputLines.find((line) => line.productId === order.productId) ?? order.outputLines[0];
   const uom = mainOutput?.uom || "units";
-  const productName = readableProductName(order.productName || mainOutput?.productName || mainOutput?.sku) || "this product";
+  const productCode = (order.productSku || mainOutput?.sku || "").trim();
+  const productName = readableProductName(order.productName || mainOutput?.productName) || "this product";
+  const productLabel = productCode ? `${productCode} ${productName}` : productName;
 
   const [quantity, setQuantity] = React.useState(String(order.openQuantity));
   const [waste, setWaste] = React.useState("");
@@ -194,10 +196,10 @@ export function BakeryBatchRecorder({
       onOrderChange(current);
       setWaste(""); setWasteReason(""); setMeasuredWeight(""); setDeviceReadingId(""); setVarianceReason("");
       if (current.status === "COMPLETED") {
-        toast.success(`${fmt(qty)} ${uom} ${productName} recorded into ${outputStore}.`);
+        toast.success(`${productLabel} · ${fmt(qty)} ${uom} recorded into ${outputStore}.`);
         onCompleted(current);
       } else {
-        toast.success(`${fmt(qty)} ${uom} recorded. ${fmt(current.openQuantity)} ${uom} still open on this batch.`);
+        toast.success(`${productLabel} · ${fmt(qty)} ${uom} recorded. ${fmt(current.openQuantity)} ${uom} still open on this batch.`);
       }
     } catch (err) {
       onOrderChange(current);
@@ -230,9 +232,9 @@ export function BakeryBatchRecorder({
           <div className="flex items-start gap-3">
             <CheckCircle2 className="mt-0.5 h-6 w-6 shrink-0 text-emerald-600" aria-hidden />
             <div>
-              <p className="text-base font-semibold">{fmt(produced)} {uom} {productName} recorded</p>
+              <p className="text-base font-semibold">{productLabel}</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                In {outputStore}
+                {fmt(produced)} {uom} recorded · In {outputStore}
                 {order.scrapQuantity > 0 ? ` · ${fmt(order.scrapQuantity)} ${uom} wasted` : ""}
                 {order.completedAt ? ` · ${new Date(order.completedAt).toLocaleString()}` : ""}
               </p>

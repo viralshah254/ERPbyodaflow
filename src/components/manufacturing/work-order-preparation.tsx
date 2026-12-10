@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { StorePicker, storeOptionLabel } from "@/components/manufacturing/store-picker";
 import { fetchAllWarehousesApi, type BackendWarehouse } from "@/lib/api/warehouses";
 import { fetchInputStoreRecommendation, previewWorkOrderPreparation, saveWorkOrderPreparation, type InputStoreRecommendation, type ManufacturingWorkOrder, type WorkOrderPreparationPreview } from "@/lib/api/manufacturing";
-import { compareStoresForBatch, recommendOutputStore } from "@/lib/manufacturing/store-list-order";
+import { compareStoresForBatch, findProductionStore, recommendOutputStore } from "@/lib/manufacturing/store-list-order";
 import { toastWithUnitFix } from "@/lib/manufacturing/unit-conversion-notice";
 
 function recommendationReason(recommendation: InputStoreRecommendation): string {
@@ -25,6 +25,7 @@ export function WorkOrderPreparation({
   onSaved,
   restartToken = 0,
   quick = false,
+  preferProductionStore = false,
   onCancel,
 }: {
   order: ManufacturingWorkOrder;
@@ -32,6 +33,8 @@ export function WorkOrderPreparation({
   restartToken?: number;
   /** Save straight after the server preview, for flows where the review table adds nothing. */
   quick?: boolean;
+  /** Bakery: default both input and output to the production warehouse. */
+  preferProductionStore?: boolean;
   onCancel?: () => void;
 }) {
   const [stores, setStores] = React.useState<BackendWarehouse[]>([]);
@@ -80,18 +83,30 @@ export function WorkOrderPreparation({
       ? [{ id: recommendation.warehouseId, code: recommendation.code, name: recommendation.name || recommendation.code || "Recommended store", status: "ACTIVE" } as BackendWarehouse, ...stores]
       : stores
   ), [recommendation, stores]);
-  const recommendedId = recommendation?.warehouseId;
-  const reason = recommendation ? recommendationReason(recommendation) : "";
+  const productionStore = React.useMemo(() => findProductionStore(catalog), [catalog]);
+  const recommendedId = preferProductionStore ? productionStore?.id : recommendation?.warehouseId;
+  const reason = preferProductionStore
+    ? (productionStore ? "Production warehouse. Ingredients come from here by default." : "")
+    : recommendation ? recommendationReason(recommendation) : "";
   const savedOutputId = order.preparationDefaults?.outputWarehouseId || order.outputLines?.[0]?.warehouseId;
-  const outputRecommendation = recommendOutputStore(catalog, savedOutputId);
+  const outputRecommendation = preferProductionStore
+    ? productionStore
+    : recommendOutputStore(catalog, savedOutputId);
   const outputRecommendedId = outputRecommendation?.id;
-  const outputReason = "Shelf store. A completed batch shows on the shelf when it is received into Storage, Receiving, Dispatch, or Transit.";
+  const outputReason = preferProductionStore
+    ? "Production warehouse. Finished batches are received here by default."
+    : "Shelf store. A completed batch shows on the shelf when it is received into Storage, Receiving, Dispatch, or Transit.";
   const sortedInputs = React.useMemo(() => [...catalog].sort((a, b) => compareStoresForBatch(a, b, recommendedId, storeOptionLabel)), [catalog, recommendedId]);
   const sortedOutputs = React.useMemo(() => [...catalog].sort((a, b) => compareStoresForBatch(a, b, outputRecommendedId, storeOptionLabel)), [catalog, outputRecommendedId]);
   React.useEffect(() => {
-    if (output || !outputRecommendedId) return;
+    if (!preferProductionStore || !productionStore) return;
+    if (!inputs.length) setInputs([productionStore.id]);
+    if (!output) setOutput(productionStore.id);
+  }, [preferProductionStore, productionStore, inputs.length, output]);
+  React.useEffect(() => {
+    if (preferProductionStore || output || !outputRecommendedId) return;
     setOutput(outputRecommendedId);
-  }, [output, outputRecommendedId]);
+  }, [preferProductionStore, output, outputRecommendedId]);
 
   const pickers = (
     <div className="grid gap-4 md:grid-cols-2">
