@@ -44,7 +44,7 @@ function sortValue<T>(col: Column<T>, row: T): unknown {
 }
 
 export type DataTableScrollMode = "fixed" | "fill" | "auto" | "natural";
-export type DataTableSize = "default" | "comfortable" | "compact";
+export type DataTableSize = "default" | "comfortable" | "compact" | "dense";
 export type DataTableSortState = { columnId: string; dir: "asc" | "desc" } | null;
 
 interface DataTableProps<T> {
@@ -93,7 +93,7 @@ interface DataTableProps<T> {
   scrollMode?: DataTableScrollMode;
   /** Cap visible body rows before scrolling (auto mode; defaults to 25). */
   maxVisibleRows?: number;
-  /** Row/cell padding — comfortable for detail pages, compact for long lists. */
+  /** Row/cell padding. Dense matches the route pick-list: small type, short rows. */
   size?: DataTableSize;
 }
 
@@ -227,9 +227,11 @@ export function DataTable<T extends object>({
   const tableSizeClass =
     size === "comfortable"
       ? "[&_td]:h-auto [&_td]:py-2.5 [&_td]:px-4 [&_th]:h-auto [&_th]:min-h-10 [&_th]:py-2.5 [&_th]:px-4 [&_th]:text-xs [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-wide [&_th]:text-muted-foreground"
-      : size === "compact"
-        ? "[&_td]:min-h-9 [&_td]:py-1.5 [&_td]:px-3 [&_th]:h-9 [&_th]:py-1.5 [&_th]:px-3 [&_th]:text-xs [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-wide [&_th]:text-muted-foreground"
-        : "[&_td]:h-auto [&_td]:py-2.5 [&_th]:h-auto [&_th]:min-h-10";
+      : size === "dense"
+        ? "text-xs leading-4 [&_td]:h-auto [&_td]:min-h-0 [&_td]:py-1 [&_td]:px-2.5 [&_th]:h-7 [&_th]:min-h-0 [&_th]:py-1 [&_th]:px-2.5 [&_th]:text-[11px] [&_th]:font-medium [&_th]:normal-case [&_th]:tracking-normal [&_th]:text-muted-foreground"
+        : size === "compact"
+          ? "[&_td]:min-h-9 [&_td]:py-1.5 [&_td]:px-3 [&_th]:h-9 [&_th]:py-1.5 [&_th]:px-3 [&_th]:text-xs [&_th]:font-semibold [&_th]:uppercase [&_th]:tracking-wide [&_th]:text-muted-foreground"
+          : "[&_td]:h-auto [&_td]:py-2.5 [&_th]:h-auto [&_th]:min-h-10";
 
   return (
     <div
@@ -259,7 +261,7 @@ export function DataTable<T extends object>({
             <TableRow role={responsiveRows ? "row" : undefined}>
               {selectable && (
                 <TableHead
-                  className={cn(headerCell, "sticky left-0 z-20 w-12")}
+                  className={cn(headerCell, "sticky left-0 z-20", size === "dense" ? "w-8 px-2" : "w-12")}
                 >
                   <input
                     type="checkbox"
@@ -298,7 +300,8 @@ export function DataTable<T extends object>({
                     <button
                       type="button"
                       className={cn(
-                        "-ml-2 inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-left text-sm font-medium hover:bg-muted/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        "-ml-2 inline-flex items-center gap-1.5 rounded-md px-2 text-left font-medium hover:bg-muted/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                        size === "dense" ? "py-0 text-xs" : "py-1 text-sm",
                       )}
                       onClick={(e) => {
                         e.stopPropagation();
@@ -358,7 +361,7 @@ export function DataTable<T extends object>({
                   >
                     {selectable && (
                       <TableCell
-                        className="sticky left-0 z-10 w-12 bg-background"
+                        className={cn("sticky left-0 z-10 bg-background", size === "dense" ? "w-8 px-2" : "w-12")}
                         onClick={(e) => e.stopPropagation()}
                       >
                         <input

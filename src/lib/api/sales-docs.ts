@@ -24,6 +24,7 @@ type BackendSalesDoc = {
   salesRepId?: string;
   routeName?: string;
   routeId?: string;
+  shipTo?: string;
 };
 
 export type SalesOrderListFilterOptions = {
@@ -63,6 +64,7 @@ function mapSalesDoc(item: BackendSalesDoc): SalesDocRow {
     salesRepId: item.salesRepId,
     routeName: item.routeName,
     routeId: item.routeId,
+    shipTo: item.shipTo,
   };
 }
 

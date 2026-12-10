@@ -29,6 +29,8 @@ import { modernTradeArrival } from "@/lib/odaflow/queue-display";
 import { isFmcgOrg } from "@/lib/fmcg/sfa-customer";
 import { isBakeryTemplate } from "@/config/industry";
 import { CustomerLink } from "@/components/customers/CustomerLink";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useOrgContextStore } from "@/stores/orgContextStore";
 import { useAuthStore } from "@/stores/auth-store";
 import { useOperatingProfile } from "@/lib/fmcg/operating-profile";
@@ -112,6 +114,71 @@ function isOdaflowStyleSalesOrder(r: SalesDocRow): boolean {
   return isOdaflowSalesOrder(r);
 }
 
+const COLUMN_STORAGE_PREFIX = "erp.sales-order-columns.";
+
+function readHiddenColumns(scope: string): string[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(`${COLUMN_STORAGE_PREFIX}${scope}`);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function SalesOrderColumnMenu({
+  columns,
+  hidden,
+  onToggle,
+}: {
+  columns: { id: string; label: string; locked: boolean }[];
+  hidden: ReadonlySet<string>;
+  onToggle: (id: string) => void;
+}) {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button variant="outline" size="sm" type="button">
+          <Icons.Columns3 className="mr-1.5 h-4 w-4" />
+          Columns
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-56 p-2">
+        <p className="px-2 pb-1 pt-1 text-xs font-medium text-muted-foreground">Show in the list</p>
+        <ul className="space-y-0.5">
+          {columns.map((column) => {
+            const checked = column.locked || !hidden.has(column.id);
+            return (
+              <li key={column.id}>
+                <button
+                  type="button"
+                  disabled={column.locked}
+                  aria-pressed={checked}
+                  onClick={() => onToggle(column.id)}
+                  className={cn(
+                    "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm",
+                    column.locked ? "text-muted-foreground" : "hover:bg-muted",
+                  )}
+                >
+                  <Checkbox
+                    checked={checked}
+                    disabled={column.locked}
+                    tabIndex={-1}
+                    className="pointer-events-none"
+                    aria-hidden
+                  />
+                  {column.label}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 type SalesOrdersListPanelProps = {
   /** Saved views scope — use a distinct key when embedding under Documents vs Sales. */
   savedViewsScope?: string;
@@ -130,6 +197,7 @@ export function SalesOrdersListPanel({
   const orgId = useAuthStore((s) => s.org?.orgId);
   const routeColumns = useOperatingProfile(orgId).routeCollectionsEnabled || isBakeryTemplate(templateId);
   const fmcg = industryCategory === "FMCG" || (industryCategory !== "SEAFOOD" && isFmcgOrg(templateId));
+  const dense = fmcg;
   const [search, setSearch] = React.useState("");
   const [debouncedSearch, setDebouncedSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState(initialStatus);
@@ -149,6 +217,7 @@ export function SalesOrdersListPanel({
   const [nextCursor, setNextCursor] = React.useState<string | null>(null);
   const [hasMore, setHasMore] = React.useState(false);
   const [actionLoadingId, setActionLoadingId] = React.useState<string | null>(null);
+  const [hiddenColumnIds, setHiddenColumnIds] = React.useState<string[]>([]);
   const sentinelRef = React.useRef<HTMLDivElement>(null);
   const generation = React.useRef(0);
   const loadingMoreLock = React.useRef(false);
@@ -156,6 +225,19 @@ export function SalesOrdersListPanel({
   React.useEffect(() => {
     setStatusFilter(initialStatus);
   }, [initialStatus]);
+
+  React.useEffect(() => {
+    setHiddenColumnIds(readHiddenColumns(savedViewsScope));
+  }, [savedViewsScope]);
+
+  const toggleColumn = React.useCallback((id: string) => {
+    if (id === "number" || id === "actions") return;
+    setHiddenColumnIds((current) => {
+      const next = current.includes(id) ? current.filter((item) => item !== id) : [...current, id];
+      window.localStorage.setItem(`${COLUMN_STORAGE_PREFIX}${savedViewsScope}`, JSON.stringify(next));
+      return next;
+    });
+  }, [savedViewsScope]);
 
   React.useEffect(() => {
     const id = window.setTimeout(() => setDebouncedSearch(search), 350);
@@ -320,10 +402,26 @@ export function SalesOrdersListPanel({
           <CustomerLink
             id={r.partyId}
             name={r.party}
-            className="block max-w-[18rem] truncate"
+            className="block max-w-[16rem] truncate"
           />
         ),
       },
+      ...(fmcg
+        ? [
+            {
+              id: "shipTo",
+              header: "Ship to",
+              accessor: (r: SalesDocRow) =>
+                r.shipTo?.trim() ? (
+                  <span className="block max-w-[16rem] truncate" title={r.shipTo}>
+                    {r.shipTo}
+                  </span>
+                ) : (
+                  <span className="text-muted-foreground">—</span>
+                ),
+            },
+          ]
+        : []),
       ...(routeColumns
         ? [
             {
@@ -365,7 +463,7 @@ export function SalesOrdersListPanel({
                   .filter(Boolean)
                   .join(" · ");
                 return (
-                  <p className="max-w-[18rem] truncate text-sm" title={detail}>
+                  <p className="max-w-[14rem] truncate" title={detail}>
                     {detail}
                   </p>
                 );
@@ -385,6 +483,7 @@ export function SalesOrdersListPanel({
               baseCurrency={baseCurrency}
               align="right"
               size="sm"
+              className={dense ? "text-xs font-medium" : undefined}
             />
           ) : (
             "—"
@@ -394,8 +493,11 @@ export function SalesOrdersListPanel({
         id: "status",
         header: "Status",
         accessor: (r: SalesDocRow) => (
-          <div className="flex items-center gap-2 whitespace-nowrap">
-            <StatusBadge status={r.status} />
+          <div className={cn("flex items-center whitespace-nowrap", dense ? "gap-1" : "gap-2")}>
+            <StatusBadge
+              status={r.status}
+              className={dense ? "px-1.5 py-0 text-[11px] leading-none" : undefined}
+            />
             {isOdaflowStyleSalesOrder(r) && (
               <Badge
                 variant="outline"
@@ -423,8 +525,8 @@ export function SalesOrdersListPanel({
         accessor: (r: SalesDocRow) => (
           <DropdownMenu>
             <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
-              <Button variant="ghost" size="sm" className="h-7 w-7 p-0">
-                <Icons.MoreHorizontal className="h-4 w-4" />
+              <Button variant="ghost" size="sm" className={dense ? "h-6 w-6 p-0" : "h-7 w-7 p-0"}>
+                <Icons.MoreHorizontal className={dense ? "h-3.5 w-3.5" : "h-4 w-4"} />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()}>
@@ -469,7 +571,23 @@ export function SalesOrdersListPanel({
         ),
       },
     ],
-    [actionLoadingId, baseCurrency, fmcg, routeColumns]
+    [actionLoadingId, baseCurrency, dense, fmcg, routeColumns]
+  );
+
+  const hiddenColumns = React.useMemo(() => new Set(hiddenColumnIds), [hiddenColumnIds]);
+  const visibleColumns = React.useMemo(
+    () => columns.filter((column) => column.id === "number" || column.id === "actions" || !hiddenColumns.has(column.id)),
+    [columns, hiddenColumns],
+  );
+  const columnChoices = React.useMemo(
+    () => columns
+      .filter((column) => column.id !== "actions" && column.header)
+      .map((column) => ({
+        id: column.id,
+        label: column.header,
+        locked: column.id === "number",
+      })),
+    [columns],
   );
 
   const handleClearFilters = () => {
@@ -546,9 +664,9 @@ export function SalesOrdersListPanel({
   };
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className={dense ? "flex flex-col gap-2" : "flex flex-col gap-4"}>
       <DataTableToolbar
-        className="shrink-0"
+        className={dense ? "shrink-0 p-2" : "shrink-0"}
         searchPlaceholder="Search by purchase order, number, or customer"
         searchValue={search}
         onSearchChange={setSearch}
@@ -616,10 +734,13 @@ export function SalesOrdersListPanel({
         onSaveCurrentView={handleSaveView}
         onDeleteView={handleDeleteView}
         actions={
-          <Button variant="outline" size="sm" onClick={handleRefresh} disabled={loading}>
-            <Icons.RefreshCw className={cn("h-4 w-4 mr-1.5", loading && "animate-spin")} />
-            Refresh
-          </Button>
+          <>
+            <SalesOrderColumnMenu columns={columnChoices} hidden={hiddenColumns} onToggle={toggleColumn} />
+            <Button variant="outline" size="sm" onClick={handleRefresh} disabled={loading}>
+              <Icons.RefreshCw className={cn("mr-1.5 h-4 w-4", loading && "animate-spin")} />
+              Refresh
+            </Button>
+          </>
         }
         onExport={() => {
           const fileName = `sales-orders-${new Date().toISOString().slice(0, 10)}.csv`;
@@ -635,6 +756,7 @@ export function SalesOrdersListPanel({
               party: row.party ?? "",
               salesRep: row.salesRepName ?? "",
               route: row.routeName ?? "",
+              shipTo: row.shipTo ?? "",
               total: row.total ?? 0,
               status: row.status,
             }))
@@ -649,8 +771,9 @@ export function SalesOrdersListPanel({
               "w-20",
               "w-24",
               "w-36",
+              ...(fmcg ? ["w-36"] : []),
               ...(routeColumns ? ["w-28", "w-28"] : []),
-              ...(fmcg ? ["w-40"] : []),
+              ...(fmcg ? ["w-32"] : []),
               "w-28",
               "w-24",
               "w-8",
@@ -659,14 +782,14 @@ export function SalesOrdersListPanel({
         ) : (
           <DataTable<SalesDocRow>
             data={rows}
-            columns={columns}
+            columns={visibleColumns}
             onRowClick={(row) => router.push(`/docs/sales-order/${row.id}`)}
             emptyMessage="No sales orders yet."
             selectable
             selectedIds={selectedIds}
             onSelectionChange={setSelectedIds}
             scrollMode="natural"
-            size="compact"
+            size={dense ? "dense" : "compact"}
             className="border-0 shadow-none" searchable={false}
           />
         )}
