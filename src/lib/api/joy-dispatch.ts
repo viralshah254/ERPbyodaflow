@@ -303,6 +303,19 @@ export async function saveJoyCrateSizes(
   return apiRequest("/api/joy-dispatch/crate-sizes", { method: "PUT", body: { items } });
 }
 
+/** Writes the quantity onto that sales order, and onto the pick list while it is still open. */
+export async function setJoyOrderLineQuantity(
+  salesOrderId: string,
+  lineId: string,
+  quantity: number,
+): Promise<{ salesOrderId: string; lineId: string; quantity: number }> {
+  requireLiveApi(LOADS);
+  return apiRequest(
+    `/api/joy-dispatch/sales-orders/${encodeURIComponent(salesOrderId)}/lines/${encodeURIComponent(lineId)}`,
+    { method: "PUT", body: { quantity } },
+  );
+}
+
 /** Crate sizes for this pick list. Set saveOnProduct to also keep filled counts on the products. */
 export async function setJoyLoadCrateSizes(
   id: string,

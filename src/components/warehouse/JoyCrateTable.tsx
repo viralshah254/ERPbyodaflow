@@ -51,6 +51,7 @@ export function JoyCrateTable({
   onDraft,
   onSaveProducts,
   saveDisabled = false,
+  onProduct,
 }: {
   rows: CrateTableRow[];
   drafts: Record<string, string>;
@@ -59,6 +60,7 @@ export function JoyCrateTable({
   onDraft: (productId: string, value: string) => void;
   onSaveProducts?: () => void;
   saveDisabled?: boolean;
+  onProduct?: (productId: string) => void;
 }) {
   const ordered = sortByJoySku(rows);
   return (
@@ -90,7 +92,19 @@ export function JoyCrateTable({
               return (
                 <tr key={row.productId} className="border-t">
                   <td className="px-3 py-1.5 align-top tabular-nums">{row.sku?.trim() || "—"}</td>
-                  <td className={`break-words px-3 py-1.5 align-top ${CAPS_ON_PRODUCT_CLASS}`}>{row.name}</td>
+                  <td className="break-words px-3 py-1.5 align-top">
+                    {onProduct ? (
+                      <button
+                        type="button"
+                        className={`text-left text-primary underline decoration-primary/40 underline-offset-2 hover:decoration-primary ${CAPS_ON_PRODUCT_CLASS}`}
+                        onClick={() => onProduct(row.productId)}
+                      >
+                        {row.name}
+                      </button>
+                    ) : (
+                      <span className={CAPS_ON_PRODUCT_CLASS}>{row.name}</span>
+                    )}
+                  </td>
                   <td className="px-3 py-1.5 text-right align-top font-medium tabular-nums">{row.pieces}</td>
                   <td className="px-3 py-1.5 text-right align-top font-medium tabular-nums">
                     {packed ? packed.crates : <span className="font-normal text-muted-foreground">—</span>}
