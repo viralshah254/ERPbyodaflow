@@ -17,6 +17,8 @@ export type CrateTableRow = CrateDraftRow & {
   sku?: string;
   name: string;
   pieces: number;
+  /** Left out for lack of stock; pieces already excludes it. */
+  outOfStockQty?: number;
 };
 
 export function useCrateDrafts(rows: CrateDraftRow[]) {
@@ -104,6 +106,11 @@ export function JoyCrateTable({
                     ) : (
                       <span className={CAPS_ON_PRODUCT_CLASS}>{row.name}</span>
                     )}
+                    {row.outOfStockQty ? (
+                      <span className="mt-0.5 block text-xs font-medium text-amber-700 dark:text-amber-400">
+                        Out of stock · {row.outOfStockQty} left out
+                      </span>
+                    ) : null}
                   </td>
                   <td className="px-3 py-1.5 text-right align-top font-medium tabular-nums">{row.pieces}</td>
                   <td className="px-3 py-1.5 text-right align-top font-medium tabular-nums">

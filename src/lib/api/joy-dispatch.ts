@@ -186,6 +186,8 @@ export type JoyLoadAllocation = {
   lineId: string;
   orderedQty: number;
   invoiceQty: number;
+  /** Left off this order's documents because the pick store had none. */
+  outOfStockQty?: number;
 };
 export type JoyLoadNote = {
   id: string;
@@ -209,6 +211,8 @@ export type JoyLoadNote = {
     unit?: string;
     orderedQty: number;
     loadedQty?: number;
+    /** Left out of the load because the pick store had none. */
+    outOfStockQty?: number;
     /** Pieces in one crate for this pick list. Null leaves crates blank on the printout. */
     piecesPerCrate?: number | null;
     /** True when this pick list leaves the crate cell blank on purpose. */
@@ -368,6 +372,12 @@ export async function generateJoyInvoices(id: string, salesOrderId?: string): Pr
 }
 
 /** Invoices for the confirmed load, with delivery notes unless the route sends invoices only. */
+/** Send the route without what the pick store does not have. Orders that already have documents keep theirs. */
+export async function leaveOutJoyShortStock(id: string): Promise<JoyLoadNote> {
+  requireLiveApi(LOADS);
+  return apiRequest(`/api/joy-dispatch/load-notes/${encodeURIComponent(id)}/leave-out-short`, { method: "POST" });
+}
+
 export async function createJoyRouteDocuments(
   id: string,
   opts: { deliveryNotes: boolean; salesOrderId?: string }

@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { CAPS_ON_PRODUCT_CLASS } from "@/lib/org/product-text";
@@ -18,6 +19,7 @@ import {
   createJoyRouteDocuments,
   printJoyLoadNotePdf,
   fetchJoyLoadNotes,
+  leaveOutJoyShortStock,
   markJoyLoadDeparted,
   saveJoyCrateSizes,
   setJoyLoadCrateSizes,
@@ -670,7 +672,19 @@ function routeStoreProblem(error: unknown): RouteStoreProblem | null {
   return null;
 }
 
-function RouteStoreProblemPanel({ note, problem }: { note: JoyLoadNote; problem: RouteStoreProblem }) {
+function RouteStoreProblemPanel({
+  note,
+  problem,
+  onLeaveOut,
+  busy = false,
+}: {
+  note: JoyLoadNote;
+  problem: RouteStoreProblem;
+  /** Shown to warehouse staff: send the route without the missing stock. */
+  onLeaveOut?: () => void;
+  busy?: boolean;
+}) {
+  const [confirming, setConfirming] = React.useState(false);
   const store = placeLabel(note.fulfilmentWarehouseName);
   if (problem.kind === "purpose") {
     const href = note.fulfilmentWarehouseId
@@ -723,8 +737,42 @@ function RouteStoreProblemPanel({ note, problem }: { note: JoyLoadNote; problem:
       ) : (
         <p className="px-3 py-2.5">{problem.message}</p>
       )}
+      {onLeaveOut && shorts.length ? (
+        <div className="flex flex-wrap items-center gap-3 border-t border-amber-500/25 px-3 py-2.5">
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirming(true)}>
+            {busy ? "Working…" : "Leave these out and continue"}
+          </Button>
+          <span className="text-xs text-muted-foreground">
+            They come off the orders still waiting, so their delivery notes and invoices go without them.
+          </span>
+          <ConfirmDialog
+            open={confirming}
+            onOpenChange={setConfirming}
+            title="Leave out the missing stock?"
+            description={leaveOutSummary(note, shorts)}
+            confirmLabel="Leave out"
+            onConfirm={onLeaveOut}
+          />
+        </div>
+      ) : null}
     </div>
   );
+}
+
+/** Which products come off which waiting orders, for the confirmation. */
+function leaveOutSummary(note: JoyLoadNote, shorts: Array<{ productId: string; availableQty: number }>): string {
+  const documented = new Set(
+    note.results.filter((row) => row.invoiceId || row.deliveryNoteId || row.stockIssued).map((row) => row.salesOrderId),
+  );
+  const parts = shorts.map((row) => {
+    const line = note.lines.find((candidate) => candidate.productId === row.productId);
+    const orders = (line?.allocations ?? [])
+      .filter((allocation) => !documented.has(allocation.salesOrderId) && allocation.invoiceQty > EPS)
+      .map((allocation) => allocation.salesOrderNumber);
+    const kept = row.availableQty > EPS ? ` (the ${row.availableQty} in stock still go)` : "";
+    return `${line?.name ?? row.productId}${kept}: ${orders.join(", ") || "no waiting orders"}`;
+  });
+  return `${parts.join(". ")}. The sales orders keep what was ordered; the pick list, delivery notes and invoices go without the rest. Orders that already have documents are not changed.`;
 }
 
 function FinanceNoteCard({ note, canFinance, canEdit, onChanged }: { note: JoyLoadNote; canFinance: boolean; canEdit: boolean; onChanged: () => Promise<void> }) {
@@ -1122,7 +1170,8 @@ function ConfirmedNoteCard({
     productId: line.productId,
     sku: line.sku,
     name: line.name,
-    pieces: line.orderedQty,
+    pieces: Math.max(0, line.orderedQty - (line.outOfStockQty ?? 0)),
+    ...(line.outOfStockQty ? { outOfStockQty: line.outOfStockQty } : {}),
     piecesPerCrate: line.piecesPerCrate ?? null,
     crateSkipped: line.crateSkipped,
     savedPiecesPerCrate: line.savedPiecesPerCrate ?? null,
@@ -1199,6 +1248,12 @@ function ConfirmedNoteCard({
       })
       .finally(() => setBusy(null));
   };
+  const leaveOut = () =>
+    run("leave-out", async () => {
+      await leaveOutJoyShortStock(note.id);
+      toast.success("Missing stock left out. Create the documents again.");
+      await onChanged();
+    }, "Could not leave out the missing stock");
   const createDocuments = (order?: { id: string; number: string }) =>
     run(order ? `doc:${order.id}` : "all", async () => {
       await createJoyRouteDocuments(note.id, { deliveryNotes: mode === "both", salesOrderId: order?.id });
@@ -1252,7 +1307,14 @@ function ConfirmedNoteCard({
             </button>
           ) : null}
         </div>
-        {problem ? <RouteStoreProblemPanel note={note} problem={problem} /> : null}
+        {problem ? (
+          <RouteStoreProblemPanel
+            note={note}
+            problem={problem}
+            busy={busy === "leave-out"}
+            onLeaveOut={canLoad && problem.kind === "stock" ? leaveOut : undefined}
+          />
+        ) : null}
         <section aria-labelledby={`documents-${note.id}`} className="space-y-3 rounded-xl border bg-muted/20 p-3 sm:p-4">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 id={`documents-${note.id}`} className="font-semibold">Invoices and delivery notes</h3>
