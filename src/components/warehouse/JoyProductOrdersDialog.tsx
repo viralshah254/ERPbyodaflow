@@ -14,6 +14,7 @@ export type ProductOrderPreview = {
   salesOrderId: string;
   number: string;
   customer: string;
+  shipTo?: string;
   salesRep?: string;
   lineId: string;
   quantity: number;
@@ -119,7 +120,7 @@ export function JoyProductOrdersDialog({
         <Dialog.Overlay className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm" />
         <Dialog.Content
           className={cn(
-            "fixed left-1/2 top-1/2 z-50 flex max-h-[min(40rem,calc(100vh-2rem))] w-[min(56rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border bg-background shadow-lg",
+            "fixed left-1/2 top-1/2 z-50 flex h-[min(92vh,calc(100vh-1.5rem))] w-[min(80rem,calc(100vw-1.5rem))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-lg border bg-background shadow-lg",
           )}
         >
           <div className="border-b px-5 py-4">
@@ -134,10 +135,11 @@ export function JoyProductOrdersDialog({
           </div>
           <div className="min-h-0 flex-1 overflow-auto">
             {orders.length ? (
-              <table className="w-full min-w-[40rem] text-sm">
+              <table className="w-full min-w-[52rem] text-sm">
                 <thead className="sticky top-0 bg-muted/40 text-left text-xs text-muted-foreground">
                   <tr>
                     <th className="px-5 py-2 font-medium">Customer</th>
+                    <th className="px-3 py-2 font-medium">Ship to</th>
                     <th className="px-3 py-2 font-medium">Sales rep</th>
                     <th className="px-3 py-2 font-medium">Sales order</th>
                     <th className="px-5 py-2 text-right font-medium">Quantity</th>
@@ -147,6 +149,15 @@ export function JoyProductOrdersDialog({
                   {orders.map((row) => (
                     <tr key={`${row.salesOrderId}:${row.lineId}`} className="border-t">
                       <td className="px-5 py-3 font-medium">{row.customer}</td>
+                      <td className="max-w-[16rem] px-3 py-3 text-muted-foreground">
+                        {row.shipTo?.trim() ? (
+                          <span className="block truncate" title={row.shipTo}>
+                            {row.shipTo}
+                          </span>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
                       <td className="px-3 py-3 text-muted-foreground">{row.salesRep || "—"}</td>
                       <td className="px-3 py-3">
                         <Link
