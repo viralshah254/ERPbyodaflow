@@ -1,4 +1,5 @@
-import { apiRequest, fetchApiBinary, requireLiveApi } from "./client";
+import { apiRequest, requireLiveApi } from "./client";
+import { printPdfFromApi } from "@/lib/print-pdf";
 
 export type JoySalesOrder = {
   id: string;
@@ -444,67 +445,18 @@ export async function markJoyLoadDeparted(id: string): Promise<JoyLoadNote> {
   return apiRequest(`/api/joy-dispatch/load-notes/${encodeURIComponent(id)}/depart`, { method: "POST", body: {} });
 }
 
-/** Opens the browser print dialog for the loader note. The window must be opened before the PDF fetch so the click still counts as the user gesture. */
-async function printPdfInNewTab(
-  path: string,
-  title: string,
-  what: string,
-  onError: (message: string) => void,
-  beforeFetch?: () => Promise<void>,
-) {
-  requireLiveApi(LOADS);
-  const popup = window.open("", "_blank");
-  if (!popup) {
-    onError(`Allow pop-ups to print the ${what}.`);
-    return;
-  }
-  popup.document.title = title;
-  popup.document.body.textContent = `Preparing the ${what}…`;
-  try {
-    if (beforeFetch) await beforeFetch();
-    const blob = await fetchApiBinary(path);
-    if (!blob || blob.size === 0) {
-      popup.close();
-      onError(`Could not load the ${what} for printing.`);
-      return;
-    }
-    const typed = blob.type.includes("pdf") ? blob : new Blob([blob], { type: "application/pdf" });
-    const url = URL.createObjectURL(typed);
-    const safeTitle = title.replace(/[&<>"']/g, "");
-    popup.document.open();
-    popup.document.write(
-      `<!doctype html><html><head><title>${safeTitle}</title><style>html,body{margin:0;height:100%}embed{width:100%;height:100%;border:0}</style></head><body><embed type="application/pdf" src="${url}"></body></html>`
-    );
-    popup.document.close();
-    const print = () => {
-      try {
-        popup.focus();
-        popup.print();
-      } catch {
-        /* The PDF view still has its own print control. */
-      }
-    };
-    popup.addEventListener("load", () => window.setTimeout(print, 300));
-    window.setTimeout(print, 700);
-    window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  } catch (error) {
-    popup.close();
-    onError(error instanceof Error ? error.message : `Could not print the ${what}.`);
-  }
-}
-
+/** Opens the browser print dialog for the loader note (no file download). */
 export function printJoyLoadNotePdf(
   note: { id: string; number: string },
   onError: (message: string) => void,
   beforeFetch?: () => Promise<void>,
 ) {
-  return printPdfInNewTab(
-    `/api/joy-dispatch/load-notes/${encodeURIComponent(note.id)}/pdf`,
-    note.number,
-    "pick list",
-    onError,
+  requireLiveApi(LOADS);
+  return printPdfFromApi(`/api/joy-dispatch/load-notes/${encodeURIComponent(note.id)}/pdf`, {
+    title: note.number,
+    onError: (message) => onError(message || "Could not print the pick list."),
     beforeFetch,
-  );
+  });
 }
 
 export async function fetchJoyMovementSummary(warehouseId: string, from: string, to: string) {

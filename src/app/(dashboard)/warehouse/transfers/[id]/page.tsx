@@ -22,8 +22,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { approveTransferShortage, downloadTransferExcel, downloadTransferPdf, fetchTransferById, saveTransferReceiptCounts, updateTransferStatus, type TransferRow } from "@/lib/api/warehouse-transfers";
-import { fetchApiBinary } from "@/lib/api/client";
+import { approveTransferShortage, downloadTransferExcel, downloadTransferPdf, fetchTransferById, printTransferPdf, saveTransferReceiptCounts, updateTransferStatus, type TransferRow } from "@/lib/api/warehouse-transfers";
 import { useCanWriteInventory, useHasPermission } from "@/lib/rbac/use-write-guard";
 import { DocumentTimeline } from "@/components/docs/DocumentTimeline";
 import { toast } from "sonner";
@@ -60,32 +59,6 @@ function statusVariant(s: string): "default" | "secondary" | "outline" {
   if (s === "RECEIVED") return "secondary";
   if (s === "DRAFT") return "outline";
   return "default";
-}
-
-/** Opens the transfer note PDF and hands it to the browser print dialog. */
-async function printTransferPdf(id: string): Promise<void> {
-  const blob = await fetchApiBinary(`/api/warehouse/transfers/${encodeURIComponent(id)}/pdf`);
-  if (!blob) {
-    toast.error("Could not open the transfer for printing.");
-    return;
-  }
-  const url = URL.createObjectURL(blob);
-  const preview = window.open(url, "_blank");
-  if (!preview) {
-    URL.revokeObjectURL(url);
-    toast.info("Allow pop-ups to print, or use Export PDF.");
-    return;
-  }
-  const print = () => {
-    try {
-      preview.focus();
-      preview.print();
-    } catch {
-      /* The opened PDF can still be printed from the browser. */
-    }
-  };
-  preview.addEventListener("load", () => window.setTimeout(print, 300));
-  window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 export default function TransferDetailPage() {
@@ -254,7 +227,7 @@ export default function TransferDetailPage() {
                   disabled={exporting !== null}
                   onClick={() => {
                     setExporting("print");
-                    void printTransferPdf(id).finally(() => setExporting(null));
+                    void printTransferPdf(id, t.number, (message) => toast.error(message)).finally(() => setExporting(null));
                   }}
                 >
                   <Printer className="mr-2 h-4 w-4" aria-hidden />
