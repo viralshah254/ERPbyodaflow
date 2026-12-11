@@ -42,6 +42,9 @@ const EMPTY_FILTER_OPTIONS: SalesOrderListFilterOptions = {
   salesReps: [],
 };
 
+/** Stable default — inline `= []` is a new array every render and retriggers loadPage. */
+const EMPTY_DOCUMENT_IDS: string[] = [];
+
 /** v5: ship-to visible; ICU + date + route warehouse + sales rep. */
 const COLUMN_STORAGE_PREFIX = "erp.sales-billing-columns.v5.";
 const DEFAULT_HIDDEN_COLUMNS: string[] = [];
@@ -153,7 +156,7 @@ export function SalesBillingListPanel({
   type,
   savedViewsScope,
   initialStatus = "",
-  documentIds = [],
+  documentIds = EMPTY_DOCUMENT_IDS,
 }: SalesBillingListPanelProps) {
   const router = useRouter();
   const scope = savedViewsScope ?? `sales-${type}`;
