@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { DataTable } from "@/components/ui/data-table";
+import { DataTable, type DataTableSortState } from "@/components/ui/data-table";
 import { DataTableToolbar } from "@/components/ui/data-table-toolbar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -186,6 +186,7 @@ export function SalesBillingListPanel({
   const [hasMore, setHasMore] = React.useState(false);
   const [hiddenColumnIds, setHiddenColumnIds] = React.useState<string[]>([...DEFAULT_HIDDEN_COLUMNS]);
   const [filtersReady, setFiltersReady] = React.useState(false);
+  const [sort, setSort] = React.useState<DataTableSortState>(null);
   const sentinelRef = React.useRef<HTMLDivElement>(null);
   const generation = React.useRef(0);
   const loadingMoreLock = React.useRef(false);
@@ -280,6 +281,8 @@ export function SalesBillingListPanel({
           warehouseId: routeColumns ? warehouseFilter || undefined : undefined,
           salesRepId: routeColumns ? salesRepId || undefined : undefined,
           salesRep: routeColumns ? salesRepName || undefined : undefined,
+          sortBy: sort?.columnId,
+          sortDir: sort?.dir,
         });
         if (gen !== generation.current) return;
         setRows((current) => {
@@ -313,6 +316,7 @@ export function SalesBillingListPanel({
       warehouseFilter,
       salesRepId,
       salesRepName,
+      sort,
     ],
   );
 
@@ -421,6 +425,7 @@ export function SalesBillingListPanel({
         header: "Number",
         sticky: true,
         accessor: (r: DocListRow) => <DocumentNumber value={r.number ?? "—"} className="font-medium" />,
+        sortValue: (r: DocListRow) => r.number || null,
       },
       ...(showIcu
         ? [
@@ -432,6 +437,8 @@ export function SalesBillingListPanel({
                 if (!value?.trim()) return <span className="text-muted-foreground">—</span>;
                 return <span className="font-mono text-xs">{value}</span>;
               },
+              sortValue: (r: DocListRow) =>
+                r.cuInvoiceNumber || r.kraSigning?.cuInvoiceNumber || r.kraSigning?.receiptNumber || null,
             },
           ]
         : []),
@@ -443,11 +450,13 @@ export function SalesBillingListPanel({
           return <span className="whitespace-nowrap text-muted-foreground">{label}</span>;
         },
         sortValue: (r: DocListRow) => r.date || r.createdAt || null,
+        defaultSortDir: "desc" as const,
       },
       {
         id: "party",
         header: "Customer",
         accessor: (r: DocListRow) => <CustomerLink id={r.partyId} name={r.party} />,
+        sortValue: (r: DocListRow) => r.party?.trim() || null,
       },
       {
         id: "shipTo",
@@ -460,6 +469,7 @@ export function SalesBillingListPanel({
           ) : (
             <span className="text-muted-foreground">—</span>
           ),
+        sortValue: (r: DocListRow) => r.shipTo?.trim() || null,
       },
       ...(routeColumns
         ? [
@@ -474,6 +484,7 @@ export function SalesBillingListPanel({
                 ) : (
                   <span className="text-muted-foreground">—</span>
                 ),
+              sortValue: (r: DocListRow) => r.salesRepName?.trim() || null,
             },
             {
               id: "routeWarehouse",
@@ -493,6 +504,13 @@ export function SalesBillingListPanel({
                   <span className="text-muted-foreground">—</span>
                 );
               },
+              sortValue: (r: DocListRow) => {
+                const route = r.routeName?.trim() || "";
+                const warehouse = r.sourceWarehouse?.trim() || r.warehouse?.trim() || "";
+                return route && warehouse && route !== warehouse
+                  ? `${route} · ${warehouse}`
+                  : route || warehouse || null;
+              },
             },
           ]
         : []),
@@ -506,6 +524,7 @@ export function SalesBillingListPanel({
               })
             : "—",
         sortValue: (r: DocListRow) => (r.total != null ? Number(r.total) : null),
+        defaultSortDir: "desc" as const,
       },
     ],
     [routeColumns, showIcu],
@@ -749,6 +768,8 @@ export function SalesBillingListPanel({
           <DataTable<DocListRow>
             data={rows}
             columns={visibleColumns}
+            sort={sort}
+            onSortChange={setSort}
             disableClientSort
             onRowClick={(row) => router.push(`/docs/${type}/${row.id}`)}
             emptyMessage={`No ${label}s found.`}

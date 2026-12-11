@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { DataTable } from "@/components/ui/data-table";
+import { DataTable, type DataTableSortState } from "@/components/ui/data-table";
 import { DataTableToolbar } from "@/components/ui/data-table-toolbar";
 import { Button } from "@/components/ui/button";
 import { fetchSalesDocumentsPageApi, fetchSalesOrderListFiltersApi, type SalesOrderListFilterOptions } from "@/lib/api/sales-docs";
@@ -216,6 +216,7 @@ export function SalesOrdersListPanel({
   const [actionLoadingId, setActionLoadingId] = React.useState<string | null>(null);
   const [hiddenColumnIds, setHiddenColumnIds] = React.useState<string[]>([]);
   const [filtersReady, setFiltersReady] = React.useState(false);
+  const [sort, setSort] = React.useState<DataTableSortState>(null);
   const sentinelRef = React.useRef<HTMLDivElement>(null);
   const generation = React.useRef(0);
   const loadingMoreLock = React.useRef(false);
@@ -315,6 +316,8 @@ export function SalesOrdersListPanel({
           salesRep: routeColumns ? salesRepName || undefined : undefined,
           createdFrom: createdFrom || undefined,
           createdTo: createdTo || undefined,
+          sortBy: sort?.columnId,
+          sortDir: sort?.dir,
         });
         if (gen !== generation.current) return;
         setRows((current) => {
@@ -347,6 +350,7 @@ export function SalesOrdersListPanel({
       salesRepName,
       createdFrom,
       createdTo,
+      sort,
     ]
   );
 
@@ -452,6 +456,7 @@ export function SalesOrdersListPanel({
         accessor: (r: SalesDocRow) => (
           <span className="font-medium whitespace-nowrap">{r.number}</span>
         ),
+        sortValue: (r: SalesDocRow) => r.number || null,
         sticky: true,
       },
       {
@@ -462,6 +467,8 @@ export function SalesOrdersListPanel({
             {formatNairobiDate(r.date) || "—"}
           </span>
         ),
+        sortValue: (r: SalesDocRow) => r.date || r.createdAt || null,
+        defaultSortDir: "desc" as const,
       },
       {
         id: "party",
@@ -473,6 +480,7 @@ export function SalesOrdersListPanel({
             className="block max-w-[16rem] truncate"
           />
         ),
+        sortValue: (r: SalesDocRow) => r.party?.trim() || null,
       },
       ...(routeColumns
         ? [
@@ -487,6 +495,7 @@ export function SalesOrdersListPanel({
                 ) : (
                   <span className="text-muted-foreground">—</span>
                 ),
+              sortValue: (r: SalesDocRow) => r.salesRepName?.trim() || null,
             },
             {
               id: "routeWarehouse",
@@ -506,6 +515,13 @@ export function SalesOrdersListPanel({
                   <span className="text-muted-foreground">—</span>
                 );
               },
+              sortValue: (r: SalesDocRow) => {
+                const route = r.routeName?.trim() || "";
+                const warehouse = r.sourceWarehouse?.trim() || "";
+                return route && warehouse && route !== warehouse
+                  ? `${route} · ${warehouse}`
+                  : route || warehouse || null;
+              },
             },
           ]
         : []),
@@ -522,6 +538,7 @@ export function SalesOrdersListPanel({
                 ) : (
                   <span className="text-muted-foreground">—</span>
                 ),
+              sortValue: (r: SalesDocRow) => r.shipTo?.trim() || null,
             },
             {
               id: "type",
@@ -539,6 +556,7 @@ export function SalesOrdersListPanel({
                   </p>
                 );
               },
+              sortValue: (r: SalesDocRow) => salesOrderTypeLabel(r) || r.odaflowSalesRepName?.trim() || null,
             },
           ]
         : []),
@@ -559,10 +577,13 @@ export function SalesOrdersListPanel({
           ) : (
             "—"
           ),
+        sortValue: (r: SalesDocRow) => (r.total != null ? Number(r.total) : null),
+        defaultSortDir: "desc" as const,
       },
       {
         id: "actions",
         header: "",
+        sortable: false as const,
         accessor: (r: SalesDocRow) => (
           <DropdownMenu>
             <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
@@ -862,6 +883,9 @@ export function SalesOrdersListPanel({
           <DataTable<SalesDocRow>
             data={rows}
             columns={visibleColumns}
+            sort={sort}
+            onSortChange={setSort}
+            disableClientSort
             onRowClick={(row) => router.push(`/docs/sales-order/${row.id}`)}
             emptyMessage="No sales orders yet."
             selectable
@@ -869,7 +893,8 @@ export function SalesOrdersListPanel({
             onSelectionChange={setSelectedIds}
             scrollMode="natural"
             size={dense ? "dense" : "compact"}
-            className="border-0 shadow-none" searchable={false}
+            className="border-0 shadow-none"
+            searchable={false}
           />
         )}
         <div ref={sentinelRef} className="flex min-h-8 items-center justify-center" aria-live="polite">

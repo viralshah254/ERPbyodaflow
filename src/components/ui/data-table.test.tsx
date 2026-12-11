@@ -58,6 +58,37 @@ describe("DataTable sort", () => {
     const cells = screen.getAllByRole("cell");
     expect(cells.map((c) => c.textContent)).toEqual(["Zebra", "900", "Apple", "100"]);
   });
+
+  it("starts date-like columns on desc when defaultSortDir is set", async () => {
+    const user = userEvent.setup();
+    const dated = [
+      { id: "1", name: "Older", date: "2026-12-01" },
+      { id: "2", name: "Newer", date: "2026-12-10" },
+    ];
+    render(
+      <DataTable
+        data={dated}
+        columns={[
+          {
+            id: "date",
+            header: "Date",
+            accessor: (r) => r.date,
+            sortValue: (r) => r.date,
+            defaultSortDir: "desc",
+          },
+          { id: "name", header: "Name", accessor: (r) => r.name },
+        ]}
+        searchable={false}
+      />,
+    );
+    await user.click(screen.getByRole("button", { name: /^Date$/i }));
+    expect(screen.getAllByRole("cell").map((c) => c.textContent)).toEqual([
+      "2026-12-10",
+      "Newer",
+      "2026-12-01",
+      "Older",
+    ]);
+  });
 });
 
 it("asks the parent to search instead of hiding rows that are not on this page", async () => {

@@ -119,6 +119,9 @@ export type FetchSalesDocumentsPageOpts = {
   /** Created-at day in Nairobi (YYYY-MM-DD). */
   createdFrom?: string;
   createdTo?: string;
+  /** Server list sort column (matches table header ids). */
+  sortBy?: string;
+  sortDir?: "asc" | "desc";
 };
 
 export async function fetchSalesDocumentsPageApi(
@@ -140,6 +143,8 @@ export async function fetchSalesDocumentsPageApi(
   if (opts?.salesRep?.trim()) params.set("salesRep", opts.salesRep.trim());
   if (opts?.createdFrom?.trim()) params.set("createdFrom", opts.createdFrom.trim());
   if (opts?.createdTo?.trim()) params.set("createdTo", opts.createdTo.trim());
+  if (opts?.sortBy?.trim()) params.set("sortBy", opts.sortBy.trim());
+  if (opts?.sortDir === "asc" || opts?.sortDir === "desc") params.set("sortDir", opts.sortDir);
   const payload = await apiRequest<{
     items: BackendSalesDoc[];
     limit?: number;

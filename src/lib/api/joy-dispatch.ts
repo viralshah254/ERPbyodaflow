@@ -226,6 +226,8 @@ export type JoyLoadNote = {
     invoiceId?: string;
     invoiceNumber?: string;
     invoiceStatus?: string;
+    /** Invoice business date (YYYY-MM-DD) for Post & Sign. */
+    invoiceDate?: string;
     kraSigning?: { status?: string; provider?: string; signedAt?: string };
     deliveryNoteId?: string;
     deliveryNoteNumber?: string;
@@ -357,19 +359,33 @@ export async function allocateJoyLoad(
   return apiRequest(`/api/joy-dispatch/load-notes/${encodeURIComponent(id)}/allocate`, { method: "POST", body: { allocations, documents } });
 }
 
-export async function createJoyDeliveryNotes(id: string, salesOrderId?: string): Promise<JoyLoadNote> {
+export async function createJoyDeliveryNotes(
+  id: string,
+  salesOrderId?: string,
+  opts?: { date?: string },
+): Promise<JoyLoadNote> {
   requireLiveApi(LOADS);
   return apiRequest(`/api/joy-dispatch/load-notes/${encodeURIComponent(id)}/delivery-notes`, {
     method: "POST",
-    body: salesOrderId ? { salesOrderId } : {},
+    body: {
+      ...(salesOrderId ? { salesOrderId } : {}),
+      ...(opts?.date ? { date: opts.date } : {}),
+    },
   });
 }
 
-export async function generateJoyInvoices(id: string, salesOrderId?: string): Promise<JoyLoadNote> {
+export async function generateJoyInvoices(
+  id: string,
+  salesOrderId?: string,
+  opts?: { date?: string },
+): Promise<JoyLoadNote> {
   requireLiveApi(LOADS);
   return apiRequest(`/api/joy-dispatch/load-notes/${encodeURIComponent(id)}/invoices`, {
     method: "POST",
-    body: salesOrderId ? { salesOrderId } : {},
+    body: {
+      ...(salesOrderId ? { salesOrderId } : {}),
+      ...(opts?.date ? { date: opts.date } : {}),
+    },
   });
 }
 
@@ -382,7 +398,7 @@ export async function leaveOutJoyShortStock(id: string): Promise<JoyLoadNote> {
 
 export async function createJoyRouteDocuments(
   id: string,
-  opts: { deliveryNotes: boolean; salesOrderId?: string; salesOrderIds?: string[] }
+  opts: { deliveryNotes: boolean; salesOrderId?: string; salesOrderIds?: string[]; date?: string }
 ): Promise<JoyLoadNote> {
   requireLiveApi(LOADS);
   return apiRequest(`/api/joy-dispatch/load-notes/${encodeURIComponent(id)}/documents`, {
@@ -391,6 +407,7 @@ export async function createJoyRouteDocuments(
       deliveryNotes: opts.deliveryNotes,
       ...(opts.salesOrderId ? { salesOrderId: opts.salesOrderId } : {}),
       ...(opts.salesOrderIds?.length ? { salesOrderIds: opts.salesOrderIds } : {}),
+      ...(opts.date ? { date: opts.date } : {}),
     },
   });
 }

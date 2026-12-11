@@ -30,7 +30,9 @@ import {
   type JoyWaitingRoute,
 } from "@/lib/api/joy-dispatch";
 import { documentActionApi, downloadDocumentPdfApi } from "@/lib/api/documents";
+import { DocumentBusinessDateDialog } from "@/components/docs/DocumentBusinessDateDialog";
 import { useAccountingOnly } from "@/lib/api/invoice-posting";
+import { todayNairobiYmd } from "@/lib/format/nairobi-datetime";
 import { Check, ChevronRight, ClipboardList, ExternalLink, MapPin, Printer, Truck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -1298,6 +1300,12 @@ function ConfirmedNoteCard({
   const pendingIds = pending.map((order) => order.id);
   const pendingKey = pendingIds.join("\0");
   const [selectedIds, setSelectedIds] = React.useState<Set<string>>(() => new Set(pendingIds));
+  const [documentDate, setDocumentDate] = React.useState(() => todayNairobiYmd());
+  const [postTarget, setPostTarget] = React.useState<{
+    orderId: string;
+    invoiceId: string;
+    invoiceDate?: string;
+  } | null>(null);
   React.useEffect(() => {
     setSelectedIds(new Set(pendingIds));
   }, [pendingKey]); // eslint-disable-line react-hooks/exhaustive-deps -- reset when the pending set changes
@@ -1313,6 +1321,7 @@ function ConfirmedNoteCard({
   const allLabel = mode === "invoice"
     ? `Create ${selectedCount} invoice${many}`
     : `Create ${selectedCount} invoice${many} and delivery note${many}`;
+  const dateFieldLabel = mode === "invoice" ? "Invoice date" : "Invoice & delivery date";
 
   function chooseMode(next: RouteDocuments) {
     setMode(next);
@@ -1356,7 +1365,11 @@ function ConfirmedNoteCard({
   const createDocuments = (order?: { id: string; number: string }) =>
     run(order ? `doc:${order.id}` : "all", async () => {
       if (order) {
-        await createJoyRouteDocuments(note.id, { deliveryNotes: mode === "both", salesOrderId: order.id });
+        await createJoyRouteDocuments(note.id, {
+          deliveryNotes: mode === "both",
+          salesOrderId: order.id,
+          date: documentDate,
+        });
         toast.success(`Documents created for ${order.number}.`);
       } else {
         const ids = selectedPending.map((row) => row.id);
@@ -1366,6 +1379,7 @@ function ConfirmedNoteCard({
         }
         await createJoyRouteDocuments(note.id, {
           deliveryNotes: mode === "both",
+          date: documentDate,
           ...(ids.length === pending.length ? {} : { salesOrderIds: ids }),
         });
         toast.success(
@@ -1376,12 +1390,16 @@ function ConfirmedNoteCard({
       }
       await onChanged();
     }, "Could not create the documents");
-  const postInvoice = (orderId: string, invoiceId: string) =>
+  const confirmPostInvoice = (date: string) => {
+    if (!postTarget) return;
+    const { orderId, invoiceId } = postTarget;
+    setPostTarget(null);
     run(`post:${orderId}`, async () => {
-      const result = await documentActionApi("invoice", invoiceId, "post");
+      const result = await documentActionApi("invoice", invoiceId, "post", undefined, { date });
       toast.success(result.kraNotice || (accountingOnly ? "Invoice posted." : "Signed and posted."));
       await onChanged();
     }, accountingOnly ? "Could not post the invoice" : "Could not sign and post the invoice");
+  };
   const printInvoice = (orderId: string, invoiceId: string, number?: string) =>
     run(`print:${orderId}`, async () => {
       const ok = await downloadDocumentPdfApi(
@@ -1454,6 +1472,26 @@ function ConfirmedNoteCard({
           </div>
           {canFinance && pending.length > 0 ? (
             <DocumentsChoice value={mode} onChange={chooseMode} disabled={busy != null} />
+          ) : null}
+          {canFinance ? (
+            <div className="flex flex-wrap items-end gap-3 rounded-lg border bg-background px-3 py-2.5">
+              <div className="min-w-[10.5rem] space-y-1">
+                <Label htmlFor={`doc-date-${note.id}`} className="text-xs font-medium text-muted-foreground">
+                  {dateFieldLabel}
+                </Label>
+                <Input
+                  id={`doc-date-${note.id}`}
+                  type="date"
+                  value={documentDate}
+                  onChange={(e) => setDocumentDate(e.target.value)}
+                  className="h-8 w-[10.5rem]"
+                  disabled={busy != null}
+                />
+              </div>
+              <p className="max-w-sm pb-1 text-xs text-muted-foreground">
+                Prints on the invoice{mode === "both" ? " and delivery note" : ""}. Defaults to today — change it when the paper should show another day.
+              </p>
+            </div>
           ) : null}
           <ul className="divide-y rounded-lg border bg-background text-sm">
             {canFinance && pending.length > 0 ? (
@@ -1548,7 +1586,7 @@ function ConfirmedNoteCard({
                       variant="outline"
                       disabled={busy != null}
                       onClick={() => run(`dn:${order.id}`, async () => {
-                        await createJoyDeliveryNotes(note.id, order.id);
+                        await createJoyDeliveryNotes(note.id, order.id, { date: documentDate });
                         toast.success(`Delivery note created for ${order.number}.`);
                         await onChanged();
                       }, "Could not create the delivery note")}
@@ -1564,7 +1602,13 @@ function ConfirmedNoteCard({
                     busy={busy === `post:${order.id}`}
                     disabled={busy != null && busy !== `post:${order.id}`}
                     onPost={() => {
-                      if (row?.invoiceId) postInvoice(order.id, row.invoiceId);
+                      if (row?.invoiceId) {
+                        setPostTarget({
+                          orderId: order.id,
+                          invoiceId: row.invoiceId,
+                          invoiceDate: row.invoiceDate,
+                        });
+                      }
                     }}
                   />
                   <InvoicePrintColumn
@@ -1599,7 +1643,7 @@ function ConfirmedNoteCard({
                 variant="outline"
                 disabled={busy != null}
                 onClick={() => run("dns", async () => {
-                  await createJoyDeliveryNotes(note.id);
+                  await createJoyDeliveryNotes(note.id, undefined, { date: documentDate });
                   toast.success(`Delivery notes created for ${note.number}.`);
                   await onChanged();
                 }, "Could not create the delivery notes")}
@@ -1610,6 +1654,23 @@ function ConfirmedNoteCard({
             </div>
           ) : null}
         </section>
+        <DocumentBusinessDateDialog
+          open={postTarget != null}
+          onOpenChange={(open) => {
+            if (!open) setPostTarget(null);
+          }}
+          defaultDate={postTarget?.invoiceDate || documentDate}
+          title={accountingOnly ? "Post invoice" : "Sign and post"}
+          description={
+            mode === "both" || postTarget
+              ? "Confirm the date that prints on the invoice and any linked delivery note."
+              : "Confirm the date that prints on the invoice."
+          }
+          dateLabel="Invoice date"
+          confirmLabel={accountingOnly ? "Post" : "Sign and post"}
+          busy={busy != null && busy.startsWith("post:")}
+          onConfirm={confirmPostInvoice}
+        />
       </CardContent>
     </Card>
   );
@@ -1618,12 +1679,20 @@ function ConfirmedNoteCard({
 function ReadyToLeaveCard({ note, canLoad, onChanged }: { note: JoyLoadNote; canLoad: boolean; onChanged: () => Promise<void> }) {
   const accountingOnly = useAccountingOnly();
   const [busy, setBusy] = React.useState<string | null>(null);
+  const [postTarget, setPostTarget] = React.useState<{
+    orderId: string;
+    invoiceId: string;
+    invoiceDate?: string;
+  } | null>(null);
   const canFinance = useHasPermission("finance.write");
   const orders = ordersOnNote(note);
   const resultByOrder = new Map(note.results.map((row) => [row.salesOrderId, row]));
-  const postInvoice = (orderId: string, invoiceId: string) => {
+  const confirmPostInvoice = (date: string) => {
+    if (!postTarget) return;
+    const { orderId, invoiceId } = postTarget;
+    setPostTarget(null);
     setBusy(`post:${orderId}`);
-    void documentActionApi("invoice", invoiceId, "post")
+    void documentActionApi("invoice", invoiceId, "post", undefined, { date })
       .then(async (result) => {
         toast.success(result.kraNotice || (accountingOnly ? "Invoice posted." : "Signed and posted."));
         await onChanged();
@@ -1677,7 +1746,15 @@ function ReadyToLeaveCard({ note, canLoad, onChanged }: { note: JoyLoadNote; can
                     accountingOnly={accountingOnly}
                     busy={busy === `post:${order.id}`}
                     disabled={busy != null && busy !== `post:${order.id}`}
-                    onPost={() => { if (row?.invoiceId) postInvoice(order.id, row.invoiceId); }}
+                    onPost={() => {
+                      if (row?.invoiceId) {
+                        setPostTarget({
+                          orderId: order.id,
+                          invoiceId: row.invoiceId,
+                          invoiceDate: row.invoiceDate,
+                        });
+                      }
+                    }}
                   />
                 ) : (
                   <span className="w-[7.5rem] shrink-0" aria-hidden />
@@ -1716,6 +1793,19 @@ function ReadyToLeaveCard({ note, canLoad, onChanged }: { note: JoyLoadNote; can
         ) : (
           <p className="text-sm text-muted-foreground">Warehouse marks when the truck leaves.</p>
         )}
+        <DocumentBusinessDateDialog
+          open={postTarget != null}
+          onOpenChange={(open) => {
+            if (!open) setPostTarget(null);
+          }}
+          defaultDate={postTarget?.invoiceDate}
+          title={accountingOnly ? "Post invoice" : "Sign and post"}
+          description="Confirm the date that prints on the invoice and any linked delivery note."
+          dateLabel="Invoice date"
+          confirmLabel={accountingOnly ? "Post" : "Sign and post"}
+          busy={busy != null && busy.startsWith("post:")}
+          onConfirm={confirmPostInvoice}
+        />
       </CardContent>
     </Card>
   );

@@ -26,6 +26,8 @@ interface Column<T> {
    */
   sortable?: boolean;
   sortValue?: (row: T) => string | number | Date | null | undefined;
+  /** First-click direction. Dates usually want `desc` (latest first). */
+  defaultSortDir?: "asc" | "desc";
   searchValue?: (row: T) => string | number | null | undefined;
 }
 
@@ -147,9 +149,12 @@ export function DataTable<T extends object>({
   const nextSortState = (
     prev: DataTableSortState,
     columnId: string,
+    initialDir: "asc" | "desc" = "asc",
   ): DataTableSortState => {
-    if (!prev || prev.columnId !== columnId) return { columnId, dir: "asc" };
-    if (prev.dir === "asc") return { columnId, dir: "desc" };
+    if (!prev || prev.columnId !== columnId) return { columnId, dir: initialDir };
+    if (prev.dir === initialDir) {
+      return { columnId, dir: initialDir === "asc" ? "desc" : "asc" };
+    }
     return null;
   };
 
@@ -157,11 +162,12 @@ export function DataTable<T extends object>({
     onPageOffsetChange?.(0);
     const col = columns.find((c) => c.id === columnId);
     if (!col || !columnCanSort(col)) return;
+    const initialDir = col.defaultSortDir ?? "asc";
     if (isSortControlled) {
-      onSortChange(nextSortState(sort, columnId));
+      onSortChange(nextSortState(sort, columnId, initialDir));
       return;
     }
-    setInternalSort((prev) => nextSortState(prev, columnId));
+    setInternalSort((prev) => nextSortState(prev, columnId, initialDir));
   };
 
   const checkboxClassName =

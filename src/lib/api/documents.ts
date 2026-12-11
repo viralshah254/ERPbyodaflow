@@ -840,6 +840,9 @@ export type FetchDocumentListOpts = {
   balance?: string;
   /** Limit the list to these document ids (this vehicle's invoices). */
   ids?: string[];
+  /** Server list sort column (matches table header ids). */
+  sortBy?: string;
+  sortDir?: "asc" | "desc";
 };
 
 export type FetchDocumentListPageResult = {
@@ -882,6 +885,8 @@ export async function fetchDocumentListPageApi(
   if (opts?.salesRep?.trim()) params.set("salesRep", opts.salesRep.trim());
   if (opts?.ids?.length) params.set("ids", opts.ids.join(","));
   if (opts?.balance?.trim()) params.set("balance", opts.balance.trim());
+  if (opts?.sortBy?.trim()) params.set("sortBy", opts.sortBy.trim());
+  if (opts?.sortDir === "asc" || opts?.sortDir === "desc") params.set("sortDir", opts.sortDir);
 
   const payload = await apiRequest<BackendDocumentListResponse>(`/api/documents/${encodeURIComponent(type)}`, {
     params,
@@ -1165,12 +1170,18 @@ export async function documentActionApi(
   type: DocTypeKey,
   id: string,
   action: "approve" | "post" | "cancel" | "reverse",
-  comment?: string
+  comment?: string,
+  opts?: { date?: string }
 ): Promise<{ kraNotice?: string }> {
   requireLiveApi("Document action");
+  const date = opts?.date?.trim().slice(0, 10);
   return apiRequest<{ kraNotice?: string }>(`/api/documents/${type}/${id}/action`, {
     method: "POST",
-    body: { action, ...(comment != null ? { comment } : {}) },
+    body: {
+      action,
+      ...(comment != null ? { comment } : {}),
+      ...(date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? { date } : {}),
+    },
   });
 }
 

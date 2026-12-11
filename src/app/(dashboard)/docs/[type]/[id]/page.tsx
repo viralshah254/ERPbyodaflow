@@ -133,7 +133,7 @@ import { isIncotexSignableDocType } from "@/lib/kra/kra-signing";
 import { OdaflowSourceCard } from "@/components/integrations/OdaflowSourceCard";
 import { OdaflowApprovalConfirmDialog } from "@/components/integrations/OdaflowApprovalConfirmDialog";
 import { isOdaflowSalesOrder, odaflowSourceFromDetail } from "@/lib/odaflow/sales-order-source";
-import { formatDocumentCreatedLabel } from "@/lib/format/nairobi-datetime";
+import { formatDocumentCreatedLabel, todayNairobiYmd } from "@/lib/format/nairobi-datetime";
 import { ODAFLOW_SALES_REP_ROLE, odaflowBuyerTypeLabel } from "@/lib/odaflow/channel-labels";
 import { useOperatingProfile } from "@/lib/fmcg/operating-profile";
 import { isRouteDispatchMode } from "@/lib/api/sales-document-flow";
@@ -438,6 +438,7 @@ export default function DocViewPage() {
   }, [billingEmailType, emailDialogOpen, id]);
   const [settleOpen, setSettleOpen] = React.useState(false);
   const [settleStep, setSettleStep] = React.useState<"payment" | "terms">("payment");
+  const [settleDocumentDate, setSettleDocumentDate] = React.useState("");
   const [settleMethod, setSettleMethod] = React.useState<InvoicePaymentMethod>("CASH");
   const customerPaymentMethodRef = React.useRef<InvoicePaymentMethod | null>(null);
   const customerPaymentKnownRef = React.useRef(false);
@@ -937,9 +938,22 @@ export default function DocViewPage() {
     [type, id]
   );
 
-  const runPost = React.useCallback(async () => {
-    const result = await documentActionApi(type as DocTypeKey, id, "post");
-    setDocument((prev) => prev ? { ...prev, status: "POSTED", availableActions: [], availableConversionTargets: [] } : prev);
+  const runPost = React.useCallback(async (postingDate?: string) => {
+    const date = postingDate?.trim().slice(0, 10);
+    const result = await documentActionApi(
+      type as DocTypeKey,
+      id,
+      "post",
+      undefined,
+      date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? { date } : undefined,
+    );
+    setDocument((prev) => prev ? {
+      ...prev,
+      status: "POSTED",
+      ...(date ? { date } : {}),
+      availableActions: [],
+      availableConversionTargets: [],
+    } : prev);
     toast.success(result.kraNotice || (signAndPost ? "Signed and posted." : "Document posted."));
     void refreshDocument(true);
   }, [id, refreshDocument, signAndPost, type]);
@@ -1005,10 +1019,15 @@ export default function DocViewPage() {
         customerPaymentKnownRef.current = true;
       }
     }
+    const postingDate =
+      document?.date?.trim().slice(0, 10) && /^\d{4}-\d{2}-\d{2}$/.test(document.date.trim().slice(0, 10))
+        ? document.date.trim().slice(0, 10)
+        : todayNairobiYmd();
     if (type === "invoice" && document && !paymentRecorded) {
       const method = invoicePaymentMethodToApply(bakeryPayments, customerPaymentMethodRef.current);
       if (!method) {
         setSettleMethod(invoicePaymentChoices(bakeryPayments)[0] ?? "CASH");
+        setSettleDocumentDate(postingDate);
         setSettleStep("payment");
         setSettleOpen(true);
         return;
@@ -1019,12 +1038,13 @@ export default function DocViewPage() {
         customerPaymentMethodRef.current = method;
         setDocument((prev) => prev ? { ...prev, retailPaymentMethod: method, orderChannel: "MANUAL" } : prev);
         if (needsTerms) {
+          setSettleDocumentDate(postingDate);
           setSettleStep("terms");
           setSettleOpen(true);
           return;
         }
         if (!(await ensureFiscalPostingReady())) return;
-        await runPost();
+        await runPost(postingDate);
       } catch (error) {
         const blocked = preflightFromPostingError(error instanceof Error ? error.message : "");
         if (blocked) {
@@ -1039,6 +1059,7 @@ export default function DocViewPage() {
       return;
     }
     if (needsTerms && type === "invoice") {
+      setSettleDocumentDate(postingDate);
       setSettleStep("terms");
       setSettleOpen(true);
       return;
@@ -1046,7 +1067,7 @@ export default function DocViewPage() {
     if (!(await ensureFiscalPostingReady())) return;
     setActionLoading(true);
     try {
-      await runPost();
+      await runPost(postingDate);
     } catch (error) {
       const blocked = preflightFromPostingError(error instanceof Error ? error.message : "");
       if (blocked) {
@@ -1081,7 +1102,11 @@ export default function DocViewPage() {
       setFiscalPostingPreflightOpen(false);
       setActionLoading(true);
       try {
-        await runPost();
+        const postingDate =
+          document?.date?.trim().slice(0, 10) && /^\d{4}-\d{2}-\d{2}$/.test(document.date.trim().slice(0, 10))
+            ? document.date.trim().slice(0, 10)
+            : todayNairobiYmd();
+        await runPost(postingDate);
       } catch (error) {
         const blocked = preflightFromPostingError(error instanceof Error ? error.message : "");
         if (blocked) {
@@ -1096,7 +1121,7 @@ export default function DocViewPage() {
     } finally {
       setFiscalPostingPreflightChecking(false);
     }
-  }, [loadFiscalPostingPreflight, reportActionError, runPost]);
+  }, [document?.date, loadFiscalPostingPreflight, reportActionError, runPost]);
 
   /** Load attachments, comments, and audit after core document renders. */
   React.useEffect(() => {
@@ -2640,18 +2665,71 @@ export default function DocViewPage() {
                     },
                   ]
                 : []),
-              {
-                label: document?.createdAt ? "Created" : "Date",
-                value: document?.createdAt
-                  ? formatDocumentCreatedLabel(document.createdAt, document.date)
-                  : document?.date
-                    ? new Date(document.date as string).toLocaleDateString(undefined, {
-                        year: "numeric",
-                        month: "short",
-                        day: "numeric",
-                      })
-                    : "—",
-              },
+              ...(type === "invoice" || type === "delivery-note" || type === "credit-note"
+                ? [
+                    {
+                      label:
+                        type === "delivery-note"
+                          ? "Delivery date"
+                          : type === "credit-note"
+                            ? "Credit date"
+                            : "Invoice date",
+                      value:
+                        document?.status === "DRAFT" && canWrite ? (
+                          <Input
+                            type="date"
+                            aria-label={
+                              type === "delivery-note"
+                                ? "Delivery date"
+                                : type === "credit-note"
+                                  ? "Credit date"
+                                  : "Invoice date"
+                            }
+                            className="h-8 w-[10.5rem]"
+                            value={document.date?.slice(0, 10) || todayNairobiYmd()}
+                            onChange={(e) => {
+                              const next = e.target.value;
+                              if (!/^\d{4}-\d{2}-\d{2}$/.test(next)) return;
+                              setDocument((prev) => (prev ? { ...prev, date: next } : prev));
+                              void patchDocumentApi(type as DocTypeKey, id, { date: next }).catch((error) => {
+                                toast.error(error instanceof Error ? error.message : "Could not save the date.");
+                                void refreshDocument(true);
+                              });
+                            }}
+                          />
+                        ) : document?.date ? (
+                          new Date(document.date as string).toLocaleDateString(undefined, {
+                            year: "numeric",
+                            month: "short",
+                            day: "numeric",
+                          })
+                        ) : (
+                          "—"
+                        ),
+                    },
+                    ...(document?.createdAt
+                      ? [
+                          {
+                            label: "Created",
+                            value: formatDocumentCreatedLabel(document.createdAt, document.date),
+                          },
+                        ]
+                      : []),
+                  ]
+                : [
+                    {
+                      label: document?.createdAt ? "Created" : "Date",
+                      value: document?.createdAt
+                        ? formatDocumentCreatedLabel(document.createdAt, document.date)
+                        : document?.date
+                          ? new Date(document.date as string).toLocaleDateString(undefined, {
+                              year: "numeric",
+                              month: "short",
+                              day: "numeric",
+                            })
+                          : "—",
+                    },
+                  ]),
               {
                 label: odaflowSalesOrder ? "Customer" : counterpartyLabel,
                 value:
@@ -4124,7 +4202,19 @@ export default function DocViewPage() {
               {settleStep === "payment" ? "How is this invoice paid?" : "Customer payment terms"}
             </h3>
             {settleStep === "payment" ? (
-              <div className="space-y-2">
+              <div className="space-y-3">
+                <div className="space-y-2">
+                  <Label htmlFor="settle-invoice-date">Invoice date</Label>
+                  <Input
+                    id="settle-invoice-date"
+                    type="date"
+                    value={settleDocumentDate || todayNairobiYmd()}
+                    onChange={(event) => setSettleDocumentDate(event.target.value)}
+                    className="h-9"
+                  />
+                  <p className="text-xs text-muted-foreground">Prints on the invoice. Defaults to today.</p>
+                </div>
+                <div className="space-y-2">
                 <Label>Payment method</Label>
                 <div className="grid grid-cols-2 gap-2">
                   {invoicePaymentChoices(isBakeryTemplate(templateId)).map((method) => (
@@ -4146,6 +4236,7 @@ export default function DocViewPage() {
                     onChange={(event) => setSettleReference(event.target.value)}
                   />
                 ) : null}
+                </div>
               </div>
             ) : (
               <div className="space-y-2">
@@ -4212,7 +4303,7 @@ export default function DocViewPage() {
                     if (!(await ensureFiscalPostingReady())) return;
                     setActionLoading(true);
                     try {
-                      await runPost();
+                      await runPost(settleDocumentDate || todayNairobiYmd());
                     } catch (error) {
                       const blocked = preflightFromPostingError(error instanceof Error ? error.message : "");
                       if (blocked) {
