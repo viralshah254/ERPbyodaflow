@@ -62,7 +62,8 @@ export function TablePagination({
   } else if (itemCount === 0) {
     summary = entityLabel ? `No ${entityLabel} match your filters.` : "No results match your filters.";
   } else if (totalCount != null && totalCount > 0) {
-    summary = `Showing ${rangeStart}–${rangeEnd} of ${totalCount}`;
+    // The API stops counting at 10,000 so large histories load fast.
+    summary = `Showing ${rangeStart}–${rangeEnd} of ${totalCount >= 10_000 ? "10,000+" : totalCount.toLocaleString()}`;
   } else {
     summary = `Showing ${rangeStart}–${rangeEnd}`;
     if (hasMore) summary += "+";
