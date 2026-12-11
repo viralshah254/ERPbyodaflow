@@ -32,6 +32,8 @@ import type { SavedView } from "@/components/ui/saved-views-dropdown";
 import type { FilterChip } from "@/components/ui/filter-chips";
 import { toast } from "sonner";
 import * as Icons from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
 const PAGE_SIZE = 25;
 
@@ -40,6 +42,74 @@ const EMPTY_FILTER_OPTIONS: SalesOrderListFilterOptions = {
   warehouses: [],
   salesReps: [],
 };
+
+const COLUMN_STORAGE_PREFIX = "erp.sales-billing-columns.";
+/** When is useful but noisy on day-to-day lists — off until the user turns it on. */
+const DEFAULT_HIDDEN_COLUMNS = ["date"];
+
+function readHiddenColumns(scope: string): string[] {
+  if (typeof window === "undefined") return [...DEFAULT_HIDDEN_COLUMNS];
+  try {
+    const raw = window.localStorage.getItem(`${COLUMN_STORAGE_PREFIX}${scope}`);
+    if (raw == null) return [...DEFAULT_HIDDEN_COLUMNS];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [...DEFAULT_HIDDEN_COLUMNS];
+  } catch {
+    return [...DEFAULT_HIDDEN_COLUMNS];
+  }
+}
+
+function BillingColumnMenu({
+  columns,
+  hidden,
+  onToggle,
+}: {
+  columns: { id: string; label: string; locked: boolean }[];
+  hidden: ReadonlySet<string>;
+  onToggle: (id: string) => void;
+}) {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button variant="outline" size="sm" type="button">
+          <Icons.Columns3 className="mr-1.5 h-4 w-4" />
+          Columns
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-56 p-2">
+        <p className="px-2 pb-1 pt-1 text-xs font-medium text-muted-foreground">Show in the list</p>
+        <ul className="space-y-0.5">
+          {columns.map((column) => {
+            const checked = column.locked || !hidden.has(column.id);
+            return (
+              <li key={column.id}>
+                <button
+                  type="button"
+                  disabled={column.locked}
+                  aria-pressed={checked}
+                  onClick={() => onToggle(column.id)}
+                  className={cn(
+                    "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm",
+                    column.locked ? "text-muted-foreground" : "hover:bg-muted",
+                  )}
+                >
+                  <Checkbox
+                    checked={checked}
+                    disabled={column.locked}
+                    tabIndex={-1}
+                    className="pointer-events-none"
+                    aria-hidden
+                  />
+                  {column.label}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </PopoverContent>
+    </Popover>
+  );
+}
 
 const INVOICE_STATUS = [
   { label: "All", value: "" },
@@ -114,6 +184,7 @@ export function SalesBillingListPanel({
   const [appendError, setAppendError] = React.useState(false);
   const [nextCursor, setNextCursor] = React.useState<string | null>(null);
   const [hasMore, setHasMore] = React.useState(false);
+  const [hiddenColumnIds, setHiddenColumnIds] = React.useState<string[]>([...DEFAULT_HIDDEN_COLUMNS]);
   const sentinelRef = React.useRef<HTMLDivElement>(null);
   const generation = React.useRef(0);
   const loadingMoreLock = React.useRef(false);
@@ -121,6 +192,22 @@ export function SalesBillingListPanel({
   React.useEffect(() => {
     setStatusFilter(initialStatus);
   }, [initialStatus]);
+
+  React.useEffect(() => {
+    setHiddenColumnIds(readHiddenColumns(scope));
+  }, [scope]);
+
+  const toggleColumn = React.useCallback(
+    (id: string) => {
+      if (id === "number") return;
+      setHiddenColumnIds((current) => {
+        const next = current.includes(id) ? current.filter((item) => item !== id) : [...current, id];
+        window.localStorage.setItem(`${COLUMN_STORAGE_PREFIX}${scope}`, JSON.stringify(next));
+        return next;
+      });
+    },
+    [scope],
+  );
 
   React.useEffect(() => {
     const id = window.setTimeout(() => setDebouncedSearch(search), 350);
@@ -354,6 +441,20 @@ export function SalesBillingListPanel({
                   <span className="text-muted-foreground">—</span>
                 ),
             },
+            {
+              id: "warehouse",
+              header: "Warehouse",
+              accessor: (r: DocListRow) => {
+                const name = r.sourceWarehouse?.trim() || r.warehouse?.trim() || "";
+                return name ? (
+                  <span className="block max-w-[12rem] truncate" title={name}>
+                    {name}
+                  </span>
+                ) : (
+                  <span className="text-muted-foreground">—</span>
+                );
+              },
+            },
           ]
         : []),
       {
@@ -385,6 +486,23 @@ export function SalesBillingListPanel({
         : []),
     ],
     [routeColumns, showKra],
+  );
+
+  const hiddenColumns = React.useMemo(() => new Set(hiddenColumnIds), [hiddenColumnIds]);
+  const visibleColumns = React.useMemo(
+    () => columns.filter((column) => column.id === "number" || !hiddenColumns.has(column.id)),
+    [columns, hiddenColumns],
+  );
+  const columnChoices = React.useMemo(
+    () =>
+      columns
+        .filter((column) => column.header)
+        .map((column) => ({
+          id: column.id,
+          label: column.header,
+          locked: column.id === "number",
+        })),
+    [columns],
   );
 
   const handleClearFilters = () => {
@@ -551,6 +669,7 @@ export function SalesBillingListPanel({
                 className="h-8 w-[140px]"
               />
             </label>
+            <BillingColumnMenu columns={columnChoices} hidden={hiddenColumns} onToggle={toggleColumn} />
             <Button variant="outline" size="sm" onClick={handleRefresh} disabled={loading}>
               <Icons.RefreshCw className={cn("mr-1.5 h-4 w-4", loading && "animate-spin")} />
               Refresh
@@ -571,12 +690,19 @@ export function SalesBillingListPanel({
         {loading && rows.length === 0 ? (
           <SkeletonDataTable
             rows={8}
-            columnWidths={["w-24", "w-28", "w-36", ...(routeColumns ? ["w-28", "w-28"] : []), "w-24", "w-20"]}
+            columnWidths={[
+              "w-24",
+              "w-28",
+              "w-36",
+              ...(routeColumns ? ["w-28", "w-28", "w-28"] : []),
+              "w-24",
+              "w-20",
+            ]}
           />
         ) : (
           <DataTable<DocListRow>
             data={rows}
-            columns={columns}
+            columns={visibleColumns}
             disableClientSort
             onRowClick={(row) => router.push(`/docs/${type}/${row.id}`)}
             emptyMessage={`No ${label}s found.`}

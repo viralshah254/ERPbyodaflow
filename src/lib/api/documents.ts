@@ -315,6 +315,8 @@ type BackendDocumentListItem = {
   salesRepId?: string;
   routeName?: string;
   routeId?: string;
+  sourceWarehouse?: string;
+  sourceWarehouseId?: string;
 };
 
 type BackendDocumentListResponse = {
@@ -770,6 +772,8 @@ function mapDocumentListItem(item: BackendDocumentListItem): DocListRow {
     salesRepId: item.salesRepId,
     routeName: item.routeName,
     routeId: item.routeId,
+    sourceWarehouse: item.sourceWarehouse,
+    sourceWarehouseId: item.sourceWarehouseId,
   };
 }
 

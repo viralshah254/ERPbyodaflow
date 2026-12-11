@@ -63,6 +63,9 @@ export type DocListRow = {
   salesRepId?: string;
   routeName?: string;
   routeId?: string;
+  /** Source store the invoice/credit was picked from (route orgs). */
+  sourceWarehouse?: string;
+  sourceWarehouseId?: string;
 };
 
 export type DocumentAttachmentRecord = {
