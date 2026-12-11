@@ -31,6 +31,7 @@ const api = vi.hoisted(() => ({
   allocate: vi.fn(),
   create: vi.fn(),
   documents: vi.fn(),
+  transfer: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(location.search),
@@ -54,6 +55,9 @@ vi.mock("@/lib/api/joy-dispatch", () => ({
   setJoyLoadCrateSizes: vi.fn().mockResolvedValue({}),
   printJoyLoadNotePdf: vi.fn(),
   setJoyOrderLineQuantity: vi.fn(),
+  leaveOutJoyShortStock: vi.fn(),
+  transferJoyLoadStock: (...args: unknown[]) => api.transfer(...args),
+  cancelJoyLoadNote: vi.fn(),
 }));
 vi.mock("@/lib/api/documents", () => ({
   documentActionApi: vi.fn().mockResolvedValue({}),
@@ -75,6 +79,8 @@ afterEach(() => {
   api.notes = [];
   api.allocate.mockReset();
   api.create.mockReset();
+  api.documents.mockReset();
+  api.transfer.mockReset();
   api.trucks = [];
   navigation.push.mockReset();
 });
@@ -558,10 +564,12 @@ it("goes from the pick list straight to invoices and lists what to transfer when
   expect(screen.getByRole("button", { name: "Cancel pick list" })).toBeEnabled();
   fireEvent.click(create);
   const panel = await screen.findByRole("alert");
-  expect(panel).toHaveTextContent("Transfer these to KAJIADO-SUN - KAJIADO SUN using the pick list");
+  expect(panel).toHaveTextContent("Transfer these from DISPATCH - DISPATCH WAREHOUSE into KAJIADO-SUN - KAJIADO SUN");
   expect(panel).toHaveTextContent("JOY HALF DECORATED CAKE (550 GMS)");
   expect(panel).toHaveTextContent("needs 10 · has 3");
   expect(panel).not.toHaveTextContent("MANDAZI");
+  expect(screen.getByRole("button", { name: "Transfer stock" })).toBeEnabled();
+  expect(within(panel).getByRole("button", { name: "Transfer these now" })).toBeEnabled();
 });
 
 it("links to the route store's purpose when it cannot supply invoices", async () => {
@@ -623,9 +631,46 @@ it("makes every order's invoice, with or without delivery notes, in one step and
   expect(screen.getByRole("navigation", { name: "Load progress" })).toHaveTextContent("Invoices & delivery notes");
   fireEvent.click(screen.getByRole("radio", { name: /Invoice only/ }));
   fireEvent.click(screen.getByRole("button", { name: "Create 2 invoices" }));
-  await waitFor(() => expect(api.documents).toHaveBeenCalledWith("n3", { deliveryNotes: false }));
+  await waitFor(() => expect(api.documents).toHaveBeenCalledWith(
+    "n3",
+    expect.objectContaining({ deliveryNotes: false }),
+  ));
   expect(window.localStorage.getItem("odaflow.joy.routeDocuments.mar")).toBe("invoice");
 
   fireEvent.click(screen.getAllByRole("button", { name: "Create" })[0]!);
-  await waitFor(() => expect(api.documents).toHaveBeenLastCalledWith("n3", { deliveryNotes: false, salesOrderId: "so-32" }));
+  await waitFor(() => expect(api.documents).toHaveBeenLastCalledWith(
+    "n3",
+    expect.objectContaining({ deliveryNotes: false, salesOrderId: "so-32" }),
+  ));
+});
+
+it("transfers pick-list shortfalls from dispatch into the route store", async () => {
+  access.write = true;
+  api.transfer.mockResolvedValueOnce({
+    transfer: { id: "trf-1", number: "TRF-0009", status: "RECEIVED" },
+    note: { id: "n2" },
+  });
+  api.notes = [{
+    id: "n2",
+    number: "LDN-0007",
+    date: "2026-11-25T07:00:00.000Z",
+    status: "CONFIRMED",
+    truck: "KDA 123A",
+    routeWarehouseId: "kajiado",
+    routeWarehouseName: "KAJIADO-SUN - KAJIADO SUN",
+    fulfilmentWarehouseId: "kajiado",
+    fulfilmentWarehouseName: "KAJIADO-SUN - KAJIADO SUN",
+    salesOrderIds: ["so-3"],
+    lines: [{
+      productId: "cake", sku: "25", name: "JOY HALF DECORATED CAKE (550 GMS)", unit: "EA", orderedQty: 10,
+      allocations: [{ salesOrderId: "so-3", salesOrderNumber: "500020", customerName: "Shop", lineId: "l1", orderedQty: 10, invoiceQty: 10 }],
+    }],
+    stock: [{ productId: "cake", neededQty: 10, availableQty: 3, shortQty: 7 }],
+    results: [],
+  }];
+  render(<JoyLoaderNote noteId="n2" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Transfer stock" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Transfer stock" }));
+  await waitFor(() => expect(api.transfer).toHaveBeenCalledWith("n2"));
 });

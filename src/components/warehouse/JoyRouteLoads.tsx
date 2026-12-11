@@ -24,6 +24,7 @@ import {
   saveJoyCrateSizes,
   setJoyLoadCrateSizes,
   setJoyLoadSalesReps,
+  transferJoyLoadStock,
   type JoyLoadDocumentPlan,
   type JoyLoadNote,
   type JoyLoadNotes,
@@ -33,7 +34,7 @@ import { documentActionApi, downloadDocumentPdfApi } from "@/lib/api/documents";
 import { DocumentBusinessDateDialog } from "@/components/docs/DocumentBusinessDateDialog";
 import { useAccountingOnly } from "@/lib/api/invoice-posting";
 import { todayNairobiYmd } from "@/lib/format/nairobi-datetime";
-import { Check, ChevronRight, ClipboardList, ExternalLink, MapPin, Printer, Truck } from "lucide-react";
+import { ArrowLeftRight, Check, ChevronRight, ClipboardList, ExternalLink, MapPin, Printer, Truck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { SfaSalesRepsField, type PickedSalesRep } from "@/components/sales/SfaSalesRepPicker";
@@ -757,16 +758,24 @@ function RouteStoreProblemPanel({
   note,
   problem,
   onLeaveOut,
+  onTransfer,
+  transferBusy = false,
   busy = false,
+  dispatchName,
 }: {
   note: JoyLoadNote;
   problem: RouteStoreProblem;
   /** Shown to warehouse staff: send the route without the missing stock. */
   onLeaveOut?: () => void;
+  /** Move the shortfall from DISPATCH into this route store now. */
+  onTransfer?: () => void;
+  transferBusy?: boolean;
   busy?: boolean;
+  dispatchName?: string;
 }) {
   const [confirming, setConfirming] = React.useState(false);
-  const store = placeLabel(note.fulfilmentWarehouseName);
+  const store = placeLabel(note.routeWarehouseName || note.fulfilmentWarehouseName);
+  const fromStore = placeLabel(dispatchName || "DISPATCH");
   if (problem.kind === "purpose") {
     const href = note.fulfilmentWarehouseId
       ? `/master/warehouses?edit=${encodeURIComponent(note.fulfilmentWarehouseId)}`
@@ -793,7 +802,9 @@ function RouteStoreProblemPanel({
     <div role="alert" className="overflow-hidden rounded-lg border border-amber-500/40 bg-amber-500/[0.06] text-sm">
       <div className="border-b border-amber-500/25 bg-amber-500/10 px-3 py-2.5">
         <p className="font-medium">Not in {store} yet</p>
-        <p className="text-muted-foreground">Transfer these to {store} using the pick list, then create again.</p>
+        <p className="text-muted-foreground">
+          Transfer these from {fromStore} into {store}, then create again.
+        </p>
       </div>
       {shorts.length ? (
         <ul className="divide-y divide-amber-500/20">
@@ -818,22 +829,32 @@ function RouteStoreProblemPanel({
       ) : (
         <p className="px-3 py-2.5">{problem.message}</p>
       )}
-      {onLeaveOut && shorts.length ? (
+      {shorts.length && (onTransfer || onLeaveOut) ? (
         <div className="flex flex-wrap items-center gap-3 border-t border-amber-500/25 px-3 py-2.5">
-          <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirming(true)}>
-            {busy ? "Working…" : "Leave these out and continue"}
-          </Button>
-          <span className="text-xs text-muted-foreground">
-            They come off the orders still waiting, so their delivery notes and invoices go without them.
-          </span>
-          <ConfirmDialog
-            open={confirming}
-            onOpenChange={setConfirming}
-            title="Leave out the missing stock?"
-            description={leaveOutSummary(note, shorts)}
-            confirmLabel="Leave out"
-            onConfirm={onLeaveOut}
-          />
+          {onTransfer ? (
+            <Button size="sm" disabled={busy || transferBusy} onClick={onTransfer}>
+              <ArrowLeftRight className="mr-1.5 size-3.5" aria-hidden />
+              {transferBusy ? "Transferring…" : "Transfer these now"}
+            </Button>
+          ) : null}
+          {onLeaveOut ? (
+            <>
+              <Button size="sm" variant="outline" disabled={busy || transferBusy} onClick={() => setConfirming(true)}>
+                {busy ? "Working…" : "Leave these out and continue"}
+              </Button>
+              <span className="text-xs text-muted-foreground">
+                They come off the orders still waiting, so their delivery notes and invoices go without them.
+              </span>
+              <ConfirmDialog
+                open={confirming}
+                onOpenChange={setConfirming}
+                title="Leave out the missing stock?"
+                description={leaveOutSummary(note, shorts)}
+                confirmLabel="Leave out"
+                onConfirm={onLeaveOut}
+              />
+            </>
+          ) : null}
         </div>
       ) : null}
     </div>
@@ -1232,20 +1253,25 @@ function DocumentsChoice({ value, onChange, disabled }: { value: RouteDocuments;
 function ConfirmedNoteCard({
   note,
   canLoad,
+  canTransfer,
   canFinance,
   canEditOrders,
+  dispatchWarehouseName,
   onChanged,
   onCancelled,
 }: {
   note: JoyLoadNote;
   canLoad: boolean;
+  canTransfer: boolean;
   canFinance: boolean;
   canEditOrders: boolean;
+  dispatchWarehouseName?: string;
   onChanged: () => Promise<void>;
   onCancelled?: () => void;
 }) {
   const [busy, setBusy] = React.useState<string | null>(null);
   const [problem, setProblem] = React.useState<RouteStoreProblem | null>(null);
+  const [confirmTransfer, setConfirmTransfer] = React.useState(false);
   const [mode, setMode] = React.useState<RouteDocuments>(() => readRouteDocuments(note));
   const crateRows: CrateTableRow[] = sortByJoySku(note.lines).map((line) => ({
     productId: line.productId,
@@ -1324,6 +1350,11 @@ function ConfirmedNoteCard({
     ? `Create ${selectedCount} invoice${many}`
     : `Create ${selectedCount} invoice${many} and delivery note${many}`;
   const dateFieldLabel = mode === "invoice" ? "Invoice date" : "Invoice & delivery date";
+  const stockShorts = (note.stock ?? []).filter((row) => row.shortQty > EPS);
+  const routeStore = placeLabel(note.routeWarehouseName || note.fulfilmentWarehouseName);
+  const fromStore = placeLabel(dispatchWarehouseName || "DISPATCH");
+  const canTransferNow = canTransfer && !started && stockShorts.length > 0;
+  const transferSummary = `${stockShorts.length} product${stockShorts.length === 1 ? "" : "s"} move from ${fromStore} into ${routeStore}. Stock posts now so invoices and delivery notes can take it from the route.`;
 
   function chooseMode(next: RouteDocuments) {
     setMode(next);
@@ -1364,6 +1395,17 @@ function ConfirmedNoteCard({
       toast.success("Missing stock left out. Create the documents again.");
       await onChanged();
     }, "Could not leave out the missing stock");
+  const transferStock = () =>
+    run("transfer", async () => {
+      const result = await transferJoyLoadStock(note.id);
+      toast.success(
+        result.transfer.number
+          ? `Transferred as ${result.transfer.number}. Stock is in ${routeStore}.`
+          : `Stock transferred into ${routeStore}.`,
+      );
+      setProblem(null);
+      await onChanged();
+    }, "Could not transfer the pick list stock");
   const createDocuments = (order?: { id: string; number: string }) =>
     run(order ? `doc:${order.id}` : "all", async () => {
       if (order) {
@@ -1437,31 +1479,55 @@ function ConfirmedNoteCard({
           canEdit={canEditOrders}
           onSaved={onChanged}
         />
-        <div className="flex flex-wrap items-center gap-3">
-          <Button variant="outline" size="sm" disabled={crateBusy} onClick={printList}>
-            Print pick list
-          </Button>
-          {canLoad && !started ? (
-            <button
-              type="button"
-              className="text-sm text-muted-foreground underline-offset-2 hover:underline disabled:opacity-50"
-              disabled={busy != null}
-              onClick={() => run("cancel", async () => {
-                await cancelJoyLoadNote(note.id);
-                toast.success(`${note.number} cancelled. Its orders are waiting again.`);
-                if (onCancelled) onCancelled();
-                else await onChanged();
-              }, "Could not cancel")}
-            >
-              Cancel pick list
-            </button>
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-3">
+            {canTransferNow ? (
+              <Button size="sm" disabled={busy != null || crateBusy} onClick={() => setConfirmTransfer(true)}>
+                <ArrowLeftRight className="mr-1.5 size-3.5" aria-hidden />
+                {busy === "transfer" ? "Transferring…" : "Transfer stock"}
+              </Button>
+            ) : null}
+            <Button variant="outline" size="sm" disabled={crateBusy || busy === "transfer"} onClick={printList}>
+              Print pick list
+            </Button>
+            {canLoad && !started ? (
+              <button
+                type="button"
+                className="text-sm text-muted-foreground underline-offset-2 hover:underline disabled:opacity-50"
+                disabled={busy != null}
+                onClick={() => run("cancel", async () => {
+                  await cancelJoyLoadNote(note.id);
+                  toast.success(`${note.number} cancelled. Its orders are waiting again.`);
+                  if (onCancelled) onCancelled();
+                  else await onChanged();
+                }, "Could not cancel")}
+              >
+                Cancel pick list
+              </button>
+            ) : null}
+          </div>
+          {canTransferNow ? (
+            <p className="text-xs text-muted-foreground">
+              Moves what {routeStore} is short from {fromStore} in one click — no need to open Transfers.
+            </p>
           ) : null}
+          <ConfirmDialog
+            open={confirmTransfer}
+            onOpenChange={setConfirmTransfer}
+            title={`Transfer stock to ${routeStore}?`}
+            description={transferSummary}
+            confirmLabel="Transfer stock"
+            onConfirm={transferStock}
+          />
         </div>
         {problem ? (
           <RouteStoreProblemPanel
             note={note}
             problem={problem}
             busy={busy === "leave-out"}
+            transferBusy={busy === "transfer"}
+            dispatchName={dispatchWarehouseName}
+            onTransfer={canTransfer && problem.kind === "stock" ? () => setConfirmTransfer(true) : undefined}
             onLeaveOut={canLoad && problem.kind === "stock" ? leaveOut : undefined}
           />
         ) : null}
@@ -2075,6 +2141,7 @@ function LoadNoteSalesReps({ note, canEdit, onSaved }: { note: JoyLoadNote; canE
 export function JoyLoaderNote({ noteId }: { noteId: string }) {
   const router = useRouter();
   const canLoad = useHasPermission("inventory.write");
+  const canTransfer = useHasPermission("inventory.write", "inventory.transfer");
   const canFinance = useHasPermission("finance.write");
   const canSell = useHasPermission("sales.write");
   const [data, setData] = React.useState<JoyLoadNotes | null>(null);
@@ -2139,8 +2206,10 @@ export function JoyLoaderNote({ noteId }: { noteId: string }) {
         <ConfirmedNoteCard
           note={note}
           canLoad={canLoad}
+          canTransfer={canTransfer}
           canFinance={canFinance}
           canEditOrders={canLoad || canSell}
+          dispatchWarehouseName={data.dispatchWarehouseName}
           onChanged={reload}
           onCancelled={() => router.push("/warehouse/route-pick-lists")}
         />
