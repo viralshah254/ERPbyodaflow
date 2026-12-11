@@ -34,6 +34,7 @@ import { toast } from "sonner";
 import * as Icons from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { readListFilters, writeListFilters } from "@/lib/list-filters";
 
 const PAGE_SIZE = 25;
 
@@ -164,6 +165,7 @@ export function SalesBillingListPanel({
   const routeColumns = useOperatingProfile(orgId).routeCollectionsEnabled || isBakeryTemplate(templateId);
   const showKra = isFmcgOrg(templateId);
   const statusOptions = type === "invoice" ? INVOICE_STATUS : CREDIT_STATUS;
+  const filterStorageScope = `${scope}:${orgId ?? "anon"}`;
 
   const [search, setSearch] = React.useState("");
   const [debouncedSearch, setDebouncedSearch] = React.useState("");
@@ -185,13 +187,54 @@ export function SalesBillingListPanel({
   const [nextCursor, setNextCursor] = React.useState<string | null>(null);
   const [hasMore, setHasMore] = React.useState(false);
   const [hiddenColumnIds, setHiddenColumnIds] = React.useState<string[]>([...DEFAULT_HIDDEN_COLUMNS]);
+  const [filtersReady, setFiltersReady] = React.useState(false);
   const sentinelRef = React.useRef<HTMLDivElement>(null);
   const generation = React.useRef(0);
   const loadingMoreLock = React.useRef(false);
 
   React.useEffect(() => {
-    setStatusFilter(initialStatus);
+    const saved = readListFilters(filterStorageScope);
+    setSearch(saved.q ?? "");
+    setDebouncedSearch(saved.q ?? "");
+    setStatusFilter(initialStatus.trim() || saved.status || "");
+    setRouteFilter(saved.routeId ?? "");
+    setWarehouseFilter(saved.warehouseId ?? "");
+    setSalesRepId(saved.salesRepId ?? "");
+    setSalesRepName(saved.salesRep ?? "");
+    setCreatedFrom(saved.createdFrom ?? "");
+    setCreatedTo(saved.createdTo ?? "");
+    setFiltersReady(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- hydrate once per org/scope; URL status uses the effect below
+  }, [filterStorageScope]);
+
+  React.useEffect(() => {
+    if (initialStatus.trim()) setStatusFilter(initialStatus);
   }, [initialStatus]);
+
+  React.useEffect(() => {
+    if (!filtersReady) return;
+    writeListFilters(filterStorageScope, {
+      q: search,
+      status: statusFilter,
+      routeId: routeFilter,
+      warehouseId: warehouseFilter,
+      salesRepId,
+      salesRep: salesRepName,
+      createdFrom,
+      createdTo,
+    });
+  }, [
+    filtersReady,
+    filterStorageScope,
+    search,
+    statusFilter,
+    routeFilter,
+    warehouseFilter,
+    salesRepId,
+    salesRepName,
+    createdFrom,
+    createdTo,
+  ]);
 
   React.useEffect(() => {
     setHiddenColumnIds(readHiddenColumns(scope));
@@ -276,17 +319,15 @@ export function SalesBillingListPanel({
   );
 
   React.useEffect(() => {
+    if (!filtersReady) return;
     void loadPage("replace");
-  }, [loadPage]);
+  }, [loadPage, filtersReady]);
 
   const previousOrgId = React.useRef(orgId);
   React.useEffect(() => {
     if (previousOrgId.current === orgId) return;
     previousOrgId.current = orgId;
-    setRouteFilter("");
-    setWarehouseFilter("");
-    setSalesRepId("");
-    setSalesRepName("");
+    setFiltersReady(false);
     setFilterOptions(EMPTY_FILTER_OPTIONS);
   }, [orgId]);
 

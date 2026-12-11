@@ -34,6 +34,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { useOrgContextStore } from "@/stores/orgContextStore";
 import { useAuthStore } from "@/stores/auth-store";
 import { useOperatingProfile } from "@/lib/fmcg/operating-profile";
+import { readListFilters, writeListFilters } from "@/lib/list-filters";
 import * as Icons from "lucide-react";
 import {
   DropdownMenu,
@@ -198,6 +199,7 @@ export function SalesOrdersListPanel({
   const routeColumns = useOperatingProfile(orgId).routeCollectionsEnabled || isBakeryTemplate(templateId);
   const fmcg = industryCategory === "FMCG" || (industryCategory !== "SEAFOOD" && isFmcgOrg(templateId));
   const dense = fmcg;
+  const filterStorageScope = `${savedViewsScope}:${orgId ?? "anon"}`;
   const [search, setSearch] = React.useState("");
   const [debouncedSearch, setDebouncedSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState(initialStatus);
@@ -218,13 +220,52 @@ export function SalesOrdersListPanel({
   const [hasMore, setHasMore] = React.useState(false);
   const [actionLoadingId, setActionLoadingId] = React.useState<string | null>(null);
   const [hiddenColumnIds, setHiddenColumnIds] = React.useState<string[]>([]);
+  const [filtersReady, setFiltersReady] = React.useState(false);
   const sentinelRef = React.useRef<HTMLDivElement>(null);
   const generation = React.useRef(0);
   const loadingMoreLock = React.useRef(false);
 
   React.useEffect(() => {
-    setStatusFilter(initialStatus);
+    const saved = readListFilters(filterStorageScope);
+    setSearch(saved.q ?? "");
+    setDebouncedSearch(saved.q ?? "");
+    setStatusFilter(initialStatus.trim() || saved.status || "");
+    setChannelFilter(saved.channel ?? "");
+    setRouteFilter(saved.routeId ?? "");
+    setWarehouseFilter(saved.warehouseId ?? "");
+    setSalesRepId(saved.salesRepId ?? "");
+    setSalesRepName(saved.salesRep ?? "");
+    setFiltersReady(true);
+    // initialStatus only seeds the first hydrate for this org/scope; URL changes use the effect below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: do not re-wipe filters when URL status is cleared
+  }, [filterStorageScope]);
+
+  React.useEffect(() => {
+    if (initialStatus.trim()) setStatusFilter(initialStatus);
   }, [initialStatus]);
+
+  React.useEffect(() => {
+    if (!filtersReady) return;
+    writeListFilters(filterStorageScope, {
+      q: search,
+      status: statusFilter,
+      channel: channelFilter,
+      routeId: routeFilter,
+      warehouseId: warehouseFilter,
+      salesRepId,
+      salesRep: salesRepName,
+    });
+  }, [
+    filtersReady,
+    filterStorageScope,
+    search,
+    statusFilter,
+    channelFilter,
+    routeFilter,
+    warehouseFilter,
+    salesRepId,
+    salesRepName,
+  ]);
 
   React.useEffect(() => {
     setHiddenColumnIds(readHiddenColumns(savedViewsScope));
@@ -295,17 +336,15 @@ export function SalesOrdersListPanel({
   );
 
   React.useEffect(() => {
+    if (!filtersReady) return;
     void loadPage("replace");
-  }, [loadPage]);
+  }, [loadPage, filtersReady]);
 
   const previousOrgId = React.useRef(orgId);
   React.useEffect(() => {
     if (previousOrgId.current === orgId) return;
     previousOrgId.current = orgId;
-    setRouteFilter("");
-    setWarehouseFilter("");
-    setSalesRepId("");
-    setSalesRepName("");
+    setFiltersReady(false);
     setFilterOptions(EMPTY_FILTER_OPTIONS);
   }, [orgId]);
 
