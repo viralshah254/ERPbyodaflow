@@ -23,12 +23,19 @@ import {
 } from "@/components/ui/sheet";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { fetchSequencesApi, saveSequenceApi } from "@/lib/api/sequences";
+import { DOC_TYPE_LABELS, fetchSequencesApi, saveSequenceApi } from "@/lib/api/sequences";
 import type { SequenceRow } from "@/lib/types/sequences";
 import { toast } from "sonner";
 import * as Icons from "lucide-react";
 
-const DOC_TYPES = ["Sales Order", "Invoice", "Purchase Order", "Bill", "Journal Entry", "Quote", "Delivery Note", "Goods Receipt"];
+const DOC_TYPES = DOC_TYPE_LABELS.map((t) => t.label);
+
+/** "org:branch:hq" → "HQ"; no branch → the counter every branch starts from. */
+function branchLabel(branchId?: string): string {
+  if (!branchId) return "All branches";
+  const code = branchId.split(":branch:").pop() ?? branchId;
+  return code.toUpperCase();
+}
 
 export default function NumberingSequencesPage() {
   const [rows, setRows] = React.useState<SequenceRow[]>([]);
@@ -45,6 +52,7 @@ export default function NumberingSequencesPage() {
   }, []);
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const [editing, setEditing] = React.useState<SequenceRow | null>(null);
+  const [saving, setSaving] = React.useState(false);
   const [form, setForm] = React.useState({
     documentType: "Sales Order",
     prefix: "",
@@ -55,14 +63,19 @@ export default function NumberingSequencesPage() {
 
   const openCreate = () => {
     setEditing(null);
-    setForm({
-      documentType: "Sales Order",
-      prefix: "SO-",
-      nextNumber: 1001,
-      suffix: "",
-      padding: 4,
-    });
+    const documentType = DOC_TYPES.find((t) => !rows.some((r) => r.documentType === t)) ?? DOC_TYPES[0];
+    setForm({ documentType, prefix: "", nextNumber: 1, suffix: "", padding: 4 });
     setDrawerOpen(true);
+  };
+
+  /** Adding a type that already has counters edits those instead (they are what documents use). */
+  const onTypeChange = (documentType: string) => {
+    const existing = editing ? null : rows.filter((r) => r.documentType === documentType);
+    if (existing && existing.length === 1) {
+      openEdit(existing[0]);
+      return;
+    }
+    setForm((p) => ({ ...p, documentType }));
   };
 
   const openEdit = (r: SequenceRow) => {
@@ -109,7 +122,7 @@ export default function NumberingSequencesPage() {
           <CardHeader>
             <CardTitle>Sequences</CardTitle>
             <CardDescription>
-              {isLoading ? "Loading sequence configuration..." : `${rows.length} sequence(s). Example: SO-0001, INV-0502.`}
+              {isLoading ? "Loading sequence configuration..." : `${rows.length} sequence(s). "Next number" is the number the next document gets.`}
             </CardDescription>
           </CardHeader>
           <CardContent className="p-0">
@@ -117,6 +130,7 @@ export default function NumberingSequencesPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Document type</TableHead>
+                  <TableHead>Branch</TableHead>
                   <TableHead>Prefix</TableHead>
                   <TableHead>Next number</TableHead>
                   <TableHead>Suffix</TableHead>
@@ -131,6 +145,7 @@ export default function NumberingSequencesPage() {
                   return (
                     <TableRow key={r.id}>
                       <TableCell className="font-medium">{r.documentType}</TableCell>
+                      <TableCell>{branchLabel(r.branchId)}</TableCell>
                       <TableCell>{r.prefix}</TableCell>
                       <TableCell>{r.nextNumber}</TableCell>
                       <TableCell>{r.suffix || "—"}</TableCell>
@@ -154,7 +169,11 @@ export default function NumberingSequencesPage() {
         <SheetContent side="right" className="w-full">
           <SheetHeader>
             <SheetTitle>{editing ? "Edit sequence" : "Add sequence"}</SheetTitle>
-            <SheetDescription>Persist document numbering rules in the backend.</SheetDescription>
+            <SheetDescription>
+              {editing
+                ? `Numbering for ${branchLabel(editing.branchId)}. The next ${editing.documentType.toLowerCase()} gets the number shown below.`
+                : "Applies to every branch. The next document gets the number shown below."}
+            </SheetDescription>
           </SheetHeader>
           <div className="mt-6 space-y-4">
             <div className="space-y-2">
@@ -162,7 +181,8 @@ export default function NumberingSequencesPage() {
               <select
                 className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
                 value={form.documentType}
-                onChange={(e) => setForm((p) => ({ ...p, documentType: e.target.value }))}
+                disabled={!!editing}
+                onChange={(e) => onTypeChange(e.target.value)}
               >
                 {DOC_TYPES.map((t) => (
                   <option key={t} value={t}>{t}</option>
@@ -182,7 +202,8 @@ export default function NumberingSequencesPage() {
               <Input
                 type="number"
                 value={form.nextNumber}
-                onChange={(e) => setForm((p) => ({ ...p, nextNumber: parseInt(e.target.value, 10) || 1 }))}
+                min={1}
+                onChange={(e) => setForm((p) => ({ ...p, nextNumber: Math.max(1, parseInt(e.target.value, 10) || 1) }))}
               />
             </div>
             <div className="space-y-2">
@@ -198,20 +219,29 @@ export default function NumberingSequencesPage() {
               <Input
                 type="number"
                 value={form.padding}
-                onChange={(e) => setForm((p) => ({ ...p, padding: parseInt(e.target.value, 10) || 4 }))}
+                min={0}
+                max={12}
+                onChange={(e) => {
+                  const n = parseInt(e.target.value, 10);
+                  setForm((p) => ({ ...p, padding: Number.isNaN(n) ? 0 : Math.min(12, Math.max(0, n)) }));
+                }}
               />
             </div>
             <p className="text-sm text-muted-foreground">
-              Example: <span className="font-mono">{formatExample()}</span>
+              Next number issued: <span className="font-mono">{formatExample()}</span>. Numbers already used
+              by a document are skipped.
             </p>
           </div>
           <SheetFooter className="mt-6">
             <Button variant="outline" onClick={() => setDrawerOpen(false)}>Cancel</Button>
             <Button
+              disabled={saving}
               onClick={async () => {
+                setSaving(true);
                 try {
                   await saveSequenceApi({
                     documentType: form.documentType,
+                    ...(editing?.branchId ? { branchId: editing.branchId } : {}),
                     prefix: form.prefix,
                     nextNumber: form.nextNumber,
                     suffix: form.suffix,
@@ -222,6 +252,8 @@ export default function NumberingSequencesPage() {
                   await refresh();
                 } catch (error) {
                   toast.error((error as Error).message);
+                } finally {
+                  setSaving(false);
                 }
               }}
             >
