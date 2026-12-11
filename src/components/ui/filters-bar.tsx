@@ -39,9 +39,9 @@ interface FiltersBarProps {
   onClearFilters?: () => void;
   className?: string;
   /**
-   * When true, this component does not create a flex box — children join the
-   * parent flex row (used by DataTableToolbar so search, filters, and actions
-   * share one horizontal wrap).
+   * When true, drop the bordered card chrome so this bar can sit inside
+   * DataTableToolbar. Keep a real flex box — `display: contents` breaks Radix
+   * Select/Popper (Maximum update depth via compose-refs).
    */
   inline?: boolean;
 }
@@ -71,9 +71,8 @@ export function FiltersBar({
     <div
       data-guide-filters
       className={cn(
-        inline
-          ? "contents"
-          : "flex flex-wrap items-center gap-x-1.5 gap-y-2 border-b bg-card p-3",
+        "flex flex-wrap items-center gap-x-1.5 gap-y-2",
+        inline ? "min-w-0 flex-1" : "border-b bg-card p-3",
         className
       )}
     >
@@ -98,15 +97,21 @@ export function FiltersBar({
         // We map any external empty-string option to an internal sentinel ("__ALL__")
         // while keeping the external API (filter.value / onChange) using "".
         const hasEmptyOption = filter.options.some((o) => o.value === "");
-        const selectValue =
-          filter.value === "" && hasEmptyOption
-            ? "__ALL__"
-            : filter.value;
-
         const mapToInternal = (value: string) =>
           value === "" && hasEmptyOption ? "__ALL__" : value;
         const mapToExternal = (value: string) =>
           value === "__ALL__" && hasEmptyOption ? "" : value;
+
+        const rawValue = filter.value ?? "";
+        const optionValues = new Set(filter.options.map((o) => mapToInternal(o.value)));
+        const mappedValue = mapToInternal(rawValue);
+        // Only pass a controlled value that exists in the items list. A stale
+        // saved filter (before async options load) otherwise confuses Radix.
+        const selectValue = optionValues.has(mappedValue)
+          ? mappedValue
+          : hasEmptyOption
+            ? "__ALL__"
+            : undefined;
 
         return (
           <Select
