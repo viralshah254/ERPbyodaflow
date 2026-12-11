@@ -398,6 +398,15 @@ export async function leaveOutJoyShortStock(id: string): Promise<JoyLoadNote> {
   return apiRequest(`/api/joy-dispatch/load-notes/${encodeURIComponent(id)}/leave-out-short`, { method: "POST" });
 }
 
+/** Move pick-list shortfalls from DISPATCH into the route store and post the transfer now. */
+export async function transferJoyLoadStock(id: string): Promise<{
+  transfer: { id: string; number?: string; status?: string };
+  note: JoyLoadNote;
+}> {
+  requireLiveApi(LOADS);
+  return apiRequest(`/api/joy-dispatch/load-notes/${encodeURIComponent(id)}/transfer`, { method: "POST", body: {} });
+}
+
 export async function createJoyRouteDocuments(
   id: string,
   opts: { deliveryNotes: boolean; salesOrderId?: string; salesOrderIds?: string[]; date?: string }
