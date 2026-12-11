@@ -50,8 +50,12 @@ function QuantityEditor({
     if (!valid || !dirty || busy) return;
     setBusy(true);
     void setJoyOrderLineQuantity(row.salesOrderId, row.lineId, parsed)
-      .then(async () => {
-        toast.success(`${row.number} now has ${parsed} ${unit || "pieces"}.`);
+      .then(async (result) => {
+        toast.success(
+          result.salesOrderUpdated === false
+            ? `${row.number} pick list is now ${parsed} ${unit || "pieces"} (this product is no longer on the sales order).`
+            : `${row.number} now has ${parsed} ${unit || "pieces"}.`,
+        );
         await onSaved();
       })
       .catch((error) => toast.error(errorMessage(error, "Could not update the quantity")))

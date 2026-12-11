@@ -312,7 +312,7 @@ export async function setJoyOrderLineQuantity(
   salesOrderId: string,
   lineId: string,
   quantity: number,
-): Promise<{ salesOrderId: string; lineId: string; quantity: number }> {
+): Promise<{ salesOrderId: string; lineId: string; quantity: number; salesOrderUpdated?: boolean }> {
   requireLiveApi(LOADS);
   return apiRequest(
     `/api/joy-dispatch/sales-orders/${encodeURIComponent(salesOrderId)}/lines/${encodeURIComponent(lineId)}`,
