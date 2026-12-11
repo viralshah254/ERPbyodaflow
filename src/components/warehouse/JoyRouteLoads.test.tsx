@@ -63,6 +63,10 @@ vi.mock("@/lib/api/documents", () => ({
   documentActionApi: vi.fn().mockResolvedValue({}),
   downloadDocumentPdfApi: vi.fn().mockResolvedValue(true),
 }));
+vi.mock("@/lib/api/warehouse-transfers", () => ({
+  downloadTransferPdf: vi.fn().mockResolvedValue(true),
+  printTransferPdf: vi.fn().mockResolvedValue(true),
+}));
 vi.mock("@/lib/api/invoice-posting", () => ({
   useAccountingOnly: () => false,
 }));
@@ -646,9 +650,30 @@ it("makes every order's invoice, with or without delivery notes, in one step and
 
 it("transfers pick-list shortfalls from dispatch into the route store", async () => {
   access.write = true;
-  api.transfer.mockResolvedValueOnce({
-    transfer: { id: "trf-1", number: "TRF-0009", status: "RECEIVED" },
-    note: { id: "n2" },
+  const { printTransferPdf } = await import("@/lib/api/warehouse-transfers");
+  api.transfer.mockImplementationOnce(async () => {
+    api.notes = [{
+      id: "n2",
+      number: "LDN-0007",
+      date: "2026-11-25T07:00:00.000Z",
+      status: "CONFIRMED",
+      truck: "KDA 123A",
+      routeWarehouseId: "kajiado",
+      routeWarehouseName: "KAJIADO-SUN - KAJIADO SUN",
+      fulfilmentWarehouseId: "kajiado",
+      fulfilmentWarehouseName: "KAJIADO-SUN - KAJIADO SUN",
+      salesOrderIds: ["so-3"],
+      lines: [{
+        productId: "cake", sku: "25", name: "JOY HALF DECORATED CAKE (550 GMS)", unit: "EA", orderedQty: 10,
+        allocations: [{ salesOrderId: "so-3", salesOrderNumber: "500020", customerName: "Shop", lineId: "l1", orderedQty: 10, invoiceQty: 10 }],
+      }],
+      stock: [{ productId: "cake", neededQty: 10, availableQty: 10, shortQty: 0 }],
+      results: [],
+    }];
+    return {
+      transfer: { id: "trf-1", number: "TRF-0009", status: "RECEIVED" },
+      note: { id: "n2" },
+    };
   });
   api.notes = [{
     id: "n2",
@@ -673,4 +698,8 @@ it("transfers pick-list shortfalls from dispatch into the route store", async ()
   const dialog = await screen.findByRole("dialog");
   fireEvent.click(within(dialog).getByRole("button", { name: "Transfer stock" }));
   await waitFor(() => expect(api.transfer).toHaveBeenCalledWith("n2"));
+  const printTransfer = await screen.findByRole("button", { name: "Print transfer" });
+  expect(printTransfer).toBeEnabled();
+  fireEvent.click(printTransfer);
+  await waitFor(() => expect(printTransferPdf).toHaveBeenCalledWith("trf-1", "TRF-0009", expect.any(Function)));
 });

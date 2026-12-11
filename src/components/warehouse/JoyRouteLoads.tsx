@@ -34,6 +34,7 @@ import { documentActionApi, downloadDocumentPdfApi } from "@/lib/api/documents";
 import { DocumentBusinessDateDialog } from "@/components/docs/DocumentBusinessDateDialog";
 import { useAccountingOnly } from "@/lib/api/invoice-posting";
 import { todayNairobiYmd } from "@/lib/format/nairobi-datetime";
+import { printTransferPdf } from "@/lib/api/warehouse-transfers";
 import { ArrowLeftRight, Check, ChevronRight, ClipboardList, ExternalLink, MapPin, Printer, Truck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -1286,6 +1287,7 @@ function ConfirmedNoteCard({
   const [busy, setBusy] = React.useState<string | null>(null);
   const [problem, setProblem] = React.useState<RouteStoreProblem | null>(null);
   const [confirmTransfer, setConfirmTransfer] = React.useState(false);
+  const [postedTransfer, setPostedTransfer] = React.useState<{ id: string; number: string } | null>(null);
   const [mode, setMode] = React.useState<RouteDocuments>(() => readRouteDocuments(note));
   const crateRows: CrateTableRow[] = sortByJoySku(note.lines).map((line) => ({
     productId: line.productId,
@@ -1412,6 +1414,8 @@ function ConfirmedNoteCard({
   const transferStock = () =>
     run("transfer", async () => {
       const result = await transferJoyLoadStock(note.id);
+      const transferNumber = result.transfer.number?.trim() || result.transfer.id;
+      setPostedTransfer({ id: result.transfer.id, number: transferNumber });
       toast.success(
         result.transfer.number
           ? `Transferred as ${result.transfer.number}. Stock is in ${routeStore}.`
@@ -1420,6 +1424,12 @@ function ConfirmedNoteCard({
       setProblem(null);
       await onChanged();
     }, "Could not transfer the pick list stock");
+  const printTransfer = () => {
+    if (!postedTransfer) return;
+    setBusy("print-transfer");
+    void printTransferPdf(postedTransfer.id, postedTransfer.number, (message) => toast.error(message))
+      .finally(() => setBusy(null));
+  };
   const createDocuments = (order?: { id: string; number: string }) =>
     run(order ? `doc:${order.id}` : "all", async () => {
       if (order) {
@@ -1501,7 +1511,18 @@ function ConfirmedNoteCard({
                 {busy === "transfer" ? "Transferring…" : "Transfer stock"}
               </Button>
             ) : null}
-            <Button variant="outline" size="sm" disabled={crateBusy || busy === "transfer"} onClick={printList}>
+            {postedTransfer ? (
+              <Button
+                size="sm"
+                variant={canTransferNow ? "outline" : "default"}
+                disabled={busy != null || crateBusy}
+                onClick={printTransfer}
+              >
+                <Printer className="mr-1.5 size-3.5" aria-hidden />
+                {busy === "print-transfer" ? "Preparing…" : "Print transfer"}
+              </Button>
+            ) : null}
+            <Button variant="outline" size="sm" disabled={crateBusy || busy === "transfer" || busy === "print-transfer"} onClick={printList}>
               Print pick list
             </Button>
             {canLoad && !started ? (
@@ -1520,7 +1541,11 @@ function ConfirmedNoteCard({
               </button>
             ) : null}
           </div>
-          {canTransferNow ? (
+          {postedTransfer ? (
+            <p className="text-xs text-muted-foreground">
+              {postedTransfer.number} is in {routeStore}. Print the transfer note for the store floor.
+            </p>
+          ) : canTransferNow ? (
             <p className="text-xs text-muted-foreground">
               Moves what {routeStore} is short from {fromStore} in one click — no need to open Transfers.
             </p>

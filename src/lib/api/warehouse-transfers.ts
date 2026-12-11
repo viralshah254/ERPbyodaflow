@@ -3,6 +3,7 @@
  */
 
 import { apiRequest, downloadFile, downloadTextFile, requireLiveApi } from "@/lib/api/client";
+import { printPdfFromApi } from "@/lib/print-pdf";
 import type { TransferRow, TransferStatus } from "@/lib/types/warehouse";
 
 export type { TransferRow, TransferStatus };
@@ -99,6 +100,15 @@ export async function fetchTransferHistory(query: TransferHistoryQuery): Promise
 /** The transfer note: products requested, dispatched and received. */
 export function downloadTransferPdf(id: string, number: string, onError: (message: string) => void): Promise<boolean> {
   return downloadFile(`/api/warehouse/transfers/${encodeURIComponent(id)}/pdf`, `${number}.pdf`, onError);
+}
+
+/** Opens the transfer note in the browser print dialog (no file download). */
+export async function printTransferPdf(id: string, number: string, onError: (message: string) => void): Promise<boolean> {
+  requireLiveApi("Print warehouse transfer");
+  return printPdfFromApi(`/api/warehouse/transfers/${encodeURIComponent(id)}/pdf`, {
+    title: number,
+    onError: (message) => onError(message || "Could not print the transfer."),
+  });
 }
 
 /** The same transfer note as a spreadsheet. */
