@@ -823,6 +823,7 @@ export default function DocTypeListPage() {
               <DataTable<DocListRow> dataScope="page"
                 data={rows}
                 columns={columns}
+                defaultSort={{ columnId: "date", dir: "desc" }}
                 scrollMode="fill"
                 maxVisibleRows={PAGE_SIZE}
                 className="min-h-0 flex-1 border-0"

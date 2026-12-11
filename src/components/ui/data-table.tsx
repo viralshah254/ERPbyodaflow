@@ -79,6 +79,8 @@ interface DataTableProps<T> {
    */
   sort?: DataTableSortState;
   onSortChange?: (sort: DataTableSortState) => void;
+  /** Initial local sort when the parent does not control `sort`. */
+  defaultSort?: DataTableSortState;
   /**
    * Skip in-memory reorder. Use when the parent already fetched data in this
    * sort order (paginated server sort).
@@ -120,6 +122,7 @@ export function DataTable<T extends object>({
   onSelectionChange,
   sort: sortProp,
   onSortChange,
+  defaultSort = null,
   disableClientSort = false,
   scrollMode = "auto",
   maxVisibleRows = 25,
@@ -127,7 +130,7 @@ export function DataTable<T extends object>({
 }: DataTableProps<T>) {
   const [internalSearch, setInternalSearch] = React.useState('');
   const search = searchProp ?? internalSearch;
-  const [internalSort, setInternalSort] = React.useState<DataTableSortState>(null);
+  const [internalSort, setInternalSort] = React.useState<DataTableSortState>(defaultSort);
   const isSortControlled = onSortChange != null;
   const sort = isSortControlled ? (sortProp ?? null) : internalSort;
 

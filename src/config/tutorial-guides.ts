@@ -1804,6 +1804,21 @@ export const ITEM_GUIDES: Partial<
       "Customizer Dashboards lets you build custom dashboards with widgets and KPIs. Personalize the control tower.",
     guideSteps: ["Add widgets and arrange layout.", "Set data source and filters.", "Save and share."],
   },
+  "odaflow-sales-rep-tills": {
+    guideSummary:
+      "Sales rep tills stores each SFA sales rep’s M-Pesa till number so field orders and collections show the right paybill or till when the order is raised in ERP.",
+    guideSteps: [
+      "Confirm Odaflow SFA is connected under Settings → Integrations before expecting reps to appear.",
+      "Open Sales rep tills and find the sales rep by name or phone.",
+      "Enter or update the M-Pesa till number, then save.",
+      "Create or reopen a sales order for that rep and confirm the till shows as expected.",
+      "If a till is blank, check the rep was fetched from SFA and that you have sales or inventory write permission.",
+    ],
+    guideTips: [
+      "Till numbers are operational master data—keep them in sync when a rep’s Safaricom till changes.",
+    ],
+    recommendedNextStep: { label: "Customer matching", href: "/sales/odaflow-customer-matching" },
+  },
   // Help
   tutorial: {
     guideSummary:
