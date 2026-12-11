@@ -191,6 +191,15 @@ export type JoyLoadAllocation = {
   /** Left off this order's documents because the pick store had none. */
   outOfStockQty?: number;
 };
+/** Unique sales orders on a pick list, customers A–Z from the API. */
+export type JoyLoadNoteOrder = {
+  id: string;
+  number: string;
+  customerName: string;
+  branchName?: string;
+  shipTo?: string;
+  salesRepName?: string;
+};
 export type JoyLoadNote = {
   id: string;
   number: string;
@@ -206,6 +215,8 @@ export type JoyLoadNote = {
   /** The orders chose the pick store, so it is not the dispatch store. */
   fulfilmentFromOrder?: boolean;
   salesOrderIds: string[];
+  /** Customers A–Z with ship-to for the invoices / delivery notes list. */
+  orders?: JoyLoadNoteOrder[];
   lines: Array<{
     productId: string;
     sku?: string;
