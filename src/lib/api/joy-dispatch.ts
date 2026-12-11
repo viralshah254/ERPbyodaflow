@@ -225,6 +225,8 @@ export type JoyLoadNote = {
     salesOrderId: string;
     invoiceId?: string;
     invoiceNumber?: string;
+    invoiceStatus?: string;
+    kraSigning?: { status?: string; provider?: string; signedAt?: string };
     deliveryNoteId?: string;
     deliveryNoteNumber?: string;
     creditNoteId?: string;
@@ -380,12 +382,16 @@ export async function leaveOutJoyShortStock(id: string): Promise<JoyLoadNote> {
 
 export async function createJoyRouteDocuments(
   id: string,
-  opts: { deliveryNotes: boolean; salesOrderId?: string }
+  opts: { deliveryNotes: boolean; salesOrderId?: string; salesOrderIds?: string[] }
 ): Promise<JoyLoadNote> {
   requireLiveApi(LOADS);
   return apiRequest(`/api/joy-dispatch/load-notes/${encodeURIComponent(id)}/documents`, {
     method: "POST",
-    body: { deliveryNotes: opts.deliveryNotes, ...(opts.salesOrderId ? { salesOrderId: opts.salesOrderId } : {}) },
+    body: {
+      deliveryNotes: opts.deliveryNotes,
+      ...(opts.salesOrderId ? { salesOrderId: opts.salesOrderId } : {}),
+      ...(opts.salesOrderIds?.length ? { salesOrderIds: opts.salesOrderIds } : {}),
+    },
   });
 }
 

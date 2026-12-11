@@ -29,11 +29,14 @@ import {
   type JoyLoadNotes,
   type JoyWaitingRoute,
 } from "@/lib/api/joy-dispatch";
-import { Check, ChevronRight, ClipboardList, ExternalLink, MapPin, Truck } from "lucide-react";
+import { documentActionApi, downloadDocumentPdfApi } from "@/lib/api/documents";
+import { useAccountingOnly } from "@/lib/api/invoice-posting";
+import { Check, ChevronRight, ClipboardList, ExternalLink, MapPin, Printer, Truck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { SfaSalesRepsField, type PickedSalesRep } from "@/components/sales/SfaSalesRepPicker";
 import { AsyncSearchableSelect, type AsyncSearchableSelectOption } from "@/components/ui/async-searchable-select";
+import { Checkbox } from "@/components/ui/checkbox";
 import { JoyCrateTable, useCrateDrafts, type CrateTableRow } from "@/components/warehouse/JoyCrateTable";
 import { JoyProductOrdersDialog, type ProductOrderPreview } from "@/components/warehouse/JoyProductOrdersDialog";
 import { crateSheetDirty, productCrateChanges, sortByJoySku } from "@/lib/warehouse/joy-crates";
@@ -278,6 +281,80 @@ function ordersOnNote(note: JoyLoadNote): LoadOrder[] {
     }
   }
   return [...seen.values()].sort((a, b) => a.number.localeCompare(b.number, undefined, { numeric: true }));
+}
+
+type LoadInvoiceResult = JoyLoadNote["results"][number];
+
+function invoiceIsPosted(status?: string) {
+  return status === "POSTED" || status === "PARTIALLY_PAID" || status === "PAID";
+}
+
+function invoiceIsSigned(row?: LoadInvoiceResult) {
+  return row?.kraSigning?.status === "signed";
+}
+
+/** Post & Sign column: Signed when ICU signed, else a post action while the invoice is still open. */
+function InvoiceSignColumn({
+  row,
+  accountingOnly,
+  busy,
+  disabled,
+  onPost,
+}: {
+  row?: LoadInvoiceResult;
+  accountingOnly: boolean;
+  busy: boolean;
+  disabled?: boolean;
+  onPost: () => void;
+}) {
+  if (!row?.invoiceId) return <span className="w-[7.5rem] shrink-0" aria-hidden />;
+  if (invoiceIsSigned(row)) {
+    return <span className="w-[7.5rem] shrink-0 text-xs font-medium text-emerald-700 dark:text-emerald-400">Signed</span>;
+  }
+  if (invoiceIsPosted(row.invoiceStatus)) {
+    return <span className="w-[7.5rem] shrink-0 text-xs text-muted-foreground">Posted</span>;
+  }
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      className="h-8 w-[7.5rem] shrink-0 px-2"
+      disabled={disabled || busy}
+      onClick={onPost}
+    >
+      {busy ? "Working…" : accountingOnly ? "Post" : "Post & Sign"}
+    </Button>
+  );
+}
+
+function InvoicePrintColumn({
+  row,
+  busy,
+  disabled,
+  onPrint,
+}: {
+  row?: LoadInvoiceResult;
+  busy: boolean;
+  disabled?: boolean;
+  onPrint: () => void;
+}) {
+  if (!row?.invoiceId) return <span className="w-[5.5rem] shrink-0" aria-hidden />;
+  return (
+    <Button
+      size="sm"
+      variant="outline"
+      className="h-8 w-[5.5rem] shrink-0 px-2"
+      disabled={disabled || busy}
+      onClick={onPrint}
+    >
+      {busy ? "…" : (
+        <>
+          <Printer className="mr-1 size-3.5" aria-hidden />
+          Print
+        </>
+      )}
+    </Button>
+  );
 }
 
 function quantityLock(result?: JoyLoadNote["results"][number]): Pick<ProductOrderPreview, "locked" | "lockReason"> {
@@ -1212,20 +1289,30 @@ function ConfirmedNoteCard({
       await onChanged();
     } : undefined);
   };
+  const accountingOnly = useAccountingOnly();
   const orders = ordersOnNote(note);
   const resultByOrder = new Map(note.results.map((row) => [row.salesOrderId, row]));
   const packed = (orderId: string) =>
     note.lines.some((line) => line.allocations.some((row) => row.salesOrderId === orderId && row.invoiceQty > EPS));
   const pending = orders.filter((order) => packed(order.id) && !resultByOrder.get(order.id)?.invoiceId);
+  const pendingIds = pending.map((order) => order.id);
+  const pendingKey = pendingIds.join("\0");
+  const [selectedIds, setSelectedIds] = React.useState<Set<string>>(() => new Set(pendingIds));
+  React.useEffect(() => {
+    setSelectedIds(new Set(pendingIds));
+  }, [pendingKey]); // eslint-disable-line react-hooks/exhaustive-deps -- reset when the pending set changes
+  const selectedPending = pending.filter((order) => selectedIds.has(order.id));
+  const allPendingSelected = pending.length > 0 && selectedPending.length === pending.length;
   const pendingNotes = orders.filter((order) => {
     const row = resultByOrder.get(order.id);
     return packed(order.id) && !row?.deliveryNoteId && !row?.invoiceId;
   });
   const started = note.results.some((row) => row.invoiceId || row.deliveryNoteId);
-  const many = pending.length === 1 ? "" : "s";
+  const selectedCount = selectedPending.length;
+  const many = selectedCount === 1 ? "" : "s";
   const allLabel = mode === "invoice"
-    ? `Create ${pending.length} invoice${many}`
-    : `Create ${pending.length} invoice${many} and delivery note${many}`;
+    ? `Create ${selectedCount} invoice${many}`
+    : `Create ${selectedCount} invoice${many} and delivery note${many}`;
 
   function chooseMode(next: RouteDocuments) {
     setMode(next);
@@ -1235,6 +1322,18 @@ function ConfirmedNoteCard({
       /* Private mode has no storage. */
     }
   }
+
+  const toggleOrder = (orderId: string, on: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(orderId);
+      else next.delete(orderId);
+      return next;
+    });
+  };
+  const toggleAllPending = (on: boolean) => {
+    setSelectedIds(on ? new Set(pendingIds) : new Set());
+  };
 
   const run = (key: string, work: () => Promise<void>, failure: string) => {
     setBusy(key);
@@ -1256,12 +1355,43 @@ function ConfirmedNoteCard({
     }, "Could not leave out the missing stock");
   const createDocuments = (order?: { id: string; number: string }) =>
     run(order ? `doc:${order.id}` : "all", async () => {
-      await createJoyRouteDocuments(note.id, { deliveryNotes: mode === "both", salesOrderId: order?.id });
-      toast.success(order
-        ? `Documents created for ${order.number}.`
-        : mode === "invoice" ? `Invoices created for ${note.number}.` : `Invoices and delivery notes created for ${note.number}.`);
+      if (order) {
+        await createJoyRouteDocuments(note.id, { deliveryNotes: mode === "both", salesOrderId: order.id });
+        toast.success(`Documents created for ${order.number}.`);
+      } else {
+        const ids = selectedPending.map((row) => row.id);
+        if (!ids.length) {
+          toast.error("Select at least one customer.");
+          return;
+        }
+        await createJoyRouteDocuments(note.id, {
+          deliveryNotes: mode === "both",
+          ...(ids.length === pending.length ? {} : { salesOrderIds: ids }),
+        });
+        toast.success(
+          mode === "invoice"
+            ? `Invoices created for ${note.number}.`
+            : `Invoices and delivery notes created for ${note.number}.`,
+        );
+      }
       await onChanged();
     }, "Could not create the documents");
+  const postInvoice = (orderId: string, invoiceId: string) =>
+    run(`post:${orderId}`, async () => {
+      const result = await documentActionApi("invoice", invoiceId, "post");
+      toast.success(result.kraNotice || (accountingOnly ? "Invoice posted." : "Signed and posted."));
+      await onChanged();
+    }, accountingOnly ? "Could not post the invoice" : "Could not sign and post the invoice");
+  const printInvoice = (orderId: string, invoiceId: string, number?: string) =>
+    run(`print:${orderId}`, async () => {
+      const ok = await downloadDocumentPdfApi(
+        "invoice",
+        invoiceId,
+        `${number || "invoice"}.pdf`,
+        (message) => toast.error(message),
+      );
+      if (ok) toast.success("Invoice downloaded.");
+    }, "Could not print the invoice");
 
   return (
     <Card id={`note-${note.id}`} className="min-w-0">
@@ -1326,11 +1456,51 @@ function ConfirmedNoteCard({
             <DocumentsChoice value={mode} onChange={chooseMode} disabled={busy != null} />
           ) : null}
           <ul className="divide-y rounded-lg border bg-background text-sm">
+            {canFinance && pending.length > 0 ? (
+              <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-muted/30 px-3 py-2 text-xs font-medium text-muted-foreground">
+                <Checkbox
+                  checked={allPendingSelected ? true : selectedPending.length > 0 ? "indeterminate" : false}
+                  onCheckedChange={(value) => toggleAllPending(value === true)}
+                  disabled={busy != null}
+                  aria-label="Select all customers"
+                />
+                <span className="min-w-0 flex-1">Customer</span>
+                <span className="w-[5.5rem] shrink-0 text-center">Create</span>
+                <span className="w-[7.5rem] shrink-0 text-center">Post &amp; Sign</span>
+                <span className="w-[5.5rem] shrink-0 text-center">Print</span>
+              </li>
+            ) : (
+              <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-muted/30 px-3 py-2 text-xs font-medium text-muted-foreground">
+                <span className="min-w-0 flex-1">Customer</span>
+                <span className="w-[7.5rem] shrink-0 text-center">Post &amp; Sign</span>
+                <span className="w-[5.5rem] shrink-0 text-center">Print</span>
+              </li>
+            )}
             {orders.map((order) => {
               const row = resultByOrder.get(order.id);
               const waiting = packed(order.id) && !row?.invoiceId;
+              const selectable = waiting && canFinance;
+              const checked = selectedIds.has(order.id);
               return (
-                <li key={order.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2.5">
+                <li
+                  key={order.id}
+                  className={cn(
+                    "flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2.5",
+                    selectable && checked && "bg-primary/5",
+                  )}
+                >
+                  {canFinance && pending.length > 0 ? (
+                    selectable ? (
+                      <Checkbox
+                        checked={checked}
+                        onCheckedChange={(value) => toggleOrder(order.id, value === true)}
+                        disabled={busy != null}
+                        aria-label={`Select ${order.customer}`}
+                      />
+                    ) : (
+                      <span className="h-4 w-4 shrink-0" aria-hidden />
+                    )
+                  ) : null}
                   <span className="min-w-0 flex-1">
                     <span className="block font-medium">{order.customer}</span>
                     <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
@@ -1360,12 +1530,18 @@ function ConfirmedNoteCard({
                       {row.creditNoteNumber ?? "Credit note"}
                     </Link>
                   ) : null}
-                  {!packed(order.id) ? (
+                  {canFinance && pending.length > 0 ? (
+                    <span className="flex w-[5.5rem] shrink-0 justify-center">
+                      {!packed(order.id) ? (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      ) : waiting ? (
+                        <Button size="sm" variant="outline" className="h-8 px-2" disabled={busy != null} onClick={() => createDocuments(order)}>
+                          {busy === `doc:${order.id}` ? "Working…" : row?.deliveryNoteId ? "Invoice" : "Create"}
+                        </Button>
+                      ) : null}
+                    </span>
+                  ) : !packed(order.id) ? (
                     <span className="text-muted-foreground">Nothing packed</span>
-                  ) : waiting && canFinance ? (
-                    <Button size="sm" variant="outline" disabled={busy != null} onClick={() => createDocuments(order)}>
-                      {busy === `doc:${order.id}` ? "Working…" : row?.deliveryNoteId ? "Create invoice" : "Create"}
-                    </Button>
                   ) : waiting && canLoad && !row?.deliveryNoteId ? (
                     <Button
                       size="sm"
@@ -1382,18 +1558,39 @@ function ConfirmedNoteCard({
                   ) : waiting ? (
                     <span className="text-xs text-muted-foreground">Waiting for finance</span>
                   ) : null}
+                  <InvoiceSignColumn
+                    row={row}
+                    accountingOnly={accountingOnly}
+                    busy={busy === `post:${order.id}`}
+                    disabled={busy != null && busy !== `post:${order.id}`}
+                    onPost={() => {
+                      if (row?.invoiceId) postInvoice(order.id, row.invoiceId);
+                    }}
+                  />
+                  <InvoicePrintColumn
+                    row={row}
+                    busy={busy === `print:${order.id}`}
+                    disabled={busy != null && busy !== `print:${order.id}`}
+                    onPrint={() => {
+                      if (row?.invoiceId) printInvoice(order.id, row.invoiceId, row.invoiceNumber);
+                    }}
+                  />
                 </li>
               );
             })}
           </ul>
           {canFinance && pending.length > 0 ? (
             <div className="flex flex-wrap items-center gap-3">
-              <Button disabled={busy != null} onClick={() => createDocuments()}>
+              <Button disabled={busy != null || selectedCount === 0} onClick={() => createDocuments()}>
                 <ClipboardList className="mr-1.5 size-4" aria-hidden />
                 {busy === "all" ? "Working…" : allLabel}
               </Button>
               <p className="text-xs text-muted-foreground">
-                {started ? "Picks up where it stopped. Nothing is made twice." : "Every order on this route, in one go. Stock leaves the route store as each one is made."}
+                {started
+                  ? "Picks up where it stopped. Nothing is made twice."
+                  : selectedCount === pending.length
+                    ? "Every order on this route, in one go. Stock leaves the route store as each one is made."
+                    : "Only the selected customers. Deselect any you want to skip for now."}
               </p>
             </div>
           ) : !canFinance && canLoad && pendingNotes.length > 0 ? (
@@ -1419,27 +1616,82 @@ function ConfirmedNoteCard({
 }
 
 function ReadyToLeaveCard({ note, canLoad, onChanged }: { note: JoyLoadNote; canLoad: boolean; onChanged: () => Promise<void> }) {
-  const [busy, setBusy] = React.useState(false);
+  const accountingOnly = useAccountingOnly();
+  const [busy, setBusy] = React.useState<string | null>(null);
+  const canFinance = useHasPermission("finance.write");
+  const orders = ordersOnNote(note);
+  const resultByOrder = new Map(note.results.map((row) => [row.salesOrderId, row]));
+  const postInvoice = (orderId: string, invoiceId: string) => {
+    setBusy(`post:${orderId}`);
+    void documentActionApi("invoice", invoiceId, "post")
+      .then(async (result) => {
+        toast.success(result.kraNotice || (accountingOnly ? "Invoice posted." : "Signed and posted."));
+        await onChanged();
+      })
+      .catch((error) => toast.error(errorMessage(error, accountingOnly ? "Could not post the invoice" : "Could not sign and post the invoice")))
+      .finally(() => setBusy(null));
+  };
+  const printInvoice = (orderId: string, invoiceId: string, number?: string) => {
+    setBusy(`print:${orderId}`);
+    void downloadDocumentPdfApi("invoice", invoiceId, `${number || "invoice"}.pdf`, (message) => toast.error(message))
+      .then((ok) => { if (ok) toast.success("Invoice downloaded."); })
+      .catch((error) => toast.error(errorMessage(error, "Could not print the invoice")))
+      .finally(() => setBusy(null));
+  };
   return (
     <Card id={`note-${note.id}`}>
       <LoadNoteHeader note={note} routeHint="Ready to leave" />
       <CardContent className="space-y-3">
-        <div className="space-y-1 text-sm">
-          {note.results.map((row) => (
-            <div key={row.salesOrderId} className="flex flex-wrap gap-3">
-              {row.invoiceId ? (
-                <Link className="text-primary hover:underline" href={`/docs/invoice/${row.invoiceId}`}>
-                  {row.invoiceNumber}
-                </Link>
-              ) : null}
-              {row.deliveryNoteId ? (
-                <Link className="text-primary hover:underline" href={`/docs/delivery-note/${row.deliveryNoteId}`}>
-                  {row.deliveryNoteNumber}
-                </Link>
-              ) : null}
-            </div>
-          ))}
-        </div>
+        <ul className="divide-y rounded-lg border bg-background text-sm">
+          <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-muted/30 px-3 py-2 text-xs font-medium text-muted-foreground">
+            <span className="min-w-0 flex-1">Customer</span>
+            <span className="w-[7.5rem] shrink-0 text-center">Post &amp; Sign</span>
+            <span className="w-[5.5rem] shrink-0 text-center">Print</span>
+          </li>
+          {orders.map((order) => {
+            const row = resultByOrder.get(order.id);
+            return (
+              <li key={order.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2.5">
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium">{order.customer}</span>
+                  <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                    {order.salesRep ? <span>{order.salesRep}</span> : null}
+                    <Link className="font-mono font-medium text-primary hover:underline" href={`/docs/sales-order/${encodeURIComponent(order.id)}`}>
+                      {order.number}
+                    </Link>
+                  </span>
+                </span>
+                {row?.invoiceId ? (
+                  <Link className="text-primary hover:underline" href={`/docs/invoice/${row.invoiceId}`}>
+                    {row.invoiceNumber}
+                  </Link>
+                ) : null}
+                {row?.deliveryNoteId ? (
+                  <Link className="text-primary hover:underline" href={`/docs/delivery-note/${row.deliveryNoteId}`}>
+                    {row.deliveryNoteNumber}
+                  </Link>
+                ) : null}
+                {canFinance ? (
+                  <InvoiceSignColumn
+                    row={row}
+                    accountingOnly={accountingOnly}
+                    busy={busy === `post:${order.id}`}
+                    disabled={busy != null && busy !== `post:${order.id}`}
+                    onPost={() => { if (row?.invoiceId) postInvoice(order.id, row.invoiceId); }}
+                  />
+                ) : (
+                  <span className="w-[7.5rem] shrink-0" aria-hidden />
+                )}
+                <InvoicePrintColumn
+                  row={row}
+                  busy={busy === `print:${order.id}`}
+                  disabled={busy != null && busy !== `print:${order.id}`}
+                  onPrint={() => { if (row?.invoiceId) printInvoice(order.id, row.invoiceId, row.invoiceNumber); }}
+                />
+              </li>
+            );
+          })}
+        </ul>
         <p className="text-sm text-muted-foreground">
           {note.documentPlan === "delivery_note"
             ? "Delivery notes go with the truck. Invoices are on standby and can be raised from each note whenever you are ready."
@@ -1447,16 +1699,16 @@ function ReadyToLeaveCard({ note, canLoad, onChanged }: { note: JoyLoadNote; can
         </p>
         {canLoad ? (
           <Button
-            disabled={busy}
+            disabled={busy != null}
             onClick={() => {
-              setBusy(true);
+              setBusy("leave");
               void markJoyLoadDeparted(note.id)
                 .then(async () => {
                   toast.success(`${note.truck} marked as left.`);
                   await onChanged();
                 })
                 .catch((error) => toast.error(errorMessage(error, "Could not mark the truck as left")))
-                .finally(() => setBusy(false));
+                .finally(() => setBusy(null));
             }}
           >
             Truck left

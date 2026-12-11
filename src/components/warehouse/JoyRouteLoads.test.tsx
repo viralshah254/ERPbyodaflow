@@ -55,6 +55,13 @@ vi.mock("@/lib/api/joy-dispatch", () => ({
   printJoyLoadNotePdf: vi.fn(),
   setJoyOrderLineQuantity: vi.fn(),
 }));
+vi.mock("@/lib/api/documents", () => ({
+  documentActionApi: vi.fn().mockResolvedValue({}),
+  downloadDocumentPdfApi: vi.fn().mockResolvedValue(true),
+}));
+vi.mock("@/lib/api/invoice-posting", () => ({
+  useAccountingOnly: () => false,
+}));
 vi.mock("@/lib/api/sfa-sales-reps", () => ({
   fetchSfaSalesReps: vi.fn().mockResolvedValue({ reps: [], areas: [] }),
   createSfaSalesRep: vi.fn(),
@@ -616,7 +623,7 @@ it("makes every order's invoice, with or without delivery notes, in one step and
   expect(screen.getByRole("navigation", { name: "Load progress" })).toHaveTextContent("Invoices & delivery notes");
   fireEvent.click(screen.getByRole("radio", { name: /Invoice only/ }));
   fireEvent.click(screen.getByRole("button", { name: "Create 2 invoices" }));
-  await waitFor(() => expect(api.documents).toHaveBeenCalledWith("n3", { deliveryNotes: false, salesOrderId: undefined }));
+  await waitFor(() => expect(api.documents).toHaveBeenCalledWith("n3", { deliveryNotes: false }));
   expect(window.localStorage.getItem("odaflow.joy.routeDocuments.mar")).toBe("invoice");
 
   fireEvent.click(screen.getAllByRole("button", { name: "Create" })[0]!);
