@@ -264,12 +264,23 @@ type LoadOrder = {
   id: string;
   number: string;
   customer: string;
+  shipTo?: string;
   salesRep?: string;
   branch?: string;
   when?: string;
 };
 
 function ordersOnNote(note: JoyLoadNote): LoadOrder[] {
+  if (note.orders?.length) {
+    return note.orders.map((row) => ({
+      id: row.id,
+      number: row.number,
+      customer: row.customerName,
+      shipTo: row.shipTo,
+      salesRep: row.salesRepName,
+      branch: row.branchName,
+    }));
+  }
   const seen = new Map<string, LoadOrder>();
   for (const line of note.lines) {
     for (const row of line.allocations) {
@@ -278,12 +289,15 @@ function ordersOnNote(note: JoyLoadNote): LoadOrder[] {
         id: row.salesOrderId,
         number: row.salesOrderNumber,
         customer: row.customerName,
+        shipTo: row.shipTo,
         salesRep: row.salesRepName,
         branch: row.branchName,
       });
     }
   }
-  return [...seen.values()].sort((a, b) => a.number.localeCompare(b.number, undefined, { numeric: true }));
+  return [...seen.values()].sort(
+    (a, b) => a.customer.localeCompare(b.customer, "en", { sensitivity: "base" }) || a.number.localeCompare(b.number),
+  );
 }
 
 type LoadInvoiceResult = JoyLoadNote["results"][number];
@@ -1570,14 +1584,16 @@ function ConfirmedNoteCard({
                   disabled={busy != null}
                   aria-label="Select all customers"
                 />
-                <span className="min-w-0 flex-1">Customer</span>
+                <span className="min-w-[10rem] flex-1 basis-[12rem]">Customer</span>
+                <span className="w-[12rem] shrink-0 sm:w-[16rem]">Ship to</span>
                 <span className="w-[5.5rem] shrink-0 text-center">Create</span>
                 <span className="w-[7.5rem] shrink-0 text-center">Post &amp; Sign</span>
                 <span className="w-[5.5rem] shrink-0 text-center">Print</span>
               </li>
             ) : (
               <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-muted/30 px-3 py-2 text-xs font-medium text-muted-foreground">
-                <span className="min-w-0 flex-1">Customer</span>
+                <span className="min-w-[10rem] flex-1 basis-[12rem]">Customer</span>
+                <span className="w-[12rem] shrink-0 sm:w-[16rem]">Ship to</span>
                 <span className="w-[7.5rem] shrink-0 text-center">Post &amp; Sign</span>
                 <span className="w-[5.5rem] shrink-0 text-center">Print</span>
               </li>
@@ -1607,7 +1623,7 @@ function ConfirmedNoteCard({
                       <span className="h-4 w-4 shrink-0" aria-hidden />
                     )
                   ) : null}
-                  <span className="min-w-0 flex-1">
+                  <span className="min-w-[10rem] flex-1 basis-[12rem]">
                     <span className="block font-medium">{order.customer}</span>
                     <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
                       {order.salesRep ? <span>{order.salesRep}</span> : null}
@@ -1618,6 +1634,9 @@ function ConfirmedNoteCard({
                         {order.number}
                       </Link>
                     </span>
+                  </span>
+                  <span className="w-[12rem] shrink-0 truncate text-muted-foreground sm:w-[16rem]" title={order.shipTo?.trim() || undefined}>
+                    {order.shipTo?.trim() || "—"}
                   </span>
                   {row?.invoiceId ? (
                     <Link className="text-primary hover:underline" href={`/docs/invoice/${row.invoiceId}`} target="_blank" rel="noopener noreferrer">
@@ -1781,7 +1800,8 @@ function ReadyToLeaveCard({ note, canLoad, onChanged }: { note: JoyLoadNote; can
       <CardContent className="space-y-3">
         <ul className="divide-y rounded-lg border bg-background text-sm">
           <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-muted/30 px-3 py-2 text-xs font-medium text-muted-foreground">
-            <span className="min-w-0 flex-1">Customer</span>
+            <span className="min-w-[10rem] flex-1 basis-[12rem]">Customer</span>
+            <span className="w-[12rem] shrink-0 sm:w-[16rem]">Ship to</span>
             <span className="w-[7.5rem] shrink-0 text-center">Post &amp; Sign</span>
             <span className="w-[5.5rem] shrink-0 text-center">Print</span>
           </li>
@@ -1789,7 +1809,7 @@ function ReadyToLeaveCard({ note, canLoad, onChanged }: { note: JoyLoadNote; can
             const row = resultByOrder.get(order.id);
             return (
               <li key={order.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2.5">
-                <span className="min-w-0 flex-1">
+                <span className="min-w-[10rem] flex-1 basis-[12rem]">
                   <span className="block font-medium">{order.customer}</span>
                   <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
                     {order.salesRep ? <span>{order.salesRep}</span> : null}
@@ -1797,6 +1817,9 @@ function ReadyToLeaveCard({ note, canLoad, onChanged }: { note: JoyLoadNote; can
                       {order.number}
                     </Link>
                   </span>
+                </span>
+                <span className="w-[12rem] shrink-0 truncate text-muted-foreground sm:w-[16rem]" title={order.shipTo?.trim() || undefined}>
+                  {order.shipTo?.trim() || "—"}
                 </span>
                 {row?.invoiceId ? (
                   <Link className="text-primary hover:underline" href={`/docs/invoice/${row.invoiceId}`}>
