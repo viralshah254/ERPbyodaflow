@@ -87,4 +87,10 @@ describe("formatActivityWhenEat", () => {
     vi.setSystemTime(new Date("2026-10-15T08:00:00.000Z"));
     expect(formatActivityWhenEat("2026-10-07")).toBe("7 October");
   });
+
+  it("does not call a future clock time Just now", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-11T09:00:00.000Z")); // noon EAT
+    expect(formatActivityWhenEat("2026-12-11T16:26:00.000Z")).toBe("Today, 7:26 pm");
+  });
 });

@@ -81,12 +81,14 @@ export function formatNairobiRelativeTime(iso: string | Date | undefined | null)
   const diffMs = now.getTime() - date.getTime();
   const diffMin = Math.floor(diffMs / 60_000);
 
-  if (diffMin < 1) return "Just now";
-  if (diffMin < 60) return `${diffMin} minute${diffMin === 1 ? "" : "s"} ago`;
+  if (diffMin >= 0 && diffMin < 1) return "Just now";
+  if (diffMin >= 1 && diffMin < 60) return `${diffMin} minute${diffMin === 1 ? "" : "s"} ago`;
 
-  const diffHours = Math.floor(diffMin / 60);
-  if (diffHours < 24 && dayKey(nairobiParts(date)) === dayKey(nairobiParts(now))) {
-    return `${diffHours} hour${diffHours === 1 ? "" : "s"} ago`;
+  if (diffMin >= 60) {
+    const diffHours = Math.floor(diffMin / 60);
+    if (diffHours < 24 && dayKey(nairobiParts(date)) === dayKey(nairobiParts(now))) {
+      return `${diffHours} hour${diffHours === 1 ? "" : "s"} ago`;
+    }
   }
 
   const dateParts = nairobiParts(date);
@@ -161,10 +163,13 @@ export function formatActivityWhen(value?: string | null): string {
 
   if (parsed.hasTime && dayDelta <= 0) {
     const diffMin = Math.floor((now.getTime() - parsed.date.getTime()) / 60_000);
-    if (diffMin < 1) return "Just now";
-    if (diffMin < 60) return diffMin === 1 ? "a minute ago" : `${diffMin} minutes ago`;
-    const diffHours = Math.floor(diffMin / 60);
-    if (diffHours < 24) return diffHours === 1 ? "an hour ago" : `${diffHours} hours ago`;
+    // Future stamps (clock skew) used to match `diffMin < 1` and show "Just now".
+    if (diffMin >= 0 && diffMin < 1) return "Just now";
+    if (diffMin >= 1 && diffMin < 60) return diffMin === 1 ? "a minute ago" : `${diffMin} minutes ago`;
+    if (diffMin >= 60) {
+      const diffHours = Math.floor(diffMin / 60);
+      if (diffHours < 24) return diffHours === 1 ? "an hour ago" : `${diffHours} hours ago`;
+    }
   }
 
   if (dayDelta <= 0) return "Today";

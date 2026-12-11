@@ -139,6 +139,7 @@ function buildColumns(
   header: string;
   accessor: keyof DocListRow | ((r: DocListRow) => React.ReactNode);
   sticky?: boolean;
+  sortValue?: (row: DocListRow) => string | number | Date | null | undefined;
 }[] {
   const config = getDocTypeConfig(type);
   if (!config) return [];
@@ -166,6 +167,7 @@ function buildColumns(
     .map((col) => {
     const accessor = col.accessor as keyof DocListRow;
     let acc: keyof DocListRow | ((r: DocListRow) => React.ReactNode) = accessor;
+    let sortValue: ((row: DocListRow) => string | number | Date | null | undefined) | undefined;
     if (accessor === "total") {
       acc = (r) =>
         r.total != null
@@ -173,6 +175,7 @@ function buildColumns(
               decimals: Number(r.total) % 1 === 0 ? 0 : 2,
             })
           : "—";
+      sortValue = (r) => (r.total != null ? Number(r.total) : null);
     } else if (accessor === "date") {
       acc = (r) => {
         const when = formatDocumentCreatedLabel(r.createdAt, r.date) || "—";
@@ -183,6 +186,8 @@ function buildColumns(
           </span>
         );
       };
+      // Same instant as the When label — not the business date string.
+      sortValue = (r) => r.createdAt || r.date || null;
     } else if (accessor === "status") {
       acc = (r) => (
         <div className="flex flex-col gap-1">
@@ -238,6 +243,7 @@ function buildColumns(
       header: col.id === "date" ? "When" : col.header,
       accessor: acc,
       sticky: col.sticky ?? false,
+      ...(sortValue ? { sortValue } : {}),
     };
   });
   return [...configured, ...balanceColumn];
