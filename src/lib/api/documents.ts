@@ -322,6 +322,8 @@ type BackendDocumentListResponse = {
 };
 
 export type DocumentDraftPayload = {
+  /** Draft invoices only: a typed invoice number. */
+  number?: string;
   adjustmentEffect?: DocumentDetailRecord["adjustmentEffect"];
   date: string;
   branchId?: string;

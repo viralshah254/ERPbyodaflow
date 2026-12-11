@@ -69,6 +69,7 @@ import {
 } from "@/lib/docs/invoice-payment-method";
 import { DeliveryNoteEditHistory } from "@/components/docs/DeliveryNoteEditHistory";
 import { CustomerLpoField } from "@/components/docs/CustomerLpoField";
+import { InvoiceNumberField } from "@/components/docs/InvoiceNumberField";
 import {
   addDocumentCommentApi,
   amendDeliveryNoteDispatchApi,
@@ -1831,6 +1832,8 @@ export default function DocViewPage() {
   const isAdjustment = ["credit-note", "debit-note", "purchase-credit-note", "purchase-debit-note"].includes(type);
   const compactSalesDocument = compactInvoice || isFulfilmentDoc || type === "quote";
   const compactDocument = compactSalesDocument || isPurchaseDoc || isAdjustment;
+  /** Draft invoices can take a typed number (e.g. continuing a Sage or manual-book series). */
+  const editableInvoiceNumber = type === "invoice" && document?.status === "DRAFT" && canWrite;
   const showReceiptVariance = isGrnDoc && (
     document.sourceDocument?.typeKey === "purchase-order" ||
     document.lines.some((line) =>
@@ -2570,11 +2573,25 @@ export default function DocViewPage() {
           <DocumentDetailHeader
             compact={compactDocument}
             fields={[
-              ...(!compactDocument ? [{
-                label: "Number",
-                value: document?.number ? <DocumentNumberField number={document.number} /> : "—",
-                mono: true,
-              }] : []),
+              ...(editableInvoiceNumber
+                ? [{
+                    label: "Invoice no.",
+                    value: (
+                      <InvoiceNumberField
+                        value={document.number ?? ""}
+                        onSave={async (next) => {
+                          await patchDocumentApi("invoice", id, { number: next });
+                          await refreshDocument(true);
+                          toast.success(`Invoice number changed to ${next}.`);
+                        }}
+                      />
+                    ),
+                  }]
+                : !compactDocument ? [{
+                    label: "Number",
+                    value: document?.number ? <DocumentNumberField number={document.number} /> : "—",
+                    mono: true,
+                  }] : []),
               ...(salesTaxDoc && (!compactDocument || listedCuNumber(document.kraSigning))
                 ? [
                     {
