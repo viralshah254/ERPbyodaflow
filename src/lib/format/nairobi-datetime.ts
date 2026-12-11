@@ -242,6 +242,17 @@ export function todayNairobiYmd(now: Date = new Date()): string {
   return `${p.year}-${String(p.month).padStart(2, "0")}-${String(p.day).padStart(2, "0")}`;
 }
 
+/** First day of the current calendar month in Nairobi as YYYY-MM-DD. */
+export function monthStartNairobiYmd(now: Date = new Date()): string {
+  const p = nairobiParts(now);
+  return `${p.year}-${String(p.month).padStart(2, "0")}-01`;
+}
+
+/** Closed Created-from/to range for list CSV export when the user left dates empty. */
+export function currentMonthExportRangeYmd(now: Date = new Date()): { from: string; to: string } {
+  return { from: monthStartNairobiYmd(now), to: todayNairobiYmd(now) };
+}
+
 /** "14 Nov 2026" for a timestamp, read in the company timezone. */
 export function formatNairobiDate(value?: string | Date | null): string {
   if (!value) return "";

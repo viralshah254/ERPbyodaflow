@@ -20,7 +20,7 @@ import { useBaseCurrency } from "@/lib/org/useBaseCurrency";
 import { SkeletonDataTable } from "@/components/ui/skeleton";
 import { LIST_TABLE_STATIC_CLASS } from "@/components/layout/page-shell";
 import { cn } from "@/lib/utils";
-import { formatNairobiDate } from "@/lib/format/nairobi-datetime";
+import { currentMonthExportRangeYmd, formatNairobiDate } from "@/lib/format/nairobi-datetime";
 import { isOdaflowSalesOrder } from "@/lib/odaflow/sales-order-source";
 import { modernTradeArrival } from "@/lib/odaflow/queue-display";
 import { isFmcgOrg } from "@/lib/fmcg/sfa-customer";
@@ -819,16 +819,22 @@ export function SalesOrdersListPanel({
             toast.error("API is not configured.");
             return;
           }
-          if (!createdFrom.trim() || !createdTo.trim()) {
-            toast.error("Choose Created from and to before exporting. Full history exports are not allowed.");
-            return;
+          let from = createdFrom.trim();
+          let to = createdTo.trim();
+          if (!from || !to) {
+            const range = currentMonthExportRangeYmd();
+            from = range.from;
+            to = range.to;
+            setCreatedFrom(from);
+            setCreatedTo(to);
+            toast.message(`Exporting ${from} to ${to}.`);
           }
           const fileName = `sales-orders-${new Date().toISOString().slice(0, 10)}.csv`;
           exportDocumentListApi("sales-order", fileName, (msg) => toast.error(msg), {
             search: debouncedSearch.trim() || undefined,
             status: statusFilter || undefined,
-            createdFrom: createdFrom || undefined,
-            createdTo: createdTo || undefined,
+            createdFrom: from || undefined,
+            createdTo: to || undefined,
             routeId: routeColumns ? routeFilter || undefined : undefined,
             warehouseId: routeColumns ? warehouseFilter || undefined : undefined,
             salesRepId: routeColumns ? salesRepId || undefined : undefined,

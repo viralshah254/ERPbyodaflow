@@ -1,5 +1,11 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
-import { formatActivityStamp, formatActivityWhenEat, formatDocumentCreatedLabel, formatNairobiRelativeTime } from "./nairobi-datetime";
+import {
+  currentMonthExportRangeYmd,
+  formatActivityStamp,
+  formatActivityWhenEat,
+  formatDocumentCreatedLabel,
+  formatNairobiRelativeTime,
+} from "./nairobi-datetime";
 
 describe("formatNairobiRelativeTime", () => {
   afterEach(() => {
@@ -36,6 +42,18 @@ describe("formatNairobiRelativeTime", () => {
 
   it("formats date-only fallback without time", () => {
     expect(formatDocumentCreatedLabel(undefined, "2026-07-30")).toBe("30th July");
+  });
+});
+
+describe("currentMonthExportRangeYmd", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("returns the Nairobi month start through today", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-11T09:00:00.000Z")); // noon EAT
+    expect(currentMonthExportRangeYmd()).toEqual({ from: "2026-12-01", to: "2026-12-11" });
   });
 });
 
