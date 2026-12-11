@@ -58,6 +58,11 @@ export type DocListRow = {
   fiscalState?: string;
   fiscalAttemptId?: string;
   kraSigning?: KraSigningRecord | null;
+  /** Invoice / credit note list: route sales rep. */
+  salesRepName?: string;
+  salesRepId?: string;
+  routeName?: string;
+  routeId?: string;
 };
 
 export type DocumentAttachmentRecord = {

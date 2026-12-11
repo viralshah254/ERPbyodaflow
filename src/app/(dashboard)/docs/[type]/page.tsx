@@ -51,6 +51,7 @@ import { KraSigningBadge } from "@/components/kra/KraSigningBadge";
 import { useOrgContextStore } from "@/stores/orgContextStore";
 import { isFmcgOrg } from "@/lib/fmcg/sfa-customer";
 import { SalesOrdersListPanel } from "@/components/sales/SalesOrdersListPanel";
+import { SalesBillingListPanel } from "@/components/sales/SalesBillingListPanel";
 import { CustomerLink } from "@/components/customers/CustomerLink";
 import { formatActivityExact, formatDocumentCreatedLabel } from "@/lib/format/nairobi-datetime";
 import { useNavCounts } from "@/lib/use-nav-counts";
@@ -649,6 +650,45 @@ export default function DocTypeListPage() {
           <SalesOrdersListPanel
             savedViewsScope="doc-sales-order"
             initialStatus={statusFromUrl}
+          />
+        </div>
+      </PageShell>
+    );
+  }
+
+  if (type === "invoice" || type === "credit-note") {
+    const billingType = type;
+    return (
+      <PageShell>
+        <PageHeader
+          title={label}
+          description={
+            billingType === "invoice" && loadDocumentIds.length
+              ? "Print these for the driver. They were raised when the notes were packed, and they post after delivery is confirmed."
+              : `List and manage ${label.toLowerCase()}s`
+          }
+          breadcrumbs={[{ label: "Documents", href: "/docs" }, { label }]}
+          showCommandHint
+          actions={
+            canWrite ? (
+              <div className="flex items-center gap-2">
+                <DocumentHubUploadButton label="Scan document" />
+                <Button asChild>
+                  <Link href={`/docs/${billingType}/new`} data-tour-step="create-button">
+                    <Icons.Plus className="mr-2 h-4 w-4" />
+                    New {label}
+                  </Link>
+                </Button>
+              </div>
+            ) : undefined
+          }
+        />
+        <div className={LIST_PAGE_BODY_PAGINATED_CLASS}>
+          <SalesBillingListPanel
+            type={billingType}
+            savedViewsScope={`doc-${billingType}`}
+            initialStatus={statusFromUrl}
+            documentIds={loadDocumentIds}
           />
         </div>
       </PageShell>

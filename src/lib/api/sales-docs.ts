@@ -33,7 +33,7 @@ export type SalesOrderListFilterOptions = {
   salesReps: { id: string; name: string }[];
 };
 
-type SalesDocType = "quote" | "sales-order" | "delivery-note" | "invoice";
+type SalesDocType = "quote" | "sales-order" | "delivery-note" | "invoice" | "credit-note";
 
 function mapSalesDoc(item: BackendSalesDoc): SalesDocRow {
   return {
@@ -91,6 +91,7 @@ function endpointFor(type: SalesDocType): string {
   if (type === "quote") return "/api/sales/quotes";
   if (type === "sales-order") return "/api/sales/orders";
   if (type === "delivery-note") return "/api/sales/deliveries";
+  if (type === "credit-note") return "/api/sales/credit-notes";
   return "/api/sales/invoices";
 }
 
@@ -111,6 +112,9 @@ export type FetchSalesDocumentsPageOpts = {
   salesRepId?: string;
   /** Sales rep name, matched when the order has no id. */
   salesRep?: string;
+  /** Created-at day in Nairobi (YYYY-MM-DD). */
+  createdFrom?: string;
+  createdTo?: string;
 };
 
 export async function fetchSalesDocumentsPageApi(
@@ -130,6 +134,8 @@ export async function fetchSalesDocumentsPageApi(
   if (opts?.warehouseId?.trim()) params.set("warehouseId", opts.warehouseId.trim());
   if (opts?.salesRepId?.trim()) params.set("salesRepId", opts.salesRepId.trim());
   if (opts?.salesRep?.trim()) params.set("salesRep", opts.salesRep.trim());
+  if (opts?.createdFrom?.trim()) params.set("createdFrom", opts.createdFrom.trim());
+  if (opts?.createdTo?.trim()) params.set("createdTo", opts.createdTo.trim());
   const payload = await apiRequest<{
     items: BackendSalesDoc[];
     limit?: number;

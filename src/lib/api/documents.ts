@@ -311,6 +311,10 @@ type BackendDocumentListItem = {
   cuInvoiceNumber?: string;
   pendingApprovalReason?: string;
   kraSigning?: KraSigningRecord | null;
+  salesRepName?: string;
+  salesRepId?: string;
+  routeName?: string;
+  routeId?: string;
 };
 
 type BackendDocumentListResponse = {
@@ -762,6 +766,10 @@ function mapDocumentListItem(item: BackendDocumentListItem): DocListRow {
     cuInvoiceNumber: item.cuInvoiceNumber,
     pendingApprovalReason: item.pendingApprovalReason,
     kraSigning: item.kraSigning ?? undefined,
+    salesRepName: item.salesRepName,
+    salesRepId: item.salesRepId,
+    routeName: item.routeName,
+    routeId: item.routeId,
   };
 }
 
@@ -813,6 +821,15 @@ export type FetchDocumentListOpts = {
   warehouseId?: string;
   dateFrom?: string;
   dateTo?: string;
+  /** Invoice / credit note: filter by createdAt day in Nairobi (YYYY-MM-DD). */
+  createdFrom?: string;
+  createdTo?: string;
+  /** Invoice / credit note: delivery route warehouse id. */
+  routeId?: string;
+  /** Invoice / credit note: sales rep id on joyRoute. */
+  salesRepId?: string;
+  /** Invoice / credit note: sales rep name when no id is stored. */
+  salesRep?: string;
   /** Invoices and bills: "open", "overdue" or "settled". */
   balance?: string;
   /** Limit the list to these document ids (this vehicle's invoices). */
@@ -852,6 +869,11 @@ export async function fetchDocumentListPageApi(
   if (opts?.warehouseId?.trim()) params.set("warehouseId", opts.warehouseId.trim());
   if (opts?.dateFrom?.trim()) params.set("dateFrom", opts.dateFrom.trim());
   if (opts?.dateTo?.trim()) params.set("dateTo", opts.dateTo.trim());
+  if (opts?.createdFrom?.trim()) params.set("createdFrom", opts.createdFrom.trim());
+  if (opts?.createdTo?.trim()) params.set("createdTo", opts.createdTo.trim());
+  if (opts?.routeId?.trim()) params.set("routeId", opts.routeId.trim());
+  if (opts?.salesRepId?.trim()) params.set("salesRepId", opts.salesRepId.trim());
+  if (opts?.salesRep?.trim()) params.set("salesRep", opts.salesRep.trim());
   if (opts?.ids?.length) params.set("ids", opts.ids.join(","));
   if (opts?.balance?.trim()) params.set("balance", opts.balance.trim());
 

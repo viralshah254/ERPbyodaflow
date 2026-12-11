@@ -1,0 +1,611 @@
+"use client";
+
+import * as React from "react";
+import { useRouter } from "next/navigation";
+import { DataTable } from "@/components/ui/data-table";
+import { DataTableToolbar } from "@/components/ui/data-table-toolbar";
+import { Button } from "@/components/ui/button";
+import { StatusBadge } from "@/components/ui/status-badge";
+import { Input } from "@/components/ui/input";
+import { SkeletonDataTable } from "@/components/ui/skeleton";
+import { LIST_TABLE_STATIC_CLASS } from "@/components/layout/page-shell";
+import { CustomerLink } from "@/components/customers/CustomerLink";
+import { KraSigningBadge } from "@/components/kra/KraSigningBadge";
+import { DocumentNumber } from "@/components/docs/document-number";
+import { formatDocumentCreatedLabel, formatActivityExact } from "@/lib/format/nairobi-datetime";
+import { formatMoney } from "@/lib/money";
+import { cn } from "@/lib/utils";
+import { isFmcgOrg } from "@/lib/fmcg/sfa-customer";
+import { isBakeryTemplate } from "@/config/industry";
+import { useOrgContextStore } from "@/stores/orgContextStore";
+import { useAuthStore } from "@/stores/auth-store";
+import { useOperatingProfile } from "@/lib/fmcg/operating-profile";
+import {
+  fetchDocumentListPageApi,
+  exportDocumentListApi,
+} from "@/lib/api/documents";
+import { fetchSalesOrderListFiltersApi, type SalesOrderListFilterOptions } from "@/lib/api/sales-docs";
+import { isApiConfigured } from "@/lib/api/client";
+import type { DocListRow } from "@/lib/types/documents";
+import { getSavedViews, saveView, deleteSavedView } from "@/lib/saved-views";
+import type { SavedView } from "@/components/ui/saved-views-dropdown";
+import type { FilterChip } from "@/components/ui/filter-chips";
+import { toast } from "sonner";
+import * as Icons from "lucide-react";
+
+const PAGE_SIZE = 25;
+
+const EMPTY_FILTER_OPTIONS: SalesOrderListFilterOptions = {
+  routes: [],
+  warehouses: [],
+  salesReps: [],
+};
+
+const INVOICE_STATUS = [
+  { label: "All", value: "" },
+  { label: "Draft", value: "DRAFT" },
+  { label: "Pending", value: "PENDING_APPROVAL" },
+  { label: "Posted", value: "POSTED" },
+];
+
+const CREDIT_STATUS = [
+  { label: "All", value: "" },
+  { label: "Draft", value: "DRAFT" },
+  { label: "Pending", value: "PENDING_APPROVAL" },
+  { label: "Posted", value: "POSTED" },
+];
+
+function repOptionValue(rep: { id: string; name: string }) {
+  return rep.id || `name:${rep.name}`;
+}
+
+/** The list page scrolls inside a panel, not the window. */
+function scrollParent(node: HTMLElement | null): HTMLElement | null {
+  let current = node?.parentElement ?? null;
+  while (current) {
+    const overflow = getComputedStyle(current).overflowY;
+    if (overflow === "auto" || overflow === "scroll" || overflow === "overlay") return current;
+    current = current.parentElement;
+  }
+  return null;
+}
+
+export type SalesBillingDocType = "invoice" | "credit-note";
+
+type SalesBillingListPanelProps = {
+  type: SalesBillingDocType;
+  savedViewsScope?: string;
+  initialStatus?: string;
+  /** Limit to these document ids (e.g. invoices for one vehicle load). */
+  documentIds?: string[];
+};
+
+export function SalesBillingListPanel({
+  type,
+  savedViewsScope,
+  initialStatus = "",
+  documentIds = [],
+}: SalesBillingListPanelProps) {
+  const router = useRouter();
+  const scope = savedViewsScope ?? `sales-${type}`;
+  const label = type === "invoice" ? "invoice" : "credit note";
+  const templateId = useOrgContextStore((s) => s.templateId);
+  const orgId = useAuthStore((s) => s.org?.orgId);
+  const routeColumns = useOperatingProfile(orgId).routeCollectionsEnabled || isBakeryTemplate(templateId);
+  const showKra = isFmcgOrg(templateId);
+  const statusOptions = type === "invoice" ? INVOICE_STATUS : CREDIT_STATUS;
+
+  const [search, setSearch] = React.useState("");
+  const [debouncedSearch, setDebouncedSearch] = React.useState("");
+  const [statusFilter, setStatusFilter] = React.useState(initialStatus);
+  const [routeFilter, setRouteFilter] = React.useState("");
+  const [warehouseFilter, setWarehouseFilter] = React.useState("");
+  const [salesRepId, setSalesRepId] = React.useState("");
+  const [salesRepName, setSalesRepName] = React.useState("");
+  const [createdFrom, setCreatedFrom] = React.useState("");
+  const [createdTo, setCreatedTo] = React.useState("");
+  const [filterOptions, setFilterOptions] = React.useState<SalesOrderListFilterOptions>(EMPTY_FILTER_OPTIONS);
+  const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
+  const [currentViewId, setCurrentViewId] = React.useState<string | null>(null);
+  const [savedViews, setSavedViews] = React.useState<SavedView[]>(() => getSavedViews(scope));
+  const [rows, setRows] = React.useState<DocListRow[]>([]);
+  const [loading, setLoading] = React.useState(true);
+  const [loadingMore, setLoadingMore] = React.useState(false);
+  const [appendError, setAppendError] = React.useState(false);
+  const [nextCursor, setNextCursor] = React.useState<string | null>(null);
+  const [hasMore, setHasMore] = React.useState(false);
+  const sentinelRef = React.useRef<HTMLDivElement>(null);
+  const generation = React.useRef(0);
+  const loadingMoreLock = React.useRef(false);
+
+  React.useEffect(() => {
+    setStatusFilter(initialStatus);
+  }, [initialStatus]);
+
+  React.useEffect(() => {
+    const id = window.setTimeout(() => setDebouncedSearch(search), 350);
+    return () => window.clearTimeout(id);
+  }, [search]);
+
+  const loadPage = React.useCallback(
+    async (mode: "replace" | "append", cursor?: string) => {
+      const gen = mode === "replace" ? ++generation.current : generation.current;
+      if (mode === "replace") {
+        setLoading(true);
+        setLoadingMore(false);
+        setAppendError(false);
+        setRows([]);
+        setSelectedIds([]);
+      } else {
+        setLoadingMore(true);
+      }
+      try {
+        const page = await fetchDocumentListPageApi(type, {
+          limit: documentIds.length ? Math.min(100, Math.max(documentIds.length, PAGE_SIZE)) : PAGE_SIZE,
+          cursor: mode === "append" ? cursor : undefined,
+          search: debouncedSearch.trim() || undefined,
+          status: statusFilter || undefined,
+          ids: documentIds.length ? documentIds : undefined,
+          createdFrom: createdFrom || undefined,
+          createdTo: createdTo || undefined,
+          routeId: routeColumns ? routeFilter || undefined : undefined,
+          warehouseId: routeColumns ? warehouseFilter || undefined : undefined,
+          salesRepId: routeColumns ? salesRepId || undefined : undefined,
+          salesRep: routeColumns ? salesRepName || undefined : undefined,
+        });
+        if (gen !== generation.current) return;
+        setRows((current) => {
+          if (mode !== "append") return page.items;
+          const seen = new Set(current.map((row) => row.id));
+          return [...current, ...page.items.filter((row) => !seen.has(row.id))];
+        });
+        setNextCursor(page.nextCursor);
+        setHasMore(page.hasMore);
+        setAppendError(false);
+      } catch (error) {
+        if (gen !== generation.current) return;
+        if (mode === "append") setAppendError(true);
+        else toast.error(error instanceof Error ? error.message : `Failed to load ${label}s.`);
+      } finally {
+        if (gen !== generation.current) return;
+        if (mode === "replace") setLoading(false);
+        else setLoadingMore(false);
+      }
+    },
+    [
+      type,
+      label,
+      documentIds,
+      debouncedSearch,
+      statusFilter,
+      createdFrom,
+      createdTo,
+      routeColumns,
+      routeFilter,
+      warehouseFilter,
+      salesRepId,
+      salesRepName,
+    ],
+  );
+
+  React.useEffect(() => {
+    void loadPage("replace");
+  }, [loadPage]);
+
+  const previousOrgId = React.useRef(orgId);
+  React.useEffect(() => {
+    if (previousOrgId.current === orgId) return;
+    previousOrgId.current = orgId;
+    setRouteFilter("");
+    setWarehouseFilter("");
+    setSalesRepId("");
+    setSalesRepName("");
+    setFilterOptions(EMPTY_FILTER_OPTIONS);
+  }, [orgId]);
+
+  React.useEffect(() => {
+    if (!routeColumns) return;
+    let active = true;
+    void fetchSalesOrderListFiltersApi()
+      .then((options) => {
+        if (active) setFilterOptions(options);
+      })
+      .catch(() => {
+        if (active) toast.error("Could not load route, warehouse, and sales rep filters.");
+      });
+    return () => {
+      active = false;
+    };
+  }, [routeColumns, orgId]);
+
+  const handleRefresh = React.useCallback(() => {
+    void loadPage("replace");
+  }, [loadPage]);
+
+  const loadMore = React.useCallback(() => {
+    if (loadingMoreLock.current || !hasMore || !nextCursor || loading || loadingMore || appendError) return;
+    loadingMoreLock.current = true;
+    void loadPage("append", nextCursor).finally(() => {
+      loadingMoreLock.current = false;
+    });
+  }, [appendError, hasMore, loadPage, loading, loadingMore, nextCursor]);
+
+  React.useEffect(() => {
+    const node = sentinelRef.current;
+    if (!node || !hasMore || loading || loadingMore || appendError) return;
+    const root = scrollParent(node);
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) loadMore();
+      },
+      { root, rootMargin: "240px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [appendError, hasMore, loadMore, loading, loadingMore, rows.length]);
+
+  const filterChips: FilterChip[] = React.useMemo(() => {
+    const chips: FilterChip[] = [];
+    if (statusFilter) {
+      const opt = statusOptions.find((o) => o.value === statusFilter);
+      chips.push({ id: "status", label: "Status", value: opt?.label ?? statusFilter });
+    }
+    if (createdFrom) chips.push({ id: "createdFrom", label: "Created from", value: createdFrom });
+    if (createdTo) chips.push({ id: "createdTo", label: "Created to", value: createdTo });
+    if (routeFilter) {
+      const route = filterOptions.routes.find((row) => row.id === routeFilter);
+      chips.push({ id: "route", label: "Route", value: route?.name ?? routeFilter });
+    }
+    if (warehouseFilter) {
+      const store = filterOptions.warehouses.find((row) => row.id === warehouseFilter);
+      chips.push({ id: "warehouse", label: "Warehouse", value: store?.name ?? warehouseFilter });
+    }
+    if (salesRepId || salesRepName) {
+      const rep = filterOptions.salesReps.find((row) => row.id === salesRepId && row.id);
+      chips.push({ id: "salesRep", label: "Sales rep", value: rep?.name ?? (salesRepName || salesRepId) });
+    }
+    if (search.trim()) chips.push({ id: "q", label: "Search", value: search.trim() });
+    if (documentIds.length) {
+      chips.push({
+        id: "ids",
+        label: "This vehicle",
+        value: `${documentIds.length} ${label}${documentIds.length === 1 ? "" : "s"}`,
+      });
+    }
+    return chips;
+  }, [
+    statusFilter,
+    statusOptions,
+    createdFrom,
+    createdTo,
+    search,
+    routeFilter,
+    warehouseFilter,
+    salesRepId,
+    salesRepName,
+    filterOptions,
+    documentIds.length,
+    label,
+  ]);
+
+  const columns = React.useMemo(
+    () => [
+      {
+        id: "number",
+        header: "Number",
+        sticky: true,
+        accessor: (r: DocListRow) => <DocumentNumber value={r.number ?? "—"} className="font-medium" />,
+      },
+      ...(showKra
+        ? [
+            {
+              id: "cuInvoiceNumber",
+              header: "CU number",
+              accessor: (r: DocListRow) => {
+                const value = r.cuInvoiceNumber || r.kraSigning?.cuInvoiceNumber || r.kraSigning?.receiptNumber;
+                if (!value?.trim()) return <span className="text-muted-foreground">—</span>;
+                return <span className="font-mono text-xs">{value}</span>;
+              },
+            },
+          ]
+        : []),
+      {
+        id: "date",
+        header: "When",
+        accessor: (r: DocListRow) => {
+          const when = formatDocumentCreatedLabel(r.createdAt, r.date) || "—";
+          const exact = formatActivityExact(r.createdAt || r.date);
+          return (
+            <span className="whitespace-nowrap text-muted-foreground" title={exact || undefined}>
+              {when}
+            </span>
+          );
+        },
+        sortValue: (r: DocListRow) => r.createdAt || r.date || null,
+      },
+      {
+        id: "party",
+        header: "Customer",
+        accessor: (r: DocListRow) => <CustomerLink id={r.partyId} name={r.party} />,
+      },
+      ...(routeColumns
+        ? [
+            {
+              id: "salesRep",
+              header: "Sales rep",
+              accessor: (r: DocListRow) =>
+                r.salesRepName?.trim() ? (
+                  <span className="block max-w-[12rem] truncate" title={r.salesRepName}>
+                    {r.salesRepName}
+                  </span>
+                ) : (
+                  <span className="text-muted-foreground">—</span>
+                ),
+            },
+            {
+              id: "route",
+              header: "Route",
+              accessor: (r: DocListRow) =>
+                r.routeName?.trim() ? (
+                  <span className="block max-w-[12rem] truncate" title={r.routeName}>
+                    {r.routeName}
+                  </span>
+                ) : (
+                  <span className="text-muted-foreground">—</span>
+                ),
+            },
+          ]
+        : []),
+      {
+        id: "total",
+        header: "Total",
+        accessor: (r: DocListRow) =>
+          r.total != null
+            ? formatMoney(Number(r.total), r.currency ?? "KES", {
+                decimals: Number(r.total) % 1 === 0 ? 0 : 2,
+              })
+            : "—",
+        sortValue: (r: DocListRow) => (r.total != null ? Number(r.total) : null),
+      },
+      {
+        id: "status",
+        header: "Status",
+        accessor: (r: DocListRow) => <StatusBadge status={r.status} />,
+      },
+      ...(showKra
+        ? [
+            {
+              id: "kraSigning",
+              header: "KRA",
+              accessor: (r: DocListRow) => (
+                <KraSigningBadge kraSigning={r.kraSigning} documentStatus={r.status} compact />
+              ),
+            },
+          ]
+        : []),
+    ],
+    [routeColumns, showKra],
+  );
+
+  const handleClearFilters = () => {
+    setStatusFilter("");
+    setRouteFilter("");
+    setWarehouseFilter("");
+    setSalesRepId("");
+    setSalesRepName("");
+    setCreatedFrom("");
+    setCreatedTo("");
+    setSearch("");
+  };
+
+  const handleRemoveFilterChip = (id: string) => {
+    if (id === "status") setStatusFilter("");
+    if (id === "route") setRouteFilter("");
+    if (id === "warehouse") setWarehouseFilter("");
+    if (id === "salesRep") {
+      setSalesRepId("");
+      setSalesRepName("");
+    }
+    if (id === "createdFrom") setCreatedFrom("");
+    if (id === "createdTo") setCreatedTo("");
+    if (id === "q") setSearch("");
+    if (id === "ids") router.replace(`/docs/${type}`);
+  };
+
+  const selectSalesRep = (value: string) => {
+    if (!value) {
+      setSalesRepId("");
+      setSalesRepName("");
+      return;
+    }
+    const rep = filterOptions.salesReps.find((row) => repOptionValue(row) === value);
+    setSalesRepId(rep?.id ?? "");
+    setSalesRepName(rep?.name ?? "");
+  };
+
+  const salesRepValue = salesRepId || (salesRepName ? `name:${salesRepName}` : "");
+
+  const handleSaveView = () => {
+    const v = saveView(scope, {
+      name: `View ${savedViews.length + 1}`,
+      filters: {
+        q: search,
+        status: statusFilter,
+        routeId: routeFilter,
+        warehouseId: warehouseFilter,
+        salesRepId,
+        salesRep: salesRepName,
+        createdFrom,
+        createdTo,
+      },
+    });
+    setSavedViews(getSavedViews(scope));
+    setCurrentViewId(v.id);
+  };
+
+  const handleSelectView = (id: string) => {
+    const v = savedViews.find((x) => x.id === id);
+    if (v?.filters) {
+      setSearch((v.filters.q as string) ?? "");
+      setStatusFilter((v.filters.status as string) ?? "");
+      setRouteFilter((v.filters.routeId as string) ?? "");
+      setWarehouseFilter((v.filters.warehouseId as string) ?? "");
+      setSalesRepId((v.filters.salesRepId as string) ?? "");
+      setSalesRepName((v.filters.salesRep as string) ?? "");
+      setCreatedFrom((v.filters.createdFrom as string) ?? "");
+      setCreatedTo((v.filters.createdTo as string) ?? "");
+    }
+    setCurrentViewId(id);
+  };
+
+  const handleDeleteView = (id: string) => {
+    deleteSavedView(scope, id);
+    setSavedViews(getSavedViews(scope));
+    if (currentViewId === id) setCurrentViewId(null);
+  };
+
+  return (
+    <div className="flex flex-col gap-3">
+      <DataTableToolbar
+        className="shrink-0 rounded-xl border bg-card/80 shadow-sm backdrop-blur-sm"
+        searchPlaceholder="Search by number, party..."
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchInputProps={{
+          spellCheck: false,
+          autoComplete: "off",
+          className: "font-mono text-sm tracking-tight",
+        }}
+        filters={[
+          {
+            id: "status",
+            label: "Status",
+            options: statusOptions,
+            value: statusFilter,
+            onChange: setStatusFilter,
+          },
+          ...(routeColumns
+            ? [
+                {
+                  id: "route",
+                  label: "Route",
+                  options: [
+                    { label: "All routes", value: "" },
+                    ...filterOptions.routes.map((route) => ({ label: route.name, value: route.id })),
+                  ],
+                  value: routeFilter,
+                  onChange: setRouteFilter,
+                  triggerClassName: "w-[180px]",
+                },
+                {
+                  id: "warehouse",
+                  label: "Warehouse",
+                  options: [
+                    { label: "All warehouses", value: "" },
+                    ...filterOptions.warehouses.map((store) => ({ label: store.name, value: store.id })),
+                  ],
+                  value: warehouseFilter,
+                  onChange: setWarehouseFilter,
+                  triggerClassName: "w-[180px]",
+                },
+                {
+                  id: "salesRep",
+                  label: "Sales rep",
+                  options: [
+                    { label: "All sales reps", value: "" },
+                    ...filterOptions.salesReps.map((rep) => ({ label: rep.name, value: repOptionValue(rep) })),
+                  ],
+                  value: salesRepValue,
+                  onChange: selectSalesRep,
+                  triggerClassName: "w-[200px]",
+                },
+              ]
+            : []),
+        ]}
+        activeFiltersCount={filterChips.length}
+        onClearFilters={handleClearFilters}
+        filterChips={filterChips}
+        onRemoveFilterChip={handleRemoveFilterChip}
+        savedViews={savedViews}
+        currentViewId={currentViewId}
+        onSelectView={handleSelectView}
+        onSaveCurrentView={handleSaveView}
+        onDeleteView={handleDeleteView}
+        actions={
+          <>
+            <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <span className="whitespace-nowrap">Created from</span>
+              <Input
+                type="date"
+                value={createdFrom}
+                onChange={(e) => setCreatedFrom(e.target.value)}
+                className="h-8 w-[140px]"
+              />
+            </label>
+            <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <span className="whitespace-nowrap">to</span>
+              <Input
+                type="date"
+                value={createdTo}
+                onChange={(e) => setCreatedTo(e.target.value)}
+                className="h-8 w-[140px]"
+              />
+            </label>
+            <Button variant="outline" size="sm" onClick={handleRefresh} disabled={loading}>
+              <Icons.RefreshCw className={cn("mr-1.5 h-4 w-4", loading && "animate-spin")} />
+              Refresh
+            </Button>
+          </>
+        }
+        onExport={() => {
+          if (!isApiConfigured()) {
+            toast.error("API is not configured.");
+            return;
+          }
+          exportDocumentListApi(type, `${type}s-${new Date().toISOString().slice(0, 10)}.csv`, (msg) =>
+            toast.error(msg),
+          );
+        }}
+      />
+      <div className={LIST_TABLE_STATIC_CLASS}>
+        {loading && rows.length === 0 ? (
+          <SkeletonDataTable
+            rows={8}
+            columnWidths={["w-24", "w-28", "w-36", ...(routeColumns ? ["w-28", "w-28"] : []), "w-24", "w-20"]}
+          />
+        ) : (
+          <DataTable<DocListRow>
+            data={rows}
+            columns={columns}
+            disableClientSort
+            onRowClick={(row) => router.push(`/docs/${type}/${row.id}`)}
+            emptyMessage={`No ${label}s found.`}
+            selectable
+            selectedIds={selectedIds}
+            onSelectionChange={setSelectedIds}
+            scrollMode="natural"
+            size="compact"
+            className="border-0 shadow-none"
+            searchable={false}
+          />
+        )}
+        <div ref={sentinelRef} className="flex min-h-8 items-center justify-center" aria-live="polite">
+          {loadingMore ? (
+            <span className="inline-flex items-center gap-2 text-xs text-muted-foreground">
+              <Icons.Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+              Loading more {label}s
+            </span>
+          ) : appendError ? (
+            <button
+              type="button"
+              className="text-xs text-muted-foreground underline underline-offset-2"
+              onClick={() => setAppendError(false)}
+            >
+              Could not load more. Try again.
+            </button>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
