@@ -63,6 +63,8 @@ export type DocListRow = {
   salesRepId?: string;
   routeName?: string;
   routeId?: string;
+  /** Customer branch / delivery label (same as sales orders). */
+  shipTo?: string;
   /** Source store the invoice/credit was picked from (route orgs). */
   sourceWarehouse?: string;
   sourceWarehouseId?: string;

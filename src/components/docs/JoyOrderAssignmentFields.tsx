@@ -172,11 +172,9 @@ function siteOption(site: PartySiteRow): AsyncSearchableSelectOption {
   };
 }
 
+/** Ship-to on the document is the branch name; street stays on the site record. */
 function siteDeliveryText(site: PartySiteRow) {
-  const name = site.name.trim();
-  const address = customerDeliveryAddressText(site.address);
-  if (!address || address.toLowerCase() === name.toLowerCase()) return name || address;
-  return [name, address].filter(Boolean).join("\n");
+  return site.name.trim();
 }
 
 export function JoyOrderShipToField({

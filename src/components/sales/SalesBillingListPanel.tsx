@@ -42,8 +42,8 @@ const EMPTY_FILTER_OPTIONS: SalesOrderListFilterOptions = {
   salesReps: [],
 };
 
-/** v3: ICU + date + route + warehouse + sales rep; status/KRA off the list. */
-const COLUMN_STORAGE_PREFIX = "erp.sales-billing-columns.v3.";
+/** v4: ship-to visible; ICU + date + route + warehouse + sales rep. */
+const COLUMN_STORAGE_PREFIX = "erp.sales-billing-columns.v4.";
 const DEFAULT_HIDDEN_COLUMNS: string[] = [];
 
 function readHiddenColumns(scope: string): string[] {
@@ -449,6 +449,18 @@ export function SalesBillingListPanel({
         header: "Customer",
         accessor: (r: DocListRow) => <CustomerLink id={r.partyId} name={r.party} />,
       },
+      {
+        id: "shipTo",
+        header: "Ship to",
+        accessor: (r: DocListRow) =>
+          r.shipTo?.trim() ? (
+            <span className="block max-w-[16rem] truncate" title={r.shipTo}>
+              {r.shipTo}
+            </span>
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          ),
+      },
       ...(routeColumns
         ? [
             {
@@ -697,6 +709,10 @@ export function SalesBillingListPanel({
         onExport={() => {
           if (!isApiConfigured()) {
             toast.error("API is not configured.");
+            return;
+          }
+          if (!documentIds.length && (!createdFrom.trim() || !createdTo.trim())) {
+            toast.error("Choose Created from and to before exporting. Full history exports are not allowed.");
             return;
           }
           exportDocumentListApi(

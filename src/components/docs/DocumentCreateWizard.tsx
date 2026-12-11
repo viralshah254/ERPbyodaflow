@@ -1938,8 +1938,16 @@ export function DocumentCreateWizard({
         branchId: form.getValues("branch") || undefined,
         partyId: form.getValues("party") || undefined,
         ...(showShipTo && hasDeliverySiteChange ? { shipToSiteId: selectedDeliverySite ?? null } : {}),
-        ...(showShipTo && shipAddressTextRef.current.trim()
-          ? { deliveryAddress: shipAddressTextRef.current.trim() }
+        ...(showShipTo
+          ? (() => {
+              // Branch pick → document ship-to is the branch name. Main address / typed text keep the street.
+              const shipToLabel = selectedDeliverySite
+                ? (pickedShipTo?.name?.trim()
+                  || shipToCacheRef.current.get(selectedDeliverySite)?.name?.trim()
+                  || "")
+                : shipAddressTextRef.current.trim();
+              return shipToLabel ? { deliveryAddress: shipToLabel } : {};
+            })()
           : {}),
         warehouseId: joyRouteOrderEnabled
           ? (activeCollectionRoute?.id || (isEditMode ? form.getValues("warehouse") || undefined : undefined))
@@ -2039,6 +2047,7 @@ export function DocumentCreateWizard({
       showShipTo,
       hasDeliverySiteChange,
       selectedDeliverySite,
+      pickedShipTo,
       joyRouteOrderEnabled,
       isEditMode,
       activeCollectionRoute,

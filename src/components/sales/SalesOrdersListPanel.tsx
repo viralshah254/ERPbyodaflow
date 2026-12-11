@@ -819,6 +819,10 @@ export function SalesOrdersListPanel({
             toast.error("API is not configured.");
             return;
           }
+          if (!createdFrom.trim() || !createdTo.trim()) {
+            toast.error("Choose Created from and to before exporting. Full history exports are not allowed.");
+            return;
+          }
           const fileName = `sales-orders-${new Date().toISOString().slice(0, 10)}.csv`;
           exportDocumentListApi("sales-order", fileName, (msg) => toast.error(msg), {
             search: debouncedSearch.trim() || undefined,

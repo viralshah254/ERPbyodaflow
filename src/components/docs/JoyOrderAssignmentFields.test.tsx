@@ -97,7 +97,7 @@ it("lists the customer branches and saves a typed delivery address", async () =>
   fireEvent.change(screen.getByLabelText("Select a branch"), { target: { value: "site-1" } });
   await waitFor(() => expect(update).toHaveBeenCalledWith("so-1", {
     shipToSiteId: "site-1",
-    deliveryAddress: "Kimbo\nKimbo stage",
+    deliveryAddress: "Kimbo",
   }));
 
   fireEvent.change(screen.getByLabelText("Delivery address"), { target: { value: "Gate B, behind the stage" } });
