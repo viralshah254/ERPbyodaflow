@@ -27,6 +27,9 @@ export type SalesDocRow = {
   /** Delivery route for a route sales order. */
   routeName?: string;
   routeId?: string;
+  /** Store the order is picked from. */
+  sourceWarehouse?: string;
+  sourceWarehouseId?: string;
   /** Outlet or address this order is delivered to. */
   shipTo?: string;
 };

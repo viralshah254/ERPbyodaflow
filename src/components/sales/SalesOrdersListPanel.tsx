@@ -6,8 +6,6 @@ import Link from "next/link";
 import { DataTable } from "@/components/ui/data-table";
 import { DataTableToolbar } from "@/components/ui/data-table-toolbar";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
-import { StatusBadge } from "@/components/ui/status-badge";
 import { fetchSalesDocumentsPageApi, fetchSalesOrderListFiltersApi, type SalesOrderListFilterOptions } from "@/lib/api/sales-docs";
 import type { SalesDocRow } from "@/lib/types/sales";
 import { exportDocumentListApi } from "@/lib/api/documents";
@@ -17,19 +15,19 @@ import type { SavedView } from "@/components/ui/saved-views-dropdown";
 import type { FilterChip } from "@/components/ui/filter-chips";
 import { toast } from "sonner";
 import { documentActionApi } from "@/lib/api/documents";
-import { downloadCsv } from "@/lib/export/csv";
 import { DualCurrencyAmount } from "@/components/ui/dual-currency-amount";
 import { useBaseCurrency } from "@/lib/org/useBaseCurrency";
 import { SkeletonDataTable } from "@/components/ui/skeleton";
 import { LIST_TABLE_STATIC_CLASS } from "@/components/layout/page-shell";
 import { cn } from "@/lib/utils";
-import { formatDocumentCreatedLabel } from "@/lib/format/nairobi-datetime";
+import { formatNairobiDate } from "@/lib/format/nairobi-datetime";
 import { isOdaflowSalesOrder } from "@/lib/odaflow/sales-order-source";
 import { modernTradeArrival } from "@/lib/odaflow/queue-display";
 import { isFmcgOrg } from "@/lib/fmcg/sfa-customer";
 import { isBakeryTemplate } from "@/config/industry";
 import { CustomerLink } from "@/components/customers/CustomerLink";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useOrgContextStore } from "@/stores/orgContextStore";
 import { useAuthStore } from "@/stores/auth-store";
@@ -103,28 +101,23 @@ function salesOrderTypeLabel(row: SalesDocRow): string | null {
   return null;
 }
 
-function isWhatsAppStyleSalesOrder(r: SalesDocRow): boolean {
-  return (
-    r.orderChannel === "WHATSAPP" ||
-    r.orderChannel === "COOLCATCH_WA" ||
-    (r.reference?.startsWith("WA:") ?? false)
-  );
-}
-
 function isOdaflowStyleSalesOrder(r: SalesDocRow): boolean {
   return isOdaflowSalesOrder(r);
 }
 
-const COLUMN_STORAGE_PREFIX = "erp.sales-order-columns.";
+/** v2: Date, route, warehouse, sales rep; status / ship-to / type off by default. */
+const COLUMN_STORAGE_PREFIX = "erp.sales-order-columns.v2.";
+const DEFAULT_HIDDEN_COLUMNS = ["shipTo", "type"];
 
 function readHiddenColumns(scope: string): string[] {
-  if (typeof window === "undefined") return [];
+  if (typeof window === "undefined") return [...DEFAULT_HIDDEN_COLUMNS];
   try {
     const raw = window.localStorage.getItem(`${COLUMN_STORAGE_PREFIX}${scope}`);
-    const parsed: unknown = raw ? JSON.parse(raw) : [];
-    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [];
+    if (raw == null) return [...DEFAULT_HIDDEN_COLUMNS];
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === "string") : [...DEFAULT_HIDDEN_COLUMNS];
   } catch {
-    return [];
+    return [...DEFAULT_HIDDEN_COLUMNS];
   }
 }
 
@@ -208,6 +201,8 @@ export function SalesOrdersListPanel({
   const [warehouseFilter, setWarehouseFilter] = React.useState("");
   const [salesRepId, setSalesRepId] = React.useState("");
   const [salesRepName, setSalesRepName] = React.useState("");
+  const [createdFrom, setCreatedFrom] = React.useState("");
+  const [createdTo, setCreatedTo] = React.useState("");
   const [filterOptions, setFilterOptions] = React.useState<SalesOrderListFilterOptions>(EMPTY_FILTER_OPTIONS);
   const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
   const [currentViewId, setCurrentViewId] = React.useState<string | null>(null);
@@ -235,6 +230,8 @@ export function SalesOrdersListPanel({
     setWarehouseFilter(saved.warehouseId ?? "");
     setSalesRepId(saved.salesRepId ?? "");
     setSalesRepName(saved.salesRep ?? "");
+    setCreatedFrom(saved.createdFrom ?? "");
+    setCreatedTo(saved.createdTo ?? "");
     setFiltersReady(true);
     // initialStatus only seeds the first hydrate for this org/scope; URL changes use the effect below.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intentional: do not re-wipe filters when URL status is cleared
@@ -254,6 +251,8 @@ export function SalesOrdersListPanel({
       warehouseId: warehouseFilter,
       salesRepId,
       salesRep: salesRepName,
+      createdFrom,
+      createdTo,
     });
   }, [
     filtersReady,
@@ -265,6 +264,8 @@ export function SalesOrdersListPanel({
     warehouseFilter,
     salesRepId,
     salesRepName,
+    createdFrom,
+    createdTo,
   ]);
 
   React.useEffect(() => {
@@ -312,6 +313,8 @@ export function SalesOrdersListPanel({
           warehouseId: routeColumns ? warehouseFilter || undefined : undefined,
           salesRepId: routeColumns ? salesRepId || undefined : undefined,
           salesRep: routeColumns ? salesRepName || undefined : undefined,
+          createdFrom: createdFrom || undefined,
+          createdTo: createdTo || undefined,
         });
         if (gen !== generation.current) return;
         setRows((current) => {
@@ -332,7 +335,19 @@ export function SalesOrdersListPanel({
         else setLoadingMore(false);
       }
     },
-    [debouncedSearch, statusFilter, channelFilter, fmcg, routeColumns, routeFilter, warehouseFilter, salesRepId, salesRepName]
+    [
+      debouncedSearch,
+      statusFilter,
+      channelFilter,
+      fmcg,
+      routeColumns,
+      routeFilter,
+      warehouseFilter,
+      salesRepId,
+      salesRepName,
+      createdFrom,
+      createdTo,
+    ]
   );
 
   React.useEffect(() => {
@@ -411,9 +426,23 @@ export function SalesOrdersListPanel({
       const rep = filterOptions.salesReps.find((row) => row.id === salesRepId && row.id);
       chips.push({ id: "salesRep", label: "Sales rep", value: rep?.name ?? (salesRepName || salesRepId) });
     }
+    if (createdFrom) chips.push({ id: "createdFrom", label: "Created from", value: createdFrom });
+    if (createdTo) chips.push({ id: "createdTo", label: "Created to", value: createdTo });
     if (search.trim()) chips.push({ id: "q", label: "Search", value: search.trim() });
     return chips;
-  }, [statusFilter, channelFilter, fmcg, search, routeFilter, warehouseFilter, salesRepId, salesRepName, filterOptions]);
+  }, [
+    statusFilter,
+    channelFilter,
+    fmcg,
+    search,
+    routeFilter,
+    warehouseFilter,
+    salesRepId,
+    salesRepName,
+    createdFrom,
+    createdTo,
+    filterOptions,
+  ]);
 
   const columns = React.useMemo(
     () => [
@@ -427,10 +456,10 @@ export function SalesOrdersListPanel({
       },
       {
         id: "date",
-        header: "Created",
+        header: "Date",
         accessor: (r: SalesDocRow) => (
           <span className="text-muted-foreground whitespace-nowrap">
-            {formatDocumentCreatedLabel(r.createdAt, r.date)}
+            {formatNairobiDate(r.date) || "—"}
           </span>
         ),
       },
@@ -445,22 +474,6 @@ export function SalesOrdersListPanel({
           />
         ),
       },
-      ...(fmcg
-        ? [
-            {
-              id: "shipTo",
-              header: "Ship to",
-              accessor: (r: SalesDocRow) =>
-                r.shipTo?.trim() ? (
-                  <span className="block max-w-[16rem] truncate" title={r.shipTo}>
-                    {r.shipTo}
-                  </span>
-                ) : (
-                  <span className="text-muted-foreground">—</span>
-                ),
-            },
-          ]
-        : []),
       ...(routeColumns
         ? [
             {
@@ -487,10 +500,34 @@ export function SalesOrdersListPanel({
                   <span className="text-muted-foreground">—</span>
                 ),
             },
+            {
+              id: "warehouse",
+              header: "Warehouse",
+              accessor: (r: SalesDocRow) =>
+                r.sourceWarehouse?.trim() ? (
+                  <span className="block max-w-[12rem] truncate" title={r.sourceWarehouse}>
+                    {r.sourceWarehouse}
+                  </span>
+                ) : (
+                  <span className="text-muted-foreground">—</span>
+                ),
+            },
           ]
         : []),
       ...(fmcg
         ? [
+            {
+              id: "shipTo",
+              header: "Ship to",
+              accessor: (r: SalesDocRow) =>
+                r.shipTo?.trim() ? (
+                  <span className="block max-w-[16rem] truncate" title={r.shipTo}>
+                    {r.shipTo}
+                  </span>
+                ) : (
+                  <span className="text-muted-foreground">—</span>
+                ),
+            },
             {
               id: "type",
               header: "Type",
@@ -527,36 +564,6 @@ export function SalesOrdersListPanel({
           ) : (
             "—"
           ),
-      },
-      {
-        id: "status",
-        header: "Status",
-        accessor: (r: SalesDocRow) => (
-          <div className={cn("flex items-center whitespace-nowrap", dense ? "gap-1" : "gap-2")}>
-            <StatusBadge
-              status={r.status}
-              className={dense ? "px-1.5 py-0 text-[11px] leading-none" : undefined}
-            />
-            {isOdaflowStyleSalesOrder(r) && (
-              <Badge
-                variant="outline"
-                className="text-[10px] px-1.5 py-0 gap-1 text-sky-700 border-sky-300 dark:text-sky-300 dark:border-sky-700"
-              >
-                <Icons.ShoppingBag className="h-2.5 w-2.5" />
-                Odaflow SFA
-              </Badge>
-            )}
-            {isWhatsAppStyleSalesOrder(r) && (
-              <Badge
-                variant="outline"
-                className="text-[10px] px-1.5 py-0 gap-1 text-green-700 border-green-300 dark:text-green-400 dark:border-green-700"
-              >
-                <Icons.MessageCircle className="h-2.5 w-2.5" />
-                WhatsApp
-              </Badge>
-            )}
-          </div>
-        ),
       },
       {
         id: "actions",
@@ -636,6 +643,8 @@ export function SalesOrdersListPanel({
     setWarehouseFilter("");
     setSalesRepId("");
     setSalesRepName("");
+    setCreatedFrom("");
+    setCreatedTo("");
     setSearch("");
   };
 
@@ -648,6 +657,8 @@ export function SalesOrdersListPanel({
       setSalesRepId("");
       setSalesRepName("");
     }
+    if (id === "createdFrom") setCreatedFrom("");
+    if (id === "createdTo") setCreatedTo("");
     if (id === "q") setSearch("");
   };
 
@@ -675,6 +686,8 @@ export function SalesOrdersListPanel({
         warehouseId: warehouseFilter,
         salesRepId,
         salesRep: salesRepName,
+        createdFrom,
+        createdTo,
       },
     });
     setSavedViews(getSavedViews(savedViewsScope));
@@ -692,6 +705,8 @@ export function SalesOrdersListPanel({
       setWarehouseFilter((v.filters.warehouseId as string) ?? "");
       setSalesRepId((v.filters.salesRepId as string) ?? "");
       setSalesRepName((v.filters.salesRep as string) ?? "");
+      setCreatedFrom((v.filters.createdFrom as string) ?? "");
+      setCreatedTo((v.filters.createdTo as string) ?? "");
     }
     setCurrentViewId(id);
   };
@@ -774,6 +789,24 @@ export function SalesOrdersListPanel({
         onDeleteView={handleDeleteView}
         actions={
           <>
+            <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <span className="whitespace-nowrap">Created from</span>
+              <Input
+                type="date"
+                value={createdFrom}
+                onChange={(e) => setCreatedFrom(e.target.value)}
+                className="h-8 w-[140px]"
+              />
+            </label>
+            <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <span className="whitespace-nowrap">to</span>
+              <Input
+                type="date"
+                value={createdTo}
+                onChange={(e) => setCreatedTo(e.target.value)}
+                className="h-8 w-[140px]"
+              />
+            </label>
             <SalesOrderColumnMenu columns={columnChoices} hidden={hiddenColumns} onToggle={toggleColumn} />
             <Button variant="outline" size="sm" onClick={handleRefresh} disabled={loading}>
               <Icons.RefreshCw className={cn("mr-1.5 h-4 w-4", loading && "animate-spin")} />
@@ -782,24 +815,26 @@ export function SalesOrdersListPanel({
           </>
         }
         onExport={() => {
-          const fileName = `sales-orders-${new Date().toISOString().slice(0, 10)}.csv`;
-          if (isApiConfigured()) {
-            exportDocumentListApi("sales-order", fileName, (msg) => toast.error(msg));
+          if (!isApiConfigured()) {
+            toast.error("API is not configured.");
             return;
           }
-          downloadCsv(
-            fileName,
-            rows.map((row) => ({
-              number: row.number,
-              date: row.date,
-              party: row.party ?? "",
-              salesRep: row.salesRepName ?? "",
-              route: row.routeName ?? "",
-              shipTo: row.shipTo ?? "",
-              total: row.total ?? 0,
-              status: row.status,
-            }))
-          );
+          const fileName = `sales-orders-${new Date().toISOString().slice(0, 10)}.csv`;
+          exportDocumentListApi("sales-order", fileName, (msg) => toast.error(msg), {
+            search: debouncedSearch.trim() || undefined,
+            status: statusFilter || undefined,
+            createdFrom: createdFrom || undefined,
+            createdTo: createdTo || undefined,
+            routeId: routeColumns ? routeFilter || undefined : undefined,
+            warehouseId: routeColumns ? warehouseFilter || undefined : undefined,
+            salesRepId: routeColumns ? salesRepId || undefined : undefined,
+            salesRep: routeColumns ? salesRepName || undefined : undefined,
+            orderChannels: channelFilter === "whatsapp" ? "WHATSAPP,COOLCATCH_WA" : undefined,
+            sfaIntake:
+              fmcg && SFA_CHANNEL_VALUES.has(channelFilter)
+                ? channelFilter
+                : undefined,
+          });
         }}
       />
       <div className={LIST_TABLE_STATIC_CLASS}>

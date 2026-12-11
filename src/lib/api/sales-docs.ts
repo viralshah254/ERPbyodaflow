@@ -24,6 +24,8 @@ type BackendSalesDoc = {
   salesRepId?: string;
   routeName?: string;
   routeId?: string;
+  sourceWarehouse?: string;
+  sourceWarehouseId?: string;
   shipTo?: string;
 };
 
@@ -64,6 +66,8 @@ function mapSalesDoc(item: BackendSalesDoc): SalesDocRow {
     salesRepId: item.salesRepId,
     routeName: item.routeName,
     routeId: item.routeId,
+    sourceWarehouse: item.sourceWarehouse,
+    sourceWarehouseId: item.sourceWarehouseId,
     shipTo: item.shipTo,
   };
 }

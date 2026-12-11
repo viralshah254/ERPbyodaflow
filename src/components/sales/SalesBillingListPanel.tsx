@@ -5,12 +5,10 @@ import { useRouter } from "next/navigation";
 import { DataTable } from "@/components/ui/data-table";
 import { DataTableToolbar } from "@/components/ui/data-table-toolbar";
 import { Button } from "@/components/ui/button";
-import { StatusBadge } from "@/components/ui/status-badge";
 import { Input } from "@/components/ui/input";
 import { SkeletonDataTable } from "@/components/ui/skeleton";
 import { LIST_TABLE_STATIC_CLASS } from "@/components/layout/page-shell";
 import { CustomerLink } from "@/components/customers/CustomerLink";
-import { KraSigningBadge } from "@/components/kra/KraSigningBadge";
 import { DocumentNumber } from "@/components/docs/document-number";
 import { formatNairobiDate } from "@/lib/format/nairobi-datetime";
 import { formatMoney } from "@/lib/money";
@@ -44,8 +42,8 @@ const EMPTY_FILTER_OPTIONS: SalesOrderListFilterOptions = {
   salesReps: [],
 };
 
-/** v2: Date replaces hidden When; Warehouse column dropped for Route warehouse. */
-const COLUMN_STORAGE_PREFIX = "erp.sales-billing-columns.v2.";
+/** v3: ICU + date + route + warehouse + sales rep; status/KRA off the list. */
+const COLUMN_STORAGE_PREFIX = "erp.sales-billing-columns.v3.";
 const DEFAULT_HIDDEN_COLUMNS: string[] = [];
 
 function readHiddenColumns(scope: string): string[] {
@@ -163,7 +161,7 @@ export function SalesBillingListPanel({
   const templateId = useOrgContextStore((s) => s.templateId);
   const orgId = useAuthStore((s) => s.org?.orgId);
   const routeColumns = useOperatingProfile(orgId).routeCollectionsEnabled || isBakeryTemplate(templateId);
-  const showKra = isFmcgOrg(templateId);
+  const showIcu = isFmcgOrg(templateId);
   const statusOptions = type === "invoice" ? INVOICE_STATUS : CREDIT_STATUS;
   const filterStorageScope = `${scope}:${orgId ?? "anon"}`;
 
@@ -279,6 +277,7 @@ export function SalesBillingListPanel({
           createdFrom: createdFrom || undefined,
           createdTo: createdTo || undefined,
           routeId: routeColumns ? routeFilter || undefined : undefined,
+          warehouseId: routeColumns ? warehouseFilter || undefined : undefined,
           salesRepId: routeColumns ? salesRepId || undefined : undefined,
           salesRep: routeColumns ? salesRepName || undefined : undefined,
         });
@@ -381,7 +380,11 @@ export function SalesBillingListPanel({
     if (createdTo) chips.push({ id: "createdTo", label: "Created to", value: createdTo });
     if (routeFilter) {
       const route = filterOptions.routes.find((row) => row.id === routeFilter);
-      chips.push({ id: "route", label: "Route warehouse", value: route?.name ?? routeFilter });
+      chips.push({ id: "route", label: "Route", value: route?.name ?? routeFilter });
+    }
+    if (warehouseFilter) {
+      const store = filterOptions.warehouses.find((row) => row.id === warehouseFilter);
+      chips.push({ id: "warehouse", label: "Warehouse", value: store?.name ?? warehouseFilter });
     }
     if (salesRepId || salesRepName) {
       const rep = filterOptions.salesReps.find((row) => row.id === salesRepId && row.id);
@@ -403,6 +406,7 @@ export function SalesBillingListPanel({
     createdTo,
     search,
     routeFilter,
+    warehouseFilter,
     salesRepId,
     salesRepName,
     filterOptions,
@@ -418,11 +422,11 @@ export function SalesBillingListPanel({
         sticky: true,
         accessor: (r: DocListRow) => <DocumentNumber value={r.number ?? "—"} className="font-medium" />,
       },
-      ...(showKra
+      ...(showIcu
         ? [
             {
               id: "cuInvoiceNumber",
-              header: "CU number",
+              header: "ICU",
               accessor: (r: DocListRow) => {
                 const value = r.cuInvoiceNumber || r.kraSigning?.cuInvoiceNumber || r.kraSigning?.receiptNumber;
                 if (!value?.trim()) return <span className="text-muted-foreground">—</span>;
@@ -461,9 +465,21 @@ export function SalesBillingListPanel({
             },
             {
               id: "route",
-              header: "Route warehouse",
+              header: "Route",
+              accessor: (r: DocListRow) =>
+                r.routeName?.trim() ? (
+                  <span className="block max-w-[12rem] truncate" title={r.routeName}>
+                    {r.routeName}
+                  </span>
+                ) : (
+                  <span className="text-muted-foreground">—</span>
+                ),
+            },
+            {
+              id: "warehouse",
+              header: "Warehouse",
               accessor: (r: DocListRow) => {
-                const name = r.routeName?.trim() || r.warehouse?.trim() || "";
+                const name = r.sourceWarehouse?.trim() || r.warehouse?.trim() || "";
                 return name ? (
                   <span className="block max-w-[12rem] truncate" title={name}>
                     {name}
@@ -486,24 +502,8 @@ export function SalesBillingListPanel({
             : "—",
         sortValue: (r: DocListRow) => (r.total != null ? Number(r.total) : null),
       },
-      {
-        id: "status",
-        header: "Status",
-        accessor: (r: DocListRow) => <StatusBadge status={r.status} />,
-      },
-      ...(showKra
-        ? [
-            {
-              id: "kraSigning",
-              header: "KRA",
-              accessor: (r: DocListRow) => (
-                <KraSigningBadge kraSigning={r.kraSigning} documentStatus={r.status} compact />
-              ),
-            },
-          ]
-        : []),
     ],
-    [routeColumns, showKra],
+    [routeColumns, showIcu],
   );
 
   const hiddenColumns = React.useMemo(() => new Set(hiddenColumnIds), [hiddenColumnIds]);
@@ -624,14 +624,25 @@ export function SalesBillingListPanel({
             ? [
                 {
                   id: "route",
-                  label: "Route warehouse",
+                  label: "Route",
                   options: [
-                    { label: "All route warehouses", value: "" },
+                    { label: "All routes", value: "" },
                     ...filterOptions.routes.map((route) => ({ label: route.name, value: route.id })),
                   ],
                   value: routeFilter,
                   onChange: setRouteFilter,
-                  triggerClassName: "w-[200px]",
+                  triggerClassName: "w-[180px]",
+                },
+                {
+                  id: "warehouse",
+                  label: "Warehouse",
+                  options: [
+                    { label: "All warehouses", value: "" },
+                    ...filterOptions.warehouses.map((store) => ({ label: store.name, value: store.id })),
+                  ],
+                  value: warehouseFilter,
+                  onChange: setWarehouseFilter,
+                  triggerClassName: "w-[180px]",
                 },
                 {
                   id: "salesRep",
@@ -688,8 +699,21 @@ export function SalesBillingListPanel({
             toast.error("API is not configured.");
             return;
           }
-          exportDocumentListApi(type, `${type}s-${new Date().toISOString().slice(0, 10)}.csv`, (msg) =>
-            toast.error(msg),
+          exportDocumentListApi(
+            type,
+            `${type}s-${new Date().toISOString().slice(0, 10)}.csv`,
+            (msg) => toast.error(msg),
+            {
+              search: debouncedSearch.trim() || undefined,
+              status: statusFilter || undefined,
+              createdFrom: createdFrom || undefined,
+              createdTo: createdTo || undefined,
+              routeId: routeColumns ? routeFilter || undefined : undefined,
+              warehouseId: routeColumns ? warehouseFilter || undefined : undefined,
+              salesRepId: routeColumns ? salesRepId || undefined : undefined,
+              salesRep: routeColumns ? salesRepName || undefined : undefined,
+              ids: documentIds.length ? documentIds : undefined,
+            },
           );
         }}
       />

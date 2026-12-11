@@ -460,14 +460,20 @@ export default function DocTypeListPage() {
 
   const handleExport = () => {
     const fileName = `${type}-${new Date().toISOString().slice(0, 10)}.csv`;
-    if (rows.length === 0) {
-      toast.error(`No ${label.toLowerCase()}s to export.`);
+    if (isApiConfigured()) {
+      exportDocumentListApi(
+        type as DocTypeKey,
+        fileName,
+        (message) => toast.error(message),
+        {
+          search: search.trim() || undefined,
+          status: statusFilter || undefined,
+        },
+      );
       return;
     }
-    if (isApiConfigured()) {
-      exportDocumentListApi(type as DocTypeKey, fileName, (message) =>
-        toast.error(message),
-      );
+    if (rows.length === 0) {
+      toast.error(`No ${label.toLowerCase()}s to export.`);
       return;
     }
     downloadCsv(

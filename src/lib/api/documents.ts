@@ -1193,13 +1193,48 @@ export function downloadDocumentExcelApi(
   downloadFile(`/api/documents/${type}/${id}/xlsx`, fileName, onNotAvailable);
 }
 
+export type DocumentListExportFilters = {
+  search?: string;
+  status?: string;
+  createdFrom?: string;
+  createdTo?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  routeId?: string;
+  warehouseId?: string;
+  salesRepId?: string;
+  salesRep?: string;
+  orderChannels?: string;
+  sfaIntake?: string;
+  ids?: string[];
+  partyId?: string;
+};
+
+/** Backend CSV export. Pass list filters; column visibility is ignored. */
 export function exportDocumentListApi(
   type: DocTypeKey,
   fileName: string,
-  onNotAvailable: (message: string) => void
+  onNotAvailable: (message: string) => void,
+  filters?: DocumentListExportFilters,
 ): void {
   requireLiveApi("Document list export");
-  downloadFile(`/api/documents/${type}/export`, fileName, onNotAvailable);
+  const params = new URLSearchParams();
+  if (filters?.search?.trim()) params.set("search", filters.search.trim());
+  if (filters?.status?.trim()) params.set("status", filters.status.trim());
+  if (filters?.createdFrom?.trim()) params.set("createdFrom", filters.createdFrom.trim());
+  if (filters?.createdTo?.trim()) params.set("createdTo", filters.createdTo.trim());
+  if (filters?.dateFrom?.trim()) params.set("dateFrom", filters.dateFrom.trim());
+  if (filters?.dateTo?.trim()) params.set("dateTo", filters.dateTo.trim());
+  if (filters?.routeId?.trim()) params.set("routeId", filters.routeId.trim());
+  if (filters?.warehouseId?.trim()) params.set("warehouseId", filters.warehouseId.trim());
+  if (filters?.salesRepId?.trim()) params.set("salesRepId", filters.salesRepId.trim());
+  if (filters?.salesRep?.trim()) params.set("salesRep", filters.salesRep.trim());
+  if (filters?.orderChannels?.trim()) params.set("orderChannels", filters.orderChannels.trim());
+  if (filters?.sfaIntake?.trim()) params.set("sfaIntake", filters.sfaIntake.trim());
+  if (filters?.partyId?.trim()) params.set("partyId", filters.partyId.trim());
+  if (filters?.ids?.length) params.set("ids", filters.ids.join(","));
+  const qs = params.toString();
+  downloadFile(`/api/documents/${type}/export${qs ? `?${qs}` : ""}`, fileName, onNotAvailable);
 }
 
 export async function patchDocumentApi(
