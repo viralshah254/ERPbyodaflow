@@ -1,5 +1,7 @@
+import * as React from "react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/badge";
+import { ItemCodeMark } from "@/components/products/ItemCodeMark";
 import {
   deliveryLineBarcode,
   deliveryLinePrimaryLabel,
@@ -24,10 +26,11 @@ export function DocumentLineProductDescription({
   const name = deliveryLinePrimaryLabel(line);
   const productId = (line.productId ?? "").trim();
   const productHref = productId ? `/master/products/${encodeURIComponent(productId)}` : "";
+  const sku = deliveryLineSku(line);
 
   if (fmcgOrg) {
     const sizeLabel = deliveryLineSize(line);
-    const barcode = deliveryLineBarcode(line);
+    const barcode = !sku ? deliveryLineBarcode(line) : undefined;
     const nameClass = cn(
       "block",
       CAPS_ON_PRODUCT_CLASS,
@@ -37,30 +40,31 @@ export function DocumentLineProductDescription({
     );
 
     return (
-      <div className="relative min-w-0">
-        {sizeLabel ? (
-          <Badge
-            variant="secondary"
-            className="absolute right-0 top-0 px-1.5 py-0 text-[10px] font-normal"
-          >
-            {sizeLabel}
-          </Badge>
-        ) : null}
-        {productHref ? (
-          <Link href={productHref} className={nameClass}>
-            {name}
-          </Link>
-        ) : (
-          <span className={nameClass}>{name}</span>
-        )}
-        {barcode ? (
-          <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">{barcode}</p>
-        ) : null}
+      <div className="flex min-w-0 items-start gap-2">
+        {sku ? <ItemCodeMark code={sku} className="mt-0.5" /> : null}
+        <div className="relative min-w-0 flex-1">
+          {sizeLabel ? (
+            <Badge
+              variant="secondary"
+              className="absolute right-0 top-0 px-1.5 py-0 text-[10px] font-normal"
+            >
+              {sizeLabel}
+            </Badge>
+          ) : null}
+          {productHref ? (
+            <Link href={productHref} className={nameClass}>
+              {name}
+            </Link>
+          ) : (
+            <span className={nameClass}>{name}</span>
+          )}
+          {barcode ? (
+            <p className="mt-0.5 truncate font-mono text-xs text-muted-foreground">{barcode}</p>
+          ) : null}
+        </div>
       </div>
     );
   }
-
-  const sku = deliveryLineSku(line);
 
   return (
     <>

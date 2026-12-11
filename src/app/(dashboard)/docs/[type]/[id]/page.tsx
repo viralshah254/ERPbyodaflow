@@ -113,6 +113,7 @@ import { DocumentLineProductDescription } from "@/components/docs/DocumentLinePr
 import { CAPS_ON_PRODUCT_CLASS } from "@/lib/org/product-text";
 import { DeliveryNoteWarehousePanel } from "@/components/docs/DeliveryNoteWarehousePanel";
 import { deliveryLinePrimaryLabel, deliveryLineSku } from "@/lib/documents/format-delivery-line";
+import { numericItemCodeSort } from "@/lib/products/item-code";
 import { fetchPickPackTasks, fetchPutawayTasks } from "@/lib/api/warehouse-execution";
 import { WarehouseProductPicker } from "@/components/warehouse/warehouse-product-picker";
 import { toast } from "sonner";
@@ -1202,6 +1203,15 @@ export default function DocViewPage() {
   }, [id, document?.adjustmentEffect, document?.warehouseId, document?.returnReason]);
 
   const draftCredit = isCreditNoteDoc(type) && document?.status === "DRAFT";
+  const creditLinesByCode = React.useMemo(
+    () =>
+      [...(document?.lines ?? [])].sort(
+        (a, b) =>
+          numericItemCodeSort({ sku: a.productSku }) - numericItemCodeSort({ sku: b.productSku }) ||
+          deliveryLinePrimaryLabel(a).localeCompare(deliveryLinePrimaryLabel(b)),
+      ),
+    [document?.lines],
+  );
   const creditEditable = draftCredit && canWrite && !fiscallySigned && !fiscalUnresolved;
   const creditEffect = creditEffectOverride ?? document?.adjustmentEffect ?? "";
   const creditWarehouse = creditWarehouseOverride ?? document?.warehouseId ?? "";
@@ -3011,7 +3021,7 @@ export default function DocViewPage() {
                       <span>Tax</span>
                       <span className="text-right">Amount</span>
                     </div>
-                    {(document?.lines ?? []).map((line) => {
+                    {(isCreditNoteDoc(type) ? creditLinesByCode : document?.lines ?? []).map((line) => {
                       const taxLabel =
                         line.taxCodeCode != null || line.taxRate != null
                           ? [line.taxCodeCode, line.taxRate != null ? `${line.taxRate}%` : null]
@@ -3345,13 +3355,13 @@ export default function DocViewPage() {
                   Quantities start at the available balance. Enter 0 to leave a line off.
                 </p>
                 <div className="max-h-64 space-y-2 overflow-y-auto rounded border p-2" data-arrow-nav="">
-                  {(document?.lines ?? []).map((line) => {
+                  {creditLinesByCode.map((line) => {
                     const open = openCreditQty(line);
                     const lineId = line.id ?? "";
                     return (
                       <div key={lineId || line.description} className="grid grid-cols-[minmax(0,1fr)_88px] items-center gap-2 text-sm">
                         <div className="min-w-0">
-                          <p className={`break-words ${CAPS_ON_PRODUCT_CLASS}`}>{line.description}</p>
+                          <DocumentLineProductDescription line={line} fmcgOrg={fmcgOrg} />
                           <CreditLineCapacity capacity={line.creditCapacity} unit={line.unit} />
                         </div>
                         <Input

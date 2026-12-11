@@ -9,6 +9,8 @@ import { fetchWarehouseOptions, type LookupOption } from "@/lib/api/lookups";
 import { fetchReturnsPolicyApi, type ReturnReason } from "@/lib/api/returns-policy";
 import { creditQuantityPreview } from "@/lib/docs/credit-quantity-preview";
 import { suggestedReturnWarehouseId } from "@/lib/docs/credit-return-warehouse";
+import { deliveryLinePrimaryLabel } from "@/lib/documents/format-delivery-line";
+import { numericItemCodeSort } from "@/lib/products/item-code";
 import type { DocumentDetailRecord } from "@/lib/types/documents";
 
 type Effect = NonNullable<DocumentDetailRecord["adjustmentEffect"]>;
@@ -49,6 +51,15 @@ export function CreditNoteEditor({
   const needsWarehouse = effect === "SUPPLIER_RETURN" || effect === "PHYSICAL_RETURN";
   const needsReason = !supplier && effect === "PHYSICAL_RETURN";
   const physicalSelected = !supplier && effect === "PHYSICAL_RETURN";
+  const orderedLines = React.useMemo(
+    () =>
+      [...document.lines].sort(
+        (a, b) =>
+          numericItemCodeSort({ sku: a.productSku }) - numericItemCodeSort({ sku: b.productSku }) ||
+          deliveryLinePrimaryLabel(a).localeCompare(deliveryLinePrimaryLabel(b)),
+      ),
+    [document.lines],
+  );
 
   React.useEffect(() => {
     if (!needsWarehouse || !editable) return;
@@ -208,7 +219,7 @@ export function CreditNoteEditor({
           <div className="credit-note-row credit-note-head bg-muted/40 px-3 py-2 text-xs font-medium text-muted-foreground">
             <span>Product</span><span>Already credited</span><span>Available</span><span>Credit qty</span><span className="text-right">Line total</span>
           </div>
-          {document.lines.map((line, index) => {
+          {orderedLines.map((line, index) => {
             const capacity = line.creditCapacity;
             const qty = line.id ? quantities[line.id] ?? String(line.qty ?? "") : String(line.qty ?? "");
             const linePreview = line.id ? creditQuantityPreview([line], { [line.id]: qty }) : null;
