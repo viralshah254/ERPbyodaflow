@@ -12,7 +12,7 @@ import { LIST_TABLE_STATIC_CLASS } from "@/components/layout/page-shell";
 import { CustomerLink } from "@/components/customers/CustomerLink";
 import { KraSigningBadge } from "@/components/kra/KraSigningBadge";
 import { DocumentNumber } from "@/components/docs/document-number";
-import { formatDocumentCreatedLabel, formatActivityExact } from "@/lib/format/nairobi-datetime";
+import { formatNairobiDate } from "@/lib/format/nairobi-datetime";
 import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { isFmcgOrg } from "@/lib/fmcg/sfa-customer";
@@ -44,9 +44,9 @@ const EMPTY_FILTER_OPTIONS: SalesOrderListFilterOptions = {
   salesReps: [],
 };
 
-const COLUMN_STORAGE_PREFIX = "erp.sales-billing-columns.";
-/** When is useful but noisy on day-to-day lists — off until the user turns it on. */
-const DEFAULT_HIDDEN_COLUMNS = ["date"];
+/** v2: Date replaces hidden When; Warehouse column dropped for Route warehouse. */
+const COLUMN_STORAGE_PREFIX = "erp.sales-billing-columns.v2.";
+const DEFAULT_HIDDEN_COLUMNS: string[] = [];
 
 function readHiddenColumns(scope: string): string[] {
   if (typeof window === "undefined") return [...DEFAULT_HIDDEN_COLUMNS];
@@ -279,7 +279,6 @@ export function SalesBillingListPanel({
           createdFrom: createdFrom || undefined,
           createdTo: createdTo || undefined,
           routeId: routeColumns ? routeFilter || undefined : undefined,
-          warehouseId: routeColumns ? warehouseFilter || undefined : undefined,
           salesRepId: routeColumns ? salesRepId || undefined : undefined,
           salesRep: routeColumns ? salesRepName || undefined : undefined,
         });
@@ -382,11 +381,7 @@ export function SalesBillingListPanel({
     if (createdTo) chips.push({ id: "createdTo", label: "Created to", value: createdTo });
     if (routeFilter) {
       const route = filterOptions.routes.find((row) => row.id === routeFilter);
-      chips.push({ id: "route", label: "Route", value: route?.name ?? routeFilter });
-    }
-    if (warehouseFilter) {
-      const store = filterOptions.warehouses.find((row) => row.id === warehouseFilter);
-      chips.push({ id: "warehouse", label: "Warehouse", value: store?.name ?? warehouseFilter });
+      chips.push({ id: "route", label: "Route warehouse", value: route?.name ?? routeFilter });
     }
     if (salesRepId || salesRepName) {
       const rep = filterOptions.salesReps.find((row) => row.id === salesRepId && row.id);
@@ -408,7 +403,6 @@ export function SalesBillingListPanel({
     createdTo,
     search,
     routeFilter,
-    warehouseFilter,
     salesRepId,
     salesRepName,
     filterOptions,
@@ -439,17 +433,12 @@ export function SalesBillingListPanel({
         : []),
       {
         id: "date",
-        header: "When",
+        header: "Date",
         accessor: (r: DocListRow) => {
-          const when = formatDocumentCreatedLabel(r.createdAt, r.date) || "—";
-          const exact = formatActivityExact(r.createdAt || r.date);
-          return (
-            <span className="whitespace-nowrap text-muted-foreground" title={exact || undefined}>
-              {when}
-            </span>
-          );
+          const label = formatNairobiDate(r.date) || "—";
+          return <span className="whitespace-nowrap text-muted-foreground">{label}</span>;
         },
-        sortValue: (r: DocListRow) => r.createdAt || r.date || null,
+        sortValue: (r: DocListRow) => r.date || r.createdAt || null,
       },
       {
         id: "party",
@@ -472,21 +461,9 @@ export function SalesBillingListPanel({
             },
             {
               id: "route",
-              header: "Route",
-              accessor: (r: DocListRow) =>
-                r.routeName?.trim() ? (
-                  <span className="block max-w-[12rem] truncate" title={r.routeName}>
-                    {r.routeName}
-                  </span>
-                ) : (
-                  <span className="text-muted-foreground">—</span>
-                ),
-            },
-            {
-              id: "warehouse",
-              header: "Warehouse",
+              header: "Route warehouse",
               accessor: (r: DocListRow) => {
-                const name = r.sourceWarehouse?.trim() || r.warehouse?.trim() || "";
+                const name = r.routeName?.trim() || r.warehouse?.trim() || "";
                 return name ? (
                   <span className="block max-w-[12rem] truncate" title={name}>
                     {name}
@@ -647,25 +624,14 @@ export function SalesBillingListPanel({
             ? [
                 {
                   id: "route",
-                  label: "Route",
+                  label: "Route warehouse",
                   options: [
-                    { label: "All routes", value: "" },
+                    { label: "All route warehouses", value: "" },
                     ...filterOptions.routes.map((route) => ({ label: route.name, value: route.id })),
                   ],
                   value: routeFilter,
                   onChange: setRouteFilter,
-                  triggerClassName: "w-[180px]",
-                },
-                {
-                  id: "warehouse",
-                  label: "Warehouse",
-                  options: [
-                    { label: "All warehouses", value: "" },
-                    ...filterOptions.warehouses.map((store) => ({ label: store.name, value: store.id })),
-                  ],
-                  value: warehouseFilter,
-                  onChange: setWarehouseFilter,
-                  triggerClassName: "w-[180px]",
+                  triggerClassName: "w-[200px]",
                 },
                 {
                   id: "salesRep",
@@ -735,7 +701,7 @@ export function SalesBillingListPanel({
               "w-24",
               "w-28",
               "w-36",
-              ...(routeColumns ? ["w-28", "w-28", "w-28"] : []),
+              ...(routeColumns ? ["w-28", "w-32"] : []),
               "w-24",
               "w-20",
             ]}
