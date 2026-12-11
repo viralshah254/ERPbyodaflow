@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -39,6 +38,12 @@ interface FiltersBarProps {
   activeFiltersCount?: number;
   onClearFilters?: () => void;
   className?: string;
+  /**
+   * When true, this component does not create a flex box — children join the
+   * parent flex row (used by DataTableToolbar so search, filters, and actions
+   * share one horizontal wrap).
+   */
+  inline?: boolean;
 }
 
 export function FiltersBar({
@@ -51,6 +56,7 @@ export function FiltersBar({
   searchInputDataHint,
   searchInputProps,
   className,
+  inline = false,
 }: FiltersBarProps) {
   const [internalValue, setInternalValue] = React.useState("");
   const isControlled = controlledValue !== undefined;
@@ -65,16 +71,17 @@ export function FiltersBar({
     <div
       data-guide-filters
       className={cn(
-        "flex flex-wrap items-center gap-3 p-4 border-b bg-card",
+        inline
+          ? "contents"
+          : "flex flex-wrap items-center gap-x-1.5 gap-y-2 border-b bg-card p-3",
         className
       )}
     >
-      {/* Search */}
       <div
-        className="relative flex-1 min-w-[200px]"
+        className="relative w-full min-w-[10rem] max-w-[18rem] shrink-0 sm:w-52 md:w-60"
         {...(searchInputDataHint ? { "data-tutorial-hint": searchInputDataHint } : {})}
       >
-        <Icons.Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        <Icons.Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
         <Input
           type="search"
           aria-label="Search records"
@@ -82,17 +89,16 @@ export function FiltersBar({
           value={searchValue}
           onChange={(e) => handleSearchChange(e.target.value)}
           {...searchInputProps}
-          className={cn("pl-9", searchInputProps?.className)}
+          className={cn("h-8 pl-8 text-sm", searchInputProps?.className)}
         />
       </div>
 
-      {/* Filter Dropdowns */}
       {filters.map((filter) => {
         // Radix Select does not allow SelectItem with an empty-string value.
         // We map any external empty-string option to an internal sentinel ("__ALL__")
         // while keeping the external API (filter.value / onChange) using "".
         const hasEmptyOption = filter.options.some((o) => o.value === "");
-        const internalValue =
+        const selectValue =
           filter.value === "" && hasEmptyOption
             ? "__ALL__"
             : filter.value;
@@ -105,10 +111,16 @@ export function FiltersBar({
         return (
           <Select
             key={filter.id}
-            value={internalValue}
+            value={selectValue}
             onValueChange={(v) => filter.onChange?.(mapToExternal(v))}
           >
-            <SelectTrigger aria-label={filter.label} className={cn("w-full sm:w-[160px]", filter.triggerClassName)}>
+            <SelectTrigger
+              aria-label={filter.label}
+              className={cn(
+                "h-8 w-auto min-w-[6.75rem] max-w-[11rem] shrink-0 gap-1 px-2.5 text-xs sm:text-sm",
+                filter.triggerClassName
+              )}
+            >
               <SelectValue placeholder={filter.label} />
             </SelectTrigger>
             <SelectContent>
@@ -125,33 +137,19 @@ export function FiltersBar({
         );
       })}
 
-      {/* Active Filters Badge */}
       {activeFiltersCount > 0 && (
-        <Badge variant="secondary" className="gap-1">
+        <Badge variant="secondary" className="h-7 shrink-0 gap-1 px-2 text-xs">
           {activeFiltersCount} active
           <button
+            type="button"
             onClick={onClearFilters}
-            className="ml-1 hover:bg-destructive/20 rounded-full p-0.5"
+            className="ml-0.5 rounded-full p-0.5 hover:bg-destructive/20"
+            aria-label="Clear filters"
           >
             <Icons.X className="h-3 w-3" />
           </button>
         </Badge>
       )}
-
-      {/* View Options */}
-      <div className="flex items-center gap-2 ml-auto">
-        <Button variant="outline" size="icon">
-          <Icons.List className="h-4 w-4" />
-        </Button>
-        <Button variant="outline" size="icon">
-          <Icons.Grid className="h-4 w-4" />
-        </Button>
-      </div>
     </div>
   );
 }
-
-
-
-
-

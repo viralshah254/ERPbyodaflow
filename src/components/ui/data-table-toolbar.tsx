@@ -1,15 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { FiltersBar } from "@/components/ui/filters-bar";
 import { FilterChips, type FilterChip } from "@/components/ui/filter-chips";
 import { SavedViewsDropdown, type SavedView } from "@/components/ui/saved-views-dropdown";
@@ -78,10 +70,11 @@ export function DataTableToolbar({
   children,
 }: DataTableToolbarProps) {
   return (
-    <div className={cn("space-y-3 rounded-xl border bg-card p-3 shadow-sm", className)}>
-      <div className="flex flex-wrap items-center gap-2">
+    <div className={cn("space-y-2 rounded-xl border bg-card p-2.5 shadow-sm", className)}>
+      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-2">
         <FiltersBar
-          className="min-w-0 flex-1 border-0 bg-transparent p-0"
+          inline
+          className="min-w-0"
           searchPlaceholder={searchPlaceholder}
           searchValue={searchValue}
           onSearchChange={onSearchChange}
@@ -95,25 +88,28 @@ export function DataTableToolbar({
             onChange: f.onChange,
             triggerClassName: f.triggerClassName,
           }))}
-          activeFiltersCount={activeFiltersCount}
+          // Chips below own the active-filter UI; skip the inline badge here.
+          activeFiltersCount={filterChips.length > 0 ? 0 : activeFiltersCount}
           onClearFilters={onClearFilters}
         />
-        <SavedViewsDropdown
-          views={savedViews}
-          currentViewId={currentViewId}
-          onSelectView={onSelectView}
-          onSaveCurrent={onSaveCurrentView}
-          onDeleteView={onDeleteView}
-        />
-        {onExport && (
-          <span {...(exportButtonDataHint ? { "data-tutorial-hint": exportButtonDataHint } : {})}>
-            <Button variant="outline" size="sm" onClick={onExport}>
-              <Icons.Download className="h-4 w-4 mr-1.5" />
-              Export
-            </Button>
-          </span>
-        )}
-        {actions}
+        <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+          <SavedViewsDropdown
+            views={savedViews}
+            currentViewId={currentViewId}
+            onSelectView={onSelectView}
+            onSaveCurrent={onSaveCurrentView}
+            onDeleteView={onDeleteView}
+          />
+          {onExport && (
+            <span {...(exportButtonDataHint ? { "data-tutorial-hint": exportButtonDataHint } : {})}>
+              <Button variant="outline" size="sm" className="h-8" onClick={onExport}>
+                <Icons.Download className="mr-1.5 h-3.5 w-3.5" />
+                Export
+              </Button>
+            </span>
+          )}
+          {actions}
+        </div>
       </div>
       {(filterChips.length > 0 || bulkActions) && (
         <div className="flex flex-wrap items-center justify-between gap-2">

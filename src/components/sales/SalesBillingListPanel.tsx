@@ -42,8 +42,8 @@ const EMPTY_FILTER_OPTIONS: SalesOrderListFilterOptions = {
   salesReps: [],
 };
 
-/** v4: ship-to visible; ICU + date + route + warehouse + sales rep. */
-const COLUMN_STORAGE_PREFIX = "erp.sales-billing-columns.v4.";
+/** v5: ship-to visible; ICU + date + route warehouse + sales rep. */
+const COLUMN_STORAGE_PREFIX = "erp.sales-billing-columns.v5.";
 const DEFAULT_HIDDEN_COLUMNS: string[] = [];
 
 function readHiddenColumns(scope: string): string[] {
@@ -476,25 +476,18 @@ export function SalesBillingListPanel({
                 ),
             },
             {
-              id: "route",
-              header: "Route",
-              accessor: (r: DocListRow) =>
-                r.routeName?.trim() ? (
-                  <span className="block max-w-[12rem] truncate" title={r.routeName}>
-                    {r.routeName}
-                  </span>
-                ) : (
-                  <span className="text-muted-foreground">—</span>
-                ),
-            },
-            {
-              id: "warehouse",
-              header: "Warehouse",
+              id: "routeWarehouse",
+              header: "Route warehouse",
               accessor: (r: DocListRow) => {
-                const name = r.sourceWarehouse?.trim() || r.warehouse?.trim() || "";
-                return name ? (
-                  <span className="block max-w-[12rem] truncate" title={name}>
-                    {name}
+                const route = r.routeName?.trim() || "";
+                const warehouse = r.sourceWarehouse?.trim() || r.warehouse?.trim() || "";
+                const label =
+                  route && warehouse && route !== warehouse
+                    ? `${route} · ${warehouse}`
+                    : route || warehouse;
+                return label ? (
+                  <span className="block max-w-[14rem] truncate" title={label}>
+                    {label}
                   </span>
                 ) : (
                   <span className="text-muted-foreground">—</span>
@@ -643,7 +636,6 @@ export function SalesBillingListPanel({
                   ],
                   value: routeFilter,
                   onChange: setRouteFilter,
-                  triggerClassName: "w-[180px]",
                 },
                 {
                   id: "warehouse",
@@ -654,7 +646,6 @@ export function SalesBillingListPanel({
                   ],
                   value: warehouseFilter,
                   onChange: setWarehouseFilter,
-                  triggerClassName: "w-[180px]",
                 },
                 {
                   id: "salesRep",
@@ -665,7 +656,7 @@ export function SalesBillingListPanel({
                   ],
                   value: salesRepValue,
                   onChange: selectSalesRep,
-                  triggerClassName: "w-[200px]",
+                  triggerClassName: "max-w-[12rem]",
                 },
               ]
             : []),
@@ -681,28 +672,30 @@ export function SalesBillingListPanel({
         onDeleteView={handleDeleteView}
         actions={
           <>
-            <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <span className="whitespace-nowrap">Created from</span>
+            <label className="flex h-8 items-center gap-1 text-xs text-muted-foreground">
+              <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">From</span>
               <Input
                 type="date"
+                aria-label="Created from"
                 value={createdFrom}
                 onChange={(e) => setCreatedFrom(e.target.value)}
-                className="h-8 w-[140px]"
+                className="h-8 w-[8.5rem] px-2 text-xs"
               />
             </label>
-            <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <span className="whitespace-nowrap">to</span>
+            <label className="flex h-8 items-center gap-1 text-xs text-muted-foreground">
+              <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">to</span>
               <Input
                 type="date"
+                aria-label="Created to"
                 value={createdTo}
                 onChange={(e) => setCreatedTo(e.target.value)}
-                className="h-8 w-[140px]"
+                className="h-8 w-[8.5rem] px-2 text-xs"
               />
             </label>
             <BillingColumnMenu columns={columnChoices} hidden={hiddenColumns} onToggle={toggleColumn} />
-            <Button variant="outline" size="sm" onClick={handleRefresh} disabled={loading}>
-              <Icons.RefreshCw className={cn("mr-1.5 h-4 w-4", loading && "animate-spin")} />
-              Refresh
+            <Button variant="outline" size="sm" className="h-8" onClick={handleRefresh} disabled={loading}>
+              <Icons.RefreshCw className={cn("mr-1.5 h-3.5 w-3.5", loading && "animate-spin")} />
+              <span className="hidden sm:inline">Refresh</span>
             </Button>
           </>
         }
