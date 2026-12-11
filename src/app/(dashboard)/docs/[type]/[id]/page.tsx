@@ -1612,6 +1612,7 @@ export default function DocViewPage() {
         seedPartyFromCurrentDocument();
       }
 
+      // Sales order → delivery note: prefill the order's route warehouse.
       setConvertWarehouseId(document?.warehouseId ?? "");
       setOutputTemplateId(document?.outputTemplateId ?? "");
       if (targetType === "delivery-note" && packagingBlocksConversion) {
@@ -1868,6 +1869,9 @@ export default function DocViewPage() {
   const bakeryPrint =
     (type === "invoice" || type === "delivery-note") &&
     canonicalIndustryTemplateId(templateId) === FMCG_BAKERY_TEMPLATE_ID;
+  const bakeryCustomerLpo =
+    canonicalIndustryTemplateId(templateId) === FMCG_BAKERY_TEMPLATE_ID &&
+    (type === "sales-order" || type === "invoice" || type === "delivery-note");
   const bakeryInvoice = bakeryPrint && type === "invoice";
   const canApplyPriceTagInDetails = type === "quote" || type === "sales-order" || type === "credit-note";
   const documentPriceTag = (
@@ -2682,7 +2686,7 @@ export default function DocViewPage() {
                     "Internal document"
                   ),
               },
-              ...(bakeryPrint
+              ...(bakeryPrint || bakeryCustomerLpo
                 ? [
                     ...(bakeryInvoice && document.linkedDeliveries?.length
                       ? [{
@@ -2703,20 +2707,31 @@ export default function DocViewPage() {
                           mono: true,
                         }]
                       : []),
-                    {
-                      label: "Customer L.P.O.",
-                      value: (
-                        <CustomerLpoField
-                          value={document.customerLpoNumber ?? ""}
-                          editable={canWrite && document.status === "DRAFT"}
-                          onSave={async (next) => {
-                            await patchDocumentApi(type as DocTypeKey, id, { customerLpoNumber: next });
-                            await refreshDocument(true);
-                            toast.success(next ? "Customer L.P.O. saved." : "Customer L.P.O. cleared.");
-                          }}
-                        />
-                      ),
-                    },
+                    ...(bakeryCustomerLpo
+                      ? [
+                          {
+                            label: "Customer L.P.O.",
+                            value: (
+                              <CustomerLpoField
+                                value={document.customerLpoNumber ?? ""}
+                                editable={
+                                  canWrite &&
+                                  (type === "sales-order"
+                                    ? ["DRAFT", "PENDING_APPROVAL", "APPROVED"].includes(
+                                        String(document.status ?? "").toUpperCase()
+                                      )
+                                    : document.status === "DRAFT")
+                                }
+                                onSave={async (next) => {
+                                  await patchDocumentApi(type as DocTypeKey, id, { customerLpoNumber: next });
+                                  await refreshDocument(true);
+                                  toast.success(next ? "Customer L.P.O. saved." : "Customer L.P.O. cleared.");
+                                }}
+                              />
+                            ),
+                          },
+                        ]
+                      : []),
                   ]
                 : []),
               ...(odaflowSalesOrder && document?.odaflowSalesRepName

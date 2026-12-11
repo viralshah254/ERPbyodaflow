@@ -1995,7 +1995,7 @@ export function DocumentCreateWizard({
           return effectiveTaxConfigId ?? undefined;
         })(),
         poRef: form.getValues("poRef") || undefined,
-        ...(bakeryOrg && (type === "invoice" || type === "delivery-note")
+        ...(bakeryOrg && (type === "sales-order" || type === "invoice" || type === "delivery-note")
           ? { customerLpoNumber: form.getValues("customerLpoNumber")?.trim() ?? "" }
           : {}),
         reference: form.getValues("reference") || undefined,
@@ -3318,7 +3318,7 @@ export function DocumentCreateWizard({
                     />
                 ))}
               </div>
-              {bakeryOrg && (type === "invoice" || type === "delivery-note") ? (
+              {bakeryOrg && (type === "sales-order" || type === "invoice" || type === "delivery-note") ? (
                 <div className="max-w-xl space-y-2">
                   <Label htmlFor="customer-lpo">Customer L.P.O. number</Label>
                   <Input
@@ -3327,7 +3327,9 @@ export function DocumentCreateWizard({
                     placeholder="Optional"
                   />
                   <p className="text-xs text-muted-foreground">
-                    Type this when the customer gave a purchase order number. Leave it blank when they did not.
+                    {type === "sales-order"
+                      ? "Type this when the customer gave a purchase order number. It is copied to the delivery note."
+                      : "Type this when the customer gave a purchase order number. Leave it blank when they did not."}
                   </p>
                 </div>
               ) : null}
