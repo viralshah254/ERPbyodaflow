@@ -540,6 +540,7 @@ export default function DocViewPage() {
   const [creditQtySaving, setCreditQtySaving] = React.useState(false);
   const [creditEffectOverride, setCreditEffectOverride] = React.useState<DocumentDetailRecord["adjustmentEffect"]>();
   const [creditWarehouseOverride, setCreditWarehouseOverride] = React.useState<string>();
+  const [creditReasonOverride, setCreditReasonOverride] = React.useState<string>();
   const [convertPartyId, setConvertPartyId] = React.useState("");
   const [convertWarehouseId, setConvertWarehouseId] = React.useState("");
   const [outputTemplateId, setOutputTemplateId] = React.useState("");
@@ -1197,15 +1198,18 @@ export default function DocViewPage() {
   React.useEffect(() => {
     setCreditEffectOverride(undefined);
     setCreditWarehouseOverride(undefined);
-  }, [id, document?.adjustmentEffect, document?.warehouseId]);
+    setCreditReasonOverride(undefined);
+  }, [id, document?.adjustmentEffect, document?.warehouseId, document?.returnReason]);
 
   const draftCredit = isCreditNoteDoc(type) && document?.status === "DRAFT";
   const creditEditable = draftCredit && canWrite && !fiscallySigned && !fiscalUnresolved;
   const creditEffect = creditEffectOverride ?? document?.adjustmentEffect ?? "";
   const creditWarehouse = creditWarehouseOverride ?? document?.warehouseId ?? "";
+  const creditReason = creditReasonOverride ?? document?.returnReason ?? "";
   const creditEffectDirty = draftCredit && (
     creditEffect !== (document?.adjustmentEffect ?? "") ||
-    (creditEffect === "SUPPLIER_RETURN" && creditWarehouse !== (document?.warehouseId ?? ""))
+    creditReason !== (document?.returnReason ?? "") ||
+    ((creditEffect === "SUPPLIER_RETURN" || creditEffect === "PHYSICAL_RETURN") && creditWarehouse !== (document?.warehouseId ?? ""))
   );
 
   React.useEffect(() => {
@@ -1305,7 +1309,11 @@ export default function DocViewPage() {
 
   const saveCreditQuantities = React.useCallback(async () => {
     if (!document || !creditEditable) return;
-    if (document.stockAccountingVersion === 1 && (!creditEffect || (creditEffect === "SUPPLIER_RETURN" && !creditWarehouse))) return;
+    if (document.stockAccountingVersion === 1 && (
+      !creditEffect ||
+      (creditEffect === "SUPPLIER_RETURN" && !creditWarehouse) ||
+      (creditEffect === "PHYSICAL_RETURN" && (!creditReason || !creditWarehouse))
+    )) return;
     if (creditPreview.error) { toast.error(creditPreview.error); return; }
     setCreditQtySaving(true);
     try {
@@ -1343,7 +1351,9 @@ export default function DocViewPage() {
         ...(creditQtyDirty ? { lines, total: creditPreview.total } : {}),
         ...(creditQtyDirty && typeof document.linesAreTaxInclusive === "boolean" ? { linesAreTaxInclusive: document.linesAreTaxInclusive } : {}),
         ...(creditEffectDirty && creditEffect ? { adjustmentEffect: creditEffect } : {}),
-        ...(creditEffectDirty && creditEffect === "SUPPLIER_RETURN" ? { warehouseId: creditWarehouse } : {}),
+        ...(creditEffectDirty && creditEffect === "PHYSICAL_RETURN" ? { returnReason: creditReason } : {}),
+        ...(creditEffectDirty && creditEffect === "PRICE_DECREASE" ? { returnReason: "" } : {}),
+        ...(creditEffectDirty && (creditEffect === "SUPPLIER_RETURN" || creditEffect === "PHYSICAL_RETURN") ? { warehouseId: creditWarehouse } : {}),
       });
       toast.success("Credit draft saved.");
       await refreshDocument(true);
@@ -1352,7 +1362,7 @@ export default function DocViewPage() {
     } finally {
       setCreditQtySaving(false);
     }
-  }, [creditQtyDraft, creditPreview, creditEditable, creditEffect, creditEffectDirty, creditQtyDirty, creditWarehouse, document, id, refreshDocument, reportActionError, type]);
+  }, [creditQtyDraft, creditPreview, creditEditable, creditEffect, creditEffectDirty, creditQtyDirty, creditReason, creditWarehouse, document, id, refreshDocument, reportActionError, type]);
 
   const creditDraftNeedsSave = draftCredit && (
     creditQtyDirty || creditEffectDirty || creditQtySaving ||
@@ -2900,6 +2910,8 @@ export default function DocViewPage() {
             onEffect={setCreditEffectOverride}
             warehouse={creditWarehouse}
             onWarehouse={setCreditWarehouseOverride}
+            returnReason={creditReason}
+            onReturnReason={setCreditReasonOverride}
             editable={creditEditable}
             busy={creditQtySaving}
             dirty={creditQtyDirty || creditEffectDirty}

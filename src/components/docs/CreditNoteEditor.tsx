@@ -5,15 +5,17 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DocumentLineProductDescription } from "@/components/docs/DocumentLineProductDescription";
-import { fetchWarehouseOptions } from "@/lib/api/lookups";
+import { fetchWarehouseOptions, type LookupOption } from "@/lib/api/lookups";
+import { fetchReturnsPolicyApi, type ReturnReason } from "@/lib/api/returns-policy";
 import { creditQuantityPreview } from "@/lib/docs/credit-quantity-preview";
+import { suggestedReturnWarehouseId } from "@/lib/docs/credit-return-warehouse";
 import type { DocumentDetailRecord } from "@/lib/types/documents";
 
 type Effect = NonNullable<DocumentDetailRecord["adjustmentEffect"]>;
 
 export function CreditNoteEditor({
   document, partyName, quantities, onQuantity, effect, onEffect, warehouse, onWarehouse,
-  editable, busy, dirty, onSave, formatAmount, fmcgOrg,
+  returnReason, onReturnReason, editable, busy, dirty, onSave, formatAmount, fmcgOrg,
 }: {
   document: DocumentDetailRecord;
   partyName: string;
@@ -23,6 +25,8 @@ export function CreditNoteEditor({
   onEffect: (effect: Effect) => void;
   warehouse: string;
   onWarehouse: (warehouse: string) => void;
+  returnReason: string;
+  onReturnReason: (reason: string) => void;
   editable: boolean;
   busy: boolean;
   dirty: boolean;
@@ -31,7 +35,7 @@ export function CreditNoteEditor({
   fmcgOrg: boolean;
 }) {
   const supplier = document.type === "purchase-credit-note";
-  const returnEffect = supplier ? "SUPPLIER_RETURN" : "PHYSICAL_RETURN";
+  const returnEffect: Effect = supplier ? "SUPPLIER_RETURN" : "PHYSICAL_RETURN";
   const source = document.sourceDocument;
   const covers = document.coveredInvoices?.length
     ? document.coveredInvoices
@@ -39,20 +43,78 @@ export function CreditNoteEditor({
       ? [source]
       : [];
   const preview = creditQuantityPreview(document.lines, quantities);
-  const [warehouses, setWarehouses] = React.useState<Array<{ id: string; label: string }>>([]);
+  const [warehouses, setWarehouses] = React.useState<LookupOption[]>([]);
   const [warehouseError, setWarehouseError] = React.useState(false);
+  const [reasons, setReasons] = React.useState<ReturnReason[]>([]);
+  const needsWarehouse = effect === "SUPPLIER_RETURN" || effect === "PHYSICAL_RETURN";
+  const needsReason = !supplier && effect === "PHYSICAL_RETURN";
+  const physicalSelected = !supplier && effect === "PHYSICAL_RETURN";
 
   React.useEffect(() => {
-    if (effect !== "SUPPLIER_RETURN" || !editable) return;
+    if (!needsWarehouse || !editable) return;
     let active = true;
-    void fetchWarehouseOptions().then((rows) => {
+    void fetchWarehouseOptions({ includeDisposition: true }).then((rows) => {
       if (active) {
         setWarehouses(rows);
         setWarehouseError(false);
       }
     }).catch(() => { if (active) setWarehouseError(true); });
     return () => { active = false; };
-  }, [effect, editable]);
+  }, [needsWarehouse, editable]);
+
+  React.useEffect(() => {
+    if (supplier || !editable || document.stockAccountingVersion !== 1) return;
+    let active = true;
+    void fetchReturnsPolicyApi().then((policy) => {
+      if (!active) return;
+      setReasons(policy.reasons.filter((row) => row.active));
+    }).catch(() => {
+      if (active) {
+        setReasons([
+          { code: "DAMAGED", label: "Damages", damaged: true, action: "NEVER_RESELL", active: true },
+          { code: "NOT_ORDERED", label: "Not ordered", action: "BACK_ON_SALE", active: true },
+          { code: "OVERSTOCKED", label: "Overstocked", action: "BACK_ON_SALE", active: true },
+        ]);
+      }
+    });
+    return () => { active = false; };
+  }, [supplier, editable, document.stockAccountingVersion]);
+
+  const previousSuggestion = React.useRef("");
+
+  const selectReason = (code: string) => {
+    onEffect("PHYSICAL_RETURN");
+    onReturnReason(code);
+    const reason = reasons.find((row) => row.code === code);
+    const suggested = reason ? suggestedReturnWarehouseId(reason, warehouses) : "";
+    if (suggested && (!warehouse || warehouse === previousSuggestion.current)) {
+      onWarehouse(suggested);
+      previousSuggestion.current = suggested;
+    }
+  };
+
+  React.useEffect(() => {
+    if (!physicalSelected || !returnReason || !warehouses.length) return;
+    const reason = reasons.find((row) => row.code === returnReason);
+    if (!reason) return;
+    const suggested = suggestedReturnWarehouseId(reason, warehouses);
+    if (!suggested) return;
+    if (!warehouse || warehouse === previousSuggestion.current) {
+      previousSuggestion.current = suggested;
+      if (warehouse !== suggested) onWarehouse(suggested);
+    }
+  }, [physicalSelected, returnReason, warehouse, warehouses, reasons, onWarehouse]);
+
+  const saveBlocked =
+    busy ||
+    !dirty ||
+    Boolean(preview.error) ||
+    !preview.selected ||
+    (document.stockAccountingVersion === 1 && (
+      !effect ||
+      (effect === "SUPPLIER_RETURN" && !warehouse) ||
+      (effect === "PHYSICAL_RETURN" && (!returnReason || !warehouse))
+    ));
 
   return (
     <section aria-label="Credit note editor" className="min-w-0 space-y-3">
@@ -80,27 +142,56 @@ export function CreditNoteEditor({
       {document.stockAccountingVersion === 1 && (
         <fieldset className="rounded-lg border bg-card px-3 pb-3 pt-1" disabled={!editable || busy}>
           <legend className="px-1 text-sm font-medium">Stock effect</legend>
-          <div className="grid gap-2 sm:grid-cols-2">
-            {([
-              { value: "PRICE_DECREASE", title: "Price correction", detail: "Adjusts the credit amount only." },
-              { value: returnEffect, title: supplier ? "Return goods to supplier" : "Receive returned goods", detail: supplier ? "Issues stock from the selected warehouse." : "Receives stock into quarantine for quality review." },
-            ] as const).map((option) => (
-              <label key={option.value} className={`flex items-start gap-2 rounded-md border px-2.5 py-2 text-sm has-[:disabled]:opacity-70 ${effect === option.value ? "border-primary bg-primary/5" : ""}`}>
+          {supplier ? (
+            <div className="grid gap-2 sm:grid-cols-2">
+              {([
+                { value: "PRICE_DECREASE" as const, title: "Price correction", detail: "Adjusts the credit amount only." },
+                { value: returnEffect, title: "Return goods to supplier", detail: "Issues stock from the selected warehouse." },
+              ]).map((option) => (
+                <label key={option.value} className={`flex items-start gap-2 rounded-md border px-2.5 py-2 text-sm has-[:disabled]:opacity-70 ${effect === option.value ? "border-primary bg-primary/5" : ""}`}>
+                  <input type="radio" name="credit-stock-effect" className="mt-1 accent-primary"
+                    checked={effect === option.value} disabled={option.value === returnEffect && !document.companyAverageCosting}
+                    onChange={() => { onEffect(option.value); onReturnReason(""); }} />
+                  <span><span className="block font-medium">{option.title}</span><span className="block text-xs text-muted-foreground">{option.detail}</span></span>
+                </label>
+              ))}
+            </div>
+          ) : (
+            <div className="grid gap-2 sm:grid-cols-2">
+              <label className={`flex items-start gap-2 rounded-md border px-2.5 py-2 text-sm has-[:disabled]:opacity-70 ${effect === "PRICE_DECREASE" ? "border-primary bg-primary/5" : ""}`}>
                 <input type="radio" name="credit-stock-effect" className="mt-1 accent-primary"
-                  checked={effect === option.value} disabled={option.value === returnEffect && !document.companyAverageCosting}
-                  onChange={() => onEffect(option.value)} />
-                <span><span className="block font-medium">{option.title}</span><span className="block text-xs text-muted-foreground">{option.detail}</span></span>
+                  checked={effect === "PRICE_DECREASE"}
+                  onChange={() => { onEffect("PRICE_DECREASE"); onReturnReason(""); onWarehouse(""); }} />
+                <span><span className="block font-medium">Price correction</span><span className="block text-xs text-muted-foreground">Adjusts the credit amount only.</span></span>
               </label>
-            ))}
-          </div>
-          {effect === "SUPPLIER_RETURN" && (
+              {reasons.map((reason) => (
+                <label key={reason.code} className={`flex items-start gap-2 rounded-md border px-2.5 py-2 text-sm has-[:disabled]:opacity-70 ${physicalSelected && returnReason === reason.code ? "border-primary bg-primary/5" : ""}`}>
+                  <input type="radio" name="credit-stock-effect" className="mt-1 accent-primary"
+                    checked={physicalSelected && returnReason === reason.code}
+                    disabled={!document.companyAverageCosting}
+                    onChange={() => selectReason(reason.code)} />
+                  <span>
+                    <span className="block font-medium">{reason.label}</span>
+                    <span className="block text-xs text-muted-foreground">Receives stock into the warehouse you pick.</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          )}
+          {needsWarehouse && (
             <label className="mt-2 block text-sm">
-              Issuing warehouse
-              <select className="mt-1 block w-full max-w-sm rounded-md border bg-background p-2" value={warehouse} onChange={(event) => onWarehouse(event.target.value)}>
+              {supplier ? "Issuing warehouse" : "Destination warehouse"}
+              <select
+                aria-label={supplier ? "Issuing warehouse" : "Destination warehouse"}
+                className="mt-1 block w-full max-w-sm rounded-md border bg-background p-2"
+                value={warehouse}
+                onChange={(event) => onWarehouse(event.target.value)}
+              >
                 <option value="">Choose warehouse</option>
                 {warehouse && !warehouses.some((row) => row.id === warehouse) && <option value={warehouse}>{warehouse}</option>}
                 {warehouses.map((row) => <option key={row.id} value={row.id}>{row.label}</option>)}
               </select>
+              {needsReason && !returnReason && <span className="mt-1 block text-xs text-muted-foreground">Choose a reason above, then confirm or change the warehouse.</span>}
               {warehouseError && <span className="text-xs text-destructive">Warehouses could not load.</span>}
             </label>
           )}
@@ -150,7 +241,10 @@ export function CreditNoteEditor({
         {editable && (
           <div className="flex flex-wrap items-center gap-2">
             {document.stockAccountingVersion === 1 && !effect && <p className="text-xs text-muted-foreground">Choose a stock effect to save.</p>}
-            <Button disabled={busy || !dirty || Boolean(preview.error) || !preview.selected || (document.stockAccountingVersion === 1 && (!effect || (effect === "SUPPLIER_RETURN" && !warehouse)))} onClick={onSave}>
+            {document.stockAccountingVersion === 1 && effect === "PHYSICAL_RETURN" && (!returnReason || !warehouse) && (
+              <p className="text-xs text-muted-foreground">Choose a reason and destination warehouse to save.</p>
+            )}
+            <Button disabled={saveBlocked} onClick={onSave}>
               {busy ? "Saving…" : "Save credit draft"}
             </Button>
           </div>

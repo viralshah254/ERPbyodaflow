@@ -7,6 +7,10 @@ export interface LookupOption {
   isDefault?: boolean;
   /** When set, warehouse belongs to this branch (for defaulting GRN warehouse from PO branch). */
   branchId?: string;
+  /** Store purpose when the caller asked for disposition hints. */
+  purpose?: string;
+  /** Approved stock disposition when the caller asked for disposition hints. */
+  stockDisposition?: string;
   /** Why stock cannot be transferred out of this store. */
   transferSourceBlock?: string;
   transferSourceIssue?: TransferSourceIssue;
@@ -94,7 +98,13 @@ function transferTargetIssue(warehouse: { id: string; name: string; status?: str
   }
 }
 
-export async function fetchWarehouseOptions({ includeTransferEligibility = false } = {}): Promise<LookupOption[]> {
+export async function fetchWarehouseOptions({
+  includeTransferEligibility = false,
+  includeDisposition = false,
+}: {
+  includeTransferEligibility?: boolean;
+  includeDisposition?: boolean;
+} = {}): Promise<LookupOption[]> {
   requireLiveApi("Warehouse options");
   const result: LookupOption[] = [], seen = new Set<string>();
   for (let offset = 0; offset < 5000; offset += 50) {
@@ -107,6 +117,10 @@ export async function fetchWarehouseOptions({ includeTransferEligibility = false
         id: item.id,
         label: item.code ? `${item.code} - ${item.name}` : item.name,
         branchId: item.branchId,
+        ...(includeDisposition ? {
+          ...(item.purpose ? { purpose: item.purpose } : {}),
+          ...(item.stockDisposition ? { stockDisposition: item.stockDisposition } : {}),
+        } : {}),
         ...(includeTransferEligibility ? (() => {
           const named = { ...item, name: item.code ? `${item.code} - ${item.name}` : item.name };
           const issue = transferSourceIssue(named);

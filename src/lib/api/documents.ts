@@ -145,6 +145,7 @@ type BackendWarehouseDrop = {
 type BackendDocumentDetail = {
   accountingDate?: string; costPostingDate?: string;
   adjustmentEffect?: DocumentDetailRecord["adjustmentEffect"];
+  returnReason?: string;
   stockAccountingVersion?: number;
   companyAverageCosting?: boolean;
   id: string;
@@ -488,6 +489,7 @@ function mapDocumentDetail(
     branchId: payload.branchId,
     warehouseId: payload.warehouseId,
     adjustmentEffect: payload.adjustmentEffect,
+    ...(payload.returnReason ? { returnReason: payload.returnReason } : {}),
     stockAccountingVersion: payload.stockAccountingVersion,
     companyAverageCosting: payload.companyAverageCosting,
     ...(payload.priceListId ? { priceListId: payload.priceListId } : {}),

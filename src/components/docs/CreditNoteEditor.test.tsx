@@ -1,5 +1,5 @@
 import * as React from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { CreditNoteEditor } from "./CreditNoteEditor";
 import type { DocumentDetailRecord } from "@/lib/types/documents";
@@ -8,7 +8,29 @@ vi.mock("@/components/docs/DocumentLineProductDescription", () => ({
   DocumentLineProductDescription: ({ line }: { line: { description: string } }) => <span>{line.description}</span>,
 }));
 
-it("reviews partial and full credit in one draft before enabling save", () => {
+vi.mock("@/lib/api/lookups", () => ({
+  fetchWarehouseOptions: vi.fn().mockResolvedValue([
+    { id: "dmg", label: "DMG - Damaged", purpose: "STORAGE", stockDisposition: "DAMAGED" },
+    { id: "main", label: "MAIN - Main", purpose: "STORAGE", stockDisposition: "USABLE" },
+  ]),
+}));
+
+vi.mock("@/lib/api/returns-policy", () => ({
+  fetchReturnsPolicyApi: vi.fn().mockResolvedValue({
+    defaultAction: "BACK_ON_SALE",
+    perishableShelfLifeDays: 0,
+    byCategory: {},
+    reasons: [
+      { code: "DAMAGED", label: "Damages", damaged: true, action: "NEVER_RESELL", active: true },
+      { code: "NOT_ORDERED", label: "Not ordered", action: "BACK_ON_SALE", active: true },
+      { code: "OVERSTOCKED", label: "Overstocked", action: "BACK_ON_SALE", active: true },
+    ],
+    returnsAllowancePercent: 0,
+    configured: true,
+  }),
+}));
+
+it("reviews partial and full credit in one draft before enabling save", async () => {
   const onSave = vi.fn();
   const document: DocumentDetailRecord = {
     id: "credit", type: "credit-note", number: "CN1", date: "2026-11-12", currency: "KES", status: "DRAFT",
@@ -20,9 +42,12 @@ it("reviews partial and full credit in one draft before enabling save", () => {
   function Draft() {
     const [quantities, setQuantities] = React.useState<Record<string, string>>({});
     const [effect, setEffect] = React.useState<DocumentDetailRecord["adjustmentEffect"]>();
+    const [warehouse, setWarehouse] = React.useState("");
+    const [returnReason, setReturnReason] = React.useState("");
     return <CreditNoteEditor document={document} partyName="Customer" quantities={quantities}
       onQuantity={(id, value) => setQuantities({ [id]: value })} effect={effect ?? ""} onEffect={setEffect}
-      warehouse="" onWarehouse={() => {}} editable busy={false} dirty onSave={onSave}
+      warehouse={warehouse} onWarehouse={setWarehouse} returnReason={returnReason} onReturnReason={setReturnReason}
+      editable busy={false} dirty onSave={onSave}
       formatAmount={(value) => `KES ${value.toFixed(2)}`} fmcgOrg={false} />;
   }
   render(<Draft />);
@@ -39,4 +64,9 @@ it("reviews partial and full credit in one draft before enabling save", () => {
   expect(screen.getByText("VAT KES 9.60")).toBeInTheDocument();
   fireEvent.click(save);
   expect(onSave).toHaveBeenCalledOnce();
+
+  await waitFor(() => expect(screen.getByRole("radio", { name: /damages/i })).toBeInTheDocument());
+  fireEvent.click(screen.getByRole("radio", { name: /damages/i }));
+  await waitFor(() => expect(screen.getByLabelText("Destination warehouse")).toHaveValue("dmg"));
+  expect(save).not.toBeDisabled();
 });

@@ -206,6 +206,8 @@ export type WarehouseDropRecord = {
 export type DocumentDetailRecord = {
   accountingDate?: string; costPostingDate?: string;
   adjustmentEffect?: "SUPPLIER_RETURN" | "PRICE_DECREASE" | "PRICE_INCREASE" | "PHYSICAL_RETURN";
+  /** Return reason code for a physical customer credit (damages, not ordered, …). */
+  returnReason?: string;
   stockAccountingVersion?: number;
   companyAverageCosting?: boolean;
   id: string;
