@@ -6,7 +6,7 @@ import { PageLayout } from "@/components/layout/page-layout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { fetchArOpenPageApi, fetchArPaymentsApi } from "@/lib/api/payments";
+import { fetchArOpenPageApi, fetchArPaymentCountsApi, type PaymentCounts } from "@/lib/api/payments";
 import { DualCurrencyAmount } from "@/components/ui/dual-currency-amount";
 import { formatMoney } from "@/lib/money";
 import { useBaseCurrency } from "@/lib/org/useBaseCurrency";
@@ -38,7 +38,7 @@ export default function AccountsReceivablePage() {
   const [outstandingTotal, setOutstandingTotal] = React.useState(0);
   const [currencyTotals, setCurrencyTotals] = React.useState<Array<{ currency: string; total: number; count: number }> | undefined>();
   const [openCount, setOpenCount] = React.useState(0);
-  const [payments, setPayments] = React.useState<Awaited<ReturnType<typeof fetchArPaymentsApi>>>([]);
+  const [receiptCounts, setReceiptCounts] = React.useState<PaymentCounts>({ total: 0, countsByMethod: {} });
 
   const [offset, setOffset] = React.useState(0);
   const [hasMore, setHasMore] = React.useState(false);
@@ -50,15 +50,15 @@ export default function AccountsReceivablePage() {
     let active = true;
     setLoading(true);
     setLoadError(false);
-    Promise.all([fetchArOpenPageApi(undefined, { offset, limit: pageSize }), fetchArPaymentsApi()])
-      .then(([openInvoices, arPayments]) => {
+    Promise.all([fetchArOpenPageApi(undefined, { offset, limit: pageSize }), fetchArPaymentCountsApi()])
+      .then(([openInvoices, counts]) => {
         if (!active) return;
         setHasMore(openInvoices.hasMore);
         setInvoices(openInvoices.items);
         setOutstandingTotal(openInvoices.outstandingTotal);
         setCurrencyTotals(openInvoices.outstandingByCurrency);
         setOpenCount(openInvoices.openCount);
-        setPayments(arPayments);
+        setReceiptCounts(counts);
       })
       .catch((error) => {
         if (!active) return;
@@ -75,7 +75,7 @@ export default function AccountsReceivablePage() {
     totals[currency] = (totals[currency] ?? 0) + item.outstanding;
     return totals;
   }, {});
-  const mpesaReceipts = payments.filter((item) => item.paymentMethod === "MPESA").length;
+  const mpesaReceipts = receiptCounts.countsByMethod.MPESA ?? 0;
 
   return (
     <PageLayout
@@ -140,7 +140,7 @@ export default function AccountsReceivablePage() {
               <CardTitle className="text-sm font-medium text-muted-foreground">Receipts</CardTitle>
             </CardHeader>
             <CardContent>
-              <p className="text-2xl font-semibold tabular-nums">{payments.length.toLocaleString("en-KE")}</p>
+              <p className="text-2xl font-semibold tabular-nums">{receiptCounts.total.toLocaleString("en-KE")}</p>
               <p className="mt-1 text-xs text-muted-foreground">
                 {mpesaReceipts.toLocaleString("en-KE")} by M-Pesa ·{" "}
                 <Link href="/ar/payments" className="underline-offset-2 hover:underline">

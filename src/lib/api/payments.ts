@@ -358,6 +358,23 @@ export async function fetchArPaymentsPageApi(
   return { items, limit, offset: parsedOffset, hasMore, nextCursor };
 }
 
+export type PaymentCounts = { total: number; countsByMethod: Record<string, number> };
+
+/** How many customer receipts there are, in all and by method, without loading them. */
+export async function fetchArPaymentCountsApi(): Promise<PaymentCounts> {
+  requireLiveApi("AR payments");
+  const payload = await apiRequest<Partial<PaymentCounts>>("/api/ar/payments", { params: new URLSearchParams({ countsOnly: "1" }) });
+  return { total: payload.total ?? 0, countsByMethod: payload.countsByMethod ?? {} };
+}
+
+/** How many supplier payments there are, in all and by method, without loading them. */
+export async function fetchApPaymentCountsApi(): Promise<PaymentCounts> {
+  requireLiveApi("AP payments");
+  const payload = await apiRequest<Partial<PaymentCounts>>("/api/ap/payments", { params: new URLSearchParams({ countsOnly: "1" }) });
+  return { total: payload.total ?? 0, countsByMethod: payload.countsByMethod ?? {} };
+}
+
+/** The newest receipts (500, or 2,000 for one customer); page with fetchArPaymentsPageApi for more. */
 export async function fetchArPaymentsApi(partyId?: string): Promise<PaymentRow[]> {
   requireLiveApi("AR payments");
   const params = new URLSearchParams();

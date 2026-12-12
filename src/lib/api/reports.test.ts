@@ -27,4 +27,10 @@ describe("verified tax report contracts", () => {
     await vi.waitFor(() => expect(error).toHaveBeenCalled());
     expect(mocks.download).not.toHaveBeenCalled();
   });
+  it("exports the VAT range on screen without reloading the whole report", async () => {
+    downloadTaxSummaryCsvApi("vat-summary", "vat.csv", vi.fn(), { dateFrom: "2026-12-01", dateTo: "2026-12-12" });
+    await vi.waitFor(() => expect(mocks.download).toHaveBeenCalled());
+    expect(mocks.request).not.toHaveBeenCalled();
+    expect(mocks.download.mock.calls[0][0]).toBe("/api/reports/vat-summary?format=csv&dateFrom=2026-12-01&dateTo=2026-12-12");
+  });
 });

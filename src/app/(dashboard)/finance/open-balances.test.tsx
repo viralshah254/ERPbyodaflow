@@ -2,7 +2,7 @@ import * as React from "react";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ ar: vi.fn(), ap: vi.fn(), payments: vi.fn() }));
-vi.mock("@/lib/api/payments", () => ({ fetchArOpenPageApi: mocks.ar, fetchApOpenPageApi: mocks.ap, fetchArPaymentsApi: mocks.payments, fetchApPaymentsApi: mocks.payments }));
+vi.mock("@/lib/api/payments", () => ({ fetchArOpenPageApi: mocks.ar, fetchApOpenPageApi: mocks.ap, fetchArPaymentCountsApi: mocks.payments, fetchApPaymentCountsApi: mocks.payments }));
 vi.mock("@/lib/org/useBaseCurrency", () => ({ useBaseCurrency: () => "KES" }));
 vi.mock("@/components/layout/page-layout", () => ({ PageLayout: ({ children }: { children: React.ReactNode }) => <main>{children}</main> }));
 vi.mock("@/components/customers/CustomerLink", () => ({ CustomerLink: ({ name }: { name: string }) => <span>{name}</span> }));
@@ -10,7 +10,7 @@ import ArPage from "./ar/page";
 import ApPage from "./ap/page";
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.payments.mockResolvedValue([]);
+  mocks.payments.mockResolvedValue({ total: 0, countsByMethod: {} });
   for (const fn of [mocks.ar, mocks.ap]) fn.mockResolvedValue({ items: [], outstandingTotal: 200, openCount: 200, hasMore: true });
 });
 afterEach(cleanup);
@@ -42,4 +42,11 @@ it("shows different currencies separately without relabelling dollars as shillin
   render(<ApPage />);
   await waitFor(() => expect(screen.getByText("$10.00")).toBeInTheDocument());
   expect(screen.queryByText(/KES\s*85/)).not.toBeInTheDocument();
+});
+
+it("counts receipts in the database instead of loading every one", async () => {
+  mocks.payments.mockResolvedValue({ total: 48213, countsByMethod: { MPESA: 40001, BANK_TRANSFER: 8212 } });
+  render(<ArPage />);
+  expect(await screen.findByText("48,213")).toBeInTheDocument();
+  expect(screen.getByText(/40,001 by M-Pesa/)).toBeInTheDocument();
 });

@@ -149,6 +149,8 @@ export async function fetchVatSummaryApi(input?: { dateFrom?: string; dateTo?: s
   totalVat: number;
   nonrecoverableVat?: number; unconfirmedInputVat?: number; outputVat: number; inputVat: number; netVat: number; billCount: number; unsignedCount: number; note: string;
   rows: Array<{ id: string; type: string; number: string; date: string; side: string; gross: number; tax: number; cuNumber: string }>;
+  /** Every VAT row in the range; `rows` holds the newest of them (up to 1,000). */
+  rowCount?: number;
   invoiceCount: number;
 }> {
   requireLiveApi("VAT summary");
@@ -214,11 +216,16 @@ export function downloadCommissionReconciliationCsvApi(onError: (message: string
 export function downloadTaxSummaryCsvApi(
   reportId: "vat-summary" | "wht-summary",
   filename: string,
-  onError: (message: string) => void
+  onError: (message: string) => void,
+  range?: { dateFrom?: string; dateTo?: string }
 ): void {
   requireLiveApi(`${reportId} export`);
-  void (reportId === "vat-summary" ? fetchVatSummaryApi() : fetchWhtSummaryApi())
-    .then(() => downloadFile(`/api/reports/${reportId}?format=csv`, filename, onError))
+  const params = new URLSearchParams({ format: "csv" });
+  if (range?.dateFrom) params.set("dateFrom", range.dateFrom);
+  if (range?.dateTo) params.set("dateTo", range.dateTo);
+  // The VAT summary page has already loaded this range, so only the WHT export checks the server first.
+  void (reportId === "vat-summary" ? Promise.resolve() : fetchWhtSummaryApi(range))
+    .then(() => downloadFile(`/api/reports/${reportId}?${params}`, filename, onError))
     .catch((error) => onError(error instanceof Error ? error.message : "Tax report is unavailable."));
 }
 

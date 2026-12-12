@@ -6,7 +6,7 @@ import { PageLayout } from "@/components/layout/page-layout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { fetchApOpenPageApi, fetchApPaymentsApi } from "@/lib/api/payments";
+import { fetchApOpenPageApi, fetchApPaymentCountsApi, type PaymentCounts } from "@/lib/api/payments";
 import { DualCurrencyAmount } from "@/components/ui/dual-currency-amount";
 import { formatMoney } from "@/lib/money";
 import { useBaseCurrency } from "@/lib/org/useBaseCurrency";
@@ -19,7 +19,7 @@ export default function AccountsPayablePage() {
   const [outstandingTotal, setOutstandingTotal] = React.useState(0);
   const [currencyTotals, setCurrencyTotals] = React.useState<Array<{ currency: string; total: number; count: number }> | undefined>();
   const [openCount, setOpenCount] = React.useState(0);
-  const [payments, setPayments] = React.useState<Awaited<ReturnType<typeof fetchApPaymentsApi>>>([]);
+  const [paymentCounts, setPaymentCounts] = React.useState<PaymentCounts>({ total: 0, countsByMethod: {} });
 
   const [offset, setOffset] = React.useState(0);
   const [hasMore, setHasMore] = React.useState(false);
@@ -31,15 +31,15 @@ export default function AccountsPayablePage() {
     let active = true;
     setLoading(true);
     setLoadError(false);
-    Promise.all([fetchApOpenPageApi(undefined, { offset, limit: pageSize }), fetchApPaymentsApi()])
-      .then(([openBills, apPayments]) => {
+    Promise.all([fetchApOpenPageApi(undefined, { offset, limit: pageSize }), fetchApPaymentCountsApi()])
+      .then(([openBills, counts]) => {
         if (!active) return;
         setHasMore(openBills.hasMore);
         setBills(openBills.items);
         setOutstandingTotal(openBills.outstandingTotal);
         setCurrencyTotals(openBills.outstandingByCurrency);
         setOpenCount(openBills.openCount);
-        setPayments(apPayments);
+        setPaymentCounts(counts);
       })
       .catch((error) => {
         if (!active) return;
@@ -77,7 +77,7 @@ export default function AccountsPayablePage() {
           </Card>
           <Card>
             <CardHeader><CardTitle className="text-sm">Payments</CardTitle></CardHeader>
-            <CardContent className="text-2xl font-semibold">{payments.length}</CardContent>
+            <CardContent className="text-2xl font-semibold">{paymentCounts.total.toLocaleString("en-KE")}</CardContent>
           </Card>
         </div>
 
