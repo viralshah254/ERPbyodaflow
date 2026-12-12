@@ -189,6 +189,44 @@ interface DocumentLineEditorProps {
 
 const defaultPriceListId = "pl-retail";
 
+/**
+ * Line editors ask for the same products over and over (every line, every re-render, every
+ * open document). Share one request per product for a few minutes across all editors.
+ * Without this an open Joy order re-fetched every product in a loop (215k calls on 11 Dec 2026).
+ */
+const LINE_FETCH_TTL_MS = 5 * 60_000;
+const lineProductFetches = new Map<string, { at: number; value: Promise<ProductRow | null> }>();
+const lineVariantFetches = new Map<string, { at: number; value: Promise<ProductVariant[]> }>();
+
+function sharedFetch<T>(
+  cache: Map<string, { at: number; value: Promise<T> }>,
+  id: string,
+  load: (id: string) => Promise<T>
+): Promise<T> {
+  const hit = cache.get(id);
+  if (hit && Date.now() - hit.at < LINE_FETCH_TTL_MS) return hit.value;
+  const value = load(id);
+  cache.set(id, { at: Date.now(), value });
+  value.catch(() => {
+    if (cache.get(id)?.value === value) cache.delete(id);
+  });
+  return value;
+}
+
+function fetchLineProduct(id: string): Promise<ProductRow | null> {
+  return sharedFetch(lineProductFetches, id, fetchProductApi);
+}
+
+function fetchLineVariants(id: string): Promise<ProductVariant[]> {
+  return sharedFetch(lineVariantFetches, id, fetchProductVariantsApi);
+}
+
+/** Tests only: forget shared product and variant requests. */
+export function resetLineEditorFetchCache(): void {
+  lineProductFetches.clear();
+  lineVariantFetches.clear();
+}
+
 function mergeProductIntoCache(product: ProductRow): void {
   const existing = listProducts();
   if (existing.some((row) => row.id === product.id)) {
@@ -430,10 +468,11 @@ export function DocumentLineEditor({
 
   const [variantsByProductId, setVariantsByProductId] = React.useState<Record<string, ProductVariant[]>>({});
   const variantsPending = React.useRef(new Set<string>());
+  const sizeLookupTried = React.useRef(new Set<string>());
   const ensureVariantsLoaded = React.useCallback((productId: string) => {
     if (variantsByProductId[productId] !== undefined || variantsPending.current.has(productId)) return;
     variantsPending.current.add(productId);
-    fetchProductVariantsApi(productId)
+    fetchLineVariants(productId)
       .then((items) => setVariantsByProductId((prev) => ({ ...prev, [productId]: items })))
       .catch(() => setVariantsByProductId((prev) => ({ ...prev, [productId]: [] })))
       .finally(() => variantsPending.current.delete(productId));
@@ -450,7 +489,11 @@ export function DocumentLineEditor({
       ensureVariantsLoaded(productId);
       const cached = products.find((p) => p.id === productId) ?? getProductById(productId);
       if (resolveFmcgProductSizeLabel(cached, variantsByProductId[productId])) continue;
-      void fetchProductApi(productId)
+      // Some products never have a size. Look each up once, or this effect re-runs forever:
+      // the merged product changes `products`, which re-triggers the effect.
+      if (sizeLookupTried.current.has(productId)) continue;
+      sizeLookupTried.current.add(productId);
+      void fetchLineProduct(productId)
         .then((full) => {
           if (full) mergeProductIntoCache(full);
         })
@@ -871,7 +914,7 @@ export function DocumentLineEditor({
 
       if (isApiConfigured() && !pagedReceiving) {
         for (const newLine of created) {
-          void fetchProductApi(newLine.productId)
+          void fetchLineProduct(newLine.productId)
             .then((full) => {
               if (!full?.id) return;
               onLinesChange((prev) => {
@@ -1127,7 +1170,7 @@ export function DocumentLineEditor({
     const p = products.find((x) => x.id === productId);
     if (p) {
       if (isApiConfigured()) {
-        void fetchProductApi(productId)
+        void fetchLineProduct(productId)
           .then((full) => {
             if (full) mergeProductIntoCache(full);
             applyRow(full ?? p);
@@ -1139,7 +1182,7 @@ export function DocumentLineEditor({
       return;
     }
     if (isApiConfigured()) {
-      void fetchProductApi(productId)
+      void fetchLineProduct(productId)
         .then((full) => {
           if (full) {
             mergeProductIntoCache(full);

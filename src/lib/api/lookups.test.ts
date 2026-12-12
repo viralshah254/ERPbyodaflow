@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const request = vi.hoisted(() => vi.fn());
 vi.mock("./client", () => ({ apiRequest: request, requireLiveApi: vi.fn() }));
-import { fetchWarehouseOptions, headOfficeBranchId } from "./lookups";
-beforeEach(() => vi.clearAllMocks());
+import { clearWarehouseOptionsCache, fetchWarehouseOptions, headOfficeBranchId } from "./lookups";
+beforeEach(() => { vi.clearAllMocks(); clearWarehouseOptionsCache(); });
 describe("complete warehouse lookup", () => {
  it("loads stores after the first fifty instead of silently omitting them", async () => {
   request.mockResolvedValueOnce({items:Array.from({length:50},(_,i)=>({id:String(i),name:`Store ${i}`}))}).mockResolvedValueOnce({items:[{id:"51",name:"Quarantine",code:"Q",branchId:"b"}]});

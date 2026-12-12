@@ -1,4 +1,5 @@
 import { apiRequest, requireLiveApi } from "@/lib/api/client";
+import { clearWarehouseOptionsCache } from "@/lib/api/lookups";
 import type { WarehouseRow } from "@/lib/types/masters";
 
 export type BackendWarehouse = {
@@ -99,12 +100,12 @@ export async function createWarehouseApi(payload: WarehouseUpsertInput): Promise
   return apiRequest<{ id: string; name: string }>("/api/master/warehouses", {
     method: "POST",
     body: payload,
-  });
+  }).finally(clearWarehouseOptionsCache);
 }
 
 export async function approveWarehouseDispositionApi(id: string): Promise<{ id: string; stockDisposition?: string }> {
   requireLiveApi("Approve warehouse disposition");
-  return apiRequest(`/api/master/warehouses/${encodeURIComponent(id)}/disposition/approve`, { method: "POST" });
+  return apiRequest<{ id: string; stockDisposition?: string }>(`/api/master/warehouses/${encodeURIComponent(id)}/disposition/approve`, { method: "POST" }).finally(clearWarehouseOptionsCache);
 }
 
 export async function updateWarehouseApi(id: string, payload: Partial<WarehouseUpsertInput> & { stockDisposition?: string }): Promise<BackendWarehouse> {
@@ -112,7 +113,7 @@ export async function updateWarehouseApi(id: string, payload: Partial<WarehouseU
   return apiRequest<BackendWarehouse>(`/api/master/warehouses/${encodeURIComponent(id)}`, {
     method: "PATCH",
     body: payload,
-  });
+  }).finally(clearWarehouseOptionsCache);
 }
 
 export function mapWarehouseRow(

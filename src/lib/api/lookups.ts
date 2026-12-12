@@ -1,4 +1,5 @@
 import { apiRequest, requireLiveApi } from "@/lib/api/client";
+import { useAuthStore } from "@/stores/auth-store";
 
 export interface LookupOption {
   id: string;
@@ -106,31 +107,63 @@ export async function fetchWarehouseOptions({
   includeDisposition?: boolean;
 } = {}): Promise<LookupOption[]> {
   requireLiveApi("Warehouse options");
-  const result: LookupOption[] = [], seen = new Set<string>();
+  const rows = await warehouseRows();
+  return rows.map((item) => ({
+    id: item.id,
+    label: item.code ? `${item.code} - ${item.name}` : item.name,
+    branchId: item.branchId,
+    ...(includeDisposition ? {
+      ...(item.purpose ? { purpose: item.purpose } : {}),
+      ...(item.stockDisposition ? { stockDisposition: item.stockDisposition } : {}),
+    } : {}),
+    ...(includeTransferEligibility ? (() => {
+      const named = { ...item, name: item.code ? `${item.code} - ${item.name}` : item.name };
+      const issue = transferSourceIssue(named);
+      const target = transferTargetIssue(named);
+      return {
+        ...(issue ? { transferSourceBlock: issue.label, transferSourceIssue: issue } : {}),
+        ...(target ? { transferTargetIssue: target } : {}),
+      };
+    })() : {}),
+  }));
+}
+
+type WarehouseRow = { id: string; name: string; code?: string; branchId?: string; status?: string; purpose?: string; stockDisposition?: string; dispositionPending?: string };
+
+/**
+ * Store pickers on most pages each loaded the whole warehouse list: 21k calls on 11 Dec 2026.
+ * Share one load per org and branch for a minute; saving a warehouse clears it.
+ */
+const WAREHOUSE_ROWS_TTL_MS = 60_000;
+let warehouseRowsCache: { key: string; at: number; value: Promise<WarehouseRow[]> } | null = null;
+
+export function clearWarehouseOptionsCache(): void {
+  warehouseRowsCache = null;
+}
+
+function warehouseRows(): Promise<WarehouseRow[]> {
+  const { org, currentBranch } = useAuthStore.getState();
+  const key = `${org?.orgId ?? ""}|${currentBranch?.branchId ?? ""}`;
+  const hit = warehouseRowsCache;
+  if (hit && hit.key === key && Date.now() - hit.at < WAREHOUSE_ROWS_TTL_MS) return hit.value;
+  const value = loadWarehouseRows();
+  const entry = { key, at: Date.now(), value };
+  warehouseRowsCache = entry;
+  value.catch(() => {
+    if (warehouseRowsCache === entry) warehouseRowsCache = null;
+  });
+  return value;
+}
+
+async function loadWarehouseRows(): Promise<WarehouseRow[]> {
+  const result: WarehouseRow[] = [], seen = new Set<string>();
   for (let offset = 0; offset < 5000; offset += 50) {
-    const payload = await apiRequest<{ items: Array<{ id: string; name: string; code?: string; branchId?: string; status?: string; purpose?: string; stockDisposition?: string; dispositionPending?: string }> }>("/api/master/warehouses", { params: { limit: "50", offset: String(offset) } });
+    const payload = await apiRequest<{ items: WarehouseRow[] }>("/api/master/warehouses", { params: { limit: "50", offset: String(offset) } });
     if (!Array.isArray(payload.items)) throw new Error("Warehouse options could not be loaded completely. Refresh before selecting a store.");
     for (const item of payload.items) {
       if (!item.id || seen.has(item.id)) throw new Error("Warehouse pagination is incomplete. Refresh or contact your administrator.");
       seen.add(item.id);
-      result.push({
-        id: item.id,
-        label: item.code ? `${item.code} - ${item.name}` : item.name,
-        branchId: item.branchId,
-        ...(includeDisposition ? {
-          ...(item.purpose ? { purpose: item.purpose } : {}),
-          ...(item.stockDisposition ? { stockDisposition: item.stockDisposition } : {}),
-        } : {}),
-        ...(includeTransferEligibility ? (() => {
-          const named = { ...item, name: item.code ? `${item.code} - ${item.name}` : item.name };
-          const issue = transferSourceIssue(named);
-          const target = transferTargetIssue(named);
-          return {
-            ...(issue ? { transferSourceBlock: issue.label, transferSourceIssue: issue } : {}),
-            ...(target ? { transferTargetIssue: target } : {}),
-          };
-        })() : {}),
-      });
+      result.push(item);
     }
     if (payload.items.length < 50) return result;
   }
