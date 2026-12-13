@@ -357,7 +357,7 @@ function ReceiptLine({
           onChange={(event) => onChange({ date: event.target.value, error: undefined })}
         />
       </TableCell>
-      <TableCell className="min-w-[160px]">
+      <TableCell className="w-36 max-w-[9rem]">
         <AsyncSearchableSelect
           value={row.customerId}
           onValueChange={clearCustomerMatch}
@@ -395,7 +395,7 @@ function ReceiptLine({
           onChange={(event) => onChange({ reference: event.target.value, dirty: false, matching: Number(row.amount) > 0, error: undefined })}
         />
       </TableCell>
-      <TableCell className="min-w-[120px]">
+      <TableCell className="w-28 max-w-[7rem]">
         <Input
           aria-label={`Description ${index + 1}`}
           className={cellInput}
@@ -656,10 +656,10 @@ export function ReceiptCollectionGrid({ payout = false }: { payout?: boolean }) 
             <TableRow className="[&_th]:h-7 [&_th]:px-1.5 [&_th]:py-1 [&_th]:text-[11px] [&_th]:font-medium [&_th]:normal-case [&_th]:tracking-normal">
               <TableHead className="w-8">#</TableHead>
               <TableHead className="w-[7.5rem]">Date</TableHead>
-              <TableHead>Account</TableHead>
+              <TableHead className="w-36">Account</TableHead>
               <TableHead className="w-28">Method</TableHead>
               <TableHead className="w-32">Reference</TableHead>
-              <TableHead>Description</TableHead>
+              <TableHead className="w-28">Description</TableHead>
               <TableHead className="w-28">{payout ? "Payment" : "Deposit"}</TableHead>
               <TableHead className="w-14" />
             </TableRow>
