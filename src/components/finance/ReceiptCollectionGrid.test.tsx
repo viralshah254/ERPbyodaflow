@@ -49,12 +49,12 @@ async function settleSilentMatch(previewApi: typeof previewApSettlementApi | typ
   });
 }
 
-async function fillLine() {
+async function fillPayoutLine() {
   fireEvent.change(screen.getByLabelText("Bank"), { target: { value: "bank" } });
   fireEvent.change(screen.getAllByLabelText("Supplier")[0], { target: { value: "supplier" } });
   fireEvent.change(screen.getByLabelText("Method 1"), { target: { value: "BANK_TRANSFER" } });
   fireEvent.change(screen.getByLabelText("Reference 1"), { target: { value: "UNRELATED-BANK-REF" } });
-  fireEvent.change(screen.getByLabelText("Amount 1"), { target: { value: "100" } });
+  fireEvent.change(screen.getByLabelText("Payment 1"), { target: { value: "100" } });
   await settleSilentMatch(previewApSettlementApi);
 }
 
@@ -63,7 +63,7 @@ describe("batch payouts", () => {
     render(<ReceiptCollectionGrid payout />);
     expect(screen.getAllByText("No suppliers found.").length).toBeGreaterThan(0);
     expect(screen.queryByText("No customers found.")).not.toBeInTheDocument();
-    await fillLine();
+    await fillPayoutLine();
     fireEvent.click(screen.getByRole("button", { name: "Post payouts" }));
     await waitFor(() =>
       expect(createBatchApPaymentApi).toHaveBeenCalledWith(
@@ -81,10 +81,10 @@ describe("batch payouts", () => {
   it("retains failed rows for correction and retry", async () => {
     vi.mocked(createBatchApPaymentApi).mockRejectedValueOnce(new Error("Bill balance changed"));
     render(<ReceiptCollectionGrid payout />);
-    await fillLine();
+    await fillPayoutLine();
     fireEvent.click(screen.getByRole("button", { name: "Post payouts" }));
     await screen.findByText("Bill balance changed");
-    expect(screen.getByLabelText("Amount 1")).toHaveValue(100);
+    expect(screen.getByLabelText("Payment 1")).toHaveValue(100);
     fireEvent.click(screen.getByRole("button", { name: "Post payouts" }));
     await waitFor(() => expect(createBatchApPaymentApi).toHaveBeenCalledTimes(2));
     const attempts = vi.mocked(createBatchApPaymentApi).mock.calls;
@@ -93,13 +93,13 @@ describe("batch payouts", () => {
   });
 });
 
-it("posts M-Pesa without a code and still auto-clears balances", async () => {
+it("posts M-Pesa deposit without a code and still auto-clears balances", async () => {
   render(<ReceiptCollectionGrid />);
   fireEvent.change(screen.getByLabelText("Bank"), { target: { value: "bank" } });
   fireEvent.change(screen.getAllByLabelText("Supplier")[0], { target: { value: "supplier" } });
   fireEvent.change(screen.getByLabelText("Method 1"), { target: { value: "MPESA" } });
   fireEvent.change(screen.getByLabelText("Description 1"), { target: { value: "Till receipt" } });
-  fireEvent.change(screen.getByLabelText("Amount 1"), { target: { value: "100" } });
+  fireEvent.change(screen.getByLabelText("Deposit 1"), { target: { value: "100" } });
   await settleSilentMatch(previewArSettlementApi);
   fireEvent.click(screen.getByRole("button", { name: "Post receipts" }));
   await waitFor(() =>
@@ -107,6 +107,7 @@ it("posts M-Pesa without a code and still auto-clears balances", async () => {
       expect.objectContaining({
         customerId: "supplier",
         amount: 100,
+        entrySide: "deposit",
         paymentMethod: "MPESA",
         memo: "Till receipt",
         allocations: [{ documentId: "bill", amount: 100 }],
@@ -114,6 +115,25 @@ it("posts M-Pesa without a code and still auto-clears balances", async () => {
     )
   );
   expect(vi.mocked(createArPaymentApi).mock.calls[0][0].mpesaTransactionNo).toBeUndefined();
+});
+
+it("posts a Payment line as a bank-out cancel for the same customer", async () => {
+  render(<ReceiptCollectionGrid />);
+  fireEvent.change(screen.getByLabelText("Bank"), { target: { value: "bank" } });
+  fireEvent.change(screen.getAllByLabelText("Supplier")[0], { target: { value: "supplier" } });
+  fireEvent.change(screen.getByLabelText("Method 1"), { target: { value: "CASH" } });
+  fireEvent.change(screen.getByLabelText("Payment 1"), { target: { value: "250" } });
+  fireEvent.click(screen.getByRole("button", { name: "Post receipts" }));
+  await waitFor(() =>
+    expect(createArPaymentApi).toHaveBeenCalledWith(
+      expect.objectContaining({
+        customerId: "supplier",
+        amount: 250,
+        entrySide: "payment",
+        allocations: [],
+      })
+    )
+  );
 });
 
 it("defaults each line date to today and keeps it editable", () => {
@@ -124,26 +144,25 @@ it("defaults each line date to today and keeps it editable", () => {
   expect(date).toHaveValue("2026-01-05");
 });
 
-it("adds several blank lines in one click", () => {
+it("adds a new line with ArrowDown from the last Deposit cell", () => {
   render(<ReceiptCollectionGrid />);
-  expect(screen.getAllByLabelText(/^Amount /)).toHaveLength(8);
-  fireEvent.change(screen.getByLabelText("Lines to add"), { target: { value: "3" } });
-  fireEvent.click(screen.getByRole("button", { name: "Add lines" }));
-  expect(screen.getAllByLabelText(/^Amount /)).toHaveLength(11);
+  expect(screen.getAllByLabelText(/^Deposit /)).toHaveLength(8);
+  fireEvent.keyDown(screen.getByLabelText("Deposit 8"), { key: "ArrowDown" });
+  expect(screen.getAllByLabelText(/^Deposit /)).toHaveLength(9);
 });
 
 it("opens the matching hint modal", async () => {
   render(<ReceiptCollectionGrid />);
   fireEvent.click(screen.getByRole("button", { name: "Matching" }));
-  expect(await screen.findByText("How invoice matching works")).toBeInTheDocument();
-  expect(screen.getByText(/match manually there/i)).toBeInTheDocument();
+  expect(await screen.findByText("Deposit, Payment, and matching")).toBeInTheDocument();
+  expect(screen.getByText(/cancel a mistaken deposit/i)).toBeInTheDocument();
 });
 
 it("keeps the draft in localStorage across remounts", async () => {
   const { unmount } = render(<ReceiptCollectionGrid />);
   fireEvent.change(screen.getByLabelText("Bank"), { target: { value: "bank" } });
   fireEvent.change(screen.getByLabelText("Reference 1"), { target: { value: "CHQ-99" } });
-  fireEvent.change(screen.getByLabelText("Amount 1"), { target: { value: "250" } });
+  fireEvent.change(screen.getByLabelText("Deposit 1"), { target: { value: "250" } });
   await act(async () => {
     await vi.advanceTimersByTimeAsync(300);
   });
@@ -152,5 +171,5 @@ it("keeps the draft in localStorage across remounts", async () => {
   render(<ReceiptCollectionGrid />);
   expect(screen.getByLabelText("Bank")).toHaveValue("bank");
   expect(screen.getByLabelText("Reference 1")).toHaveValue("CHQ-99");
-  expect(screen.getByLabelText("Amount 1")).toHaveValue(250);
+  expect(screen.getByLabelText("Deposit 1")).toHaveValue(250);
 });

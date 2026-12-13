@@ -308,6 +308,8 @@ export type FetchArPaymentsPageOpts = {
   cursor?: string;
   search?: string;
   partyId?: string;
+  dateFrom?: string;
+  dateTo?: string;
 };
 
 export type FetchArPaymentsPageResult = {
@@ -330,6 +332,8 @@ export async function fetchArPaymentsPageApi(
   }
   if (filters?.search?.trim()) params.set("search", filters.search.trim());
   if (filters?.partyId?.trim()) params.set("partyId", filters.partyId.trim());
+  if (filters?.dateFrom?.trim()) params.set("dateFrom", filters.dateFrom.trim());
+  if (filters?.dateTo?.trim()) params.set("dateTo", filters.dateTo.trim());
   const data = await apiRequest<{
     items: BackendPayment[];
     limit?: number;
@@ -553,6 +557,8 @@ export async function createArPaymentApi(body: {
   date?: string;
   bankAccountId?: string;
   paymentMethod?: "BANK_TRANSFER" | "CHEQUE" | "CASH" | "MPESA";
+  /** deposit = bank in (default); payment = bank out to cancel a mistaken deposit. */
+  entrySide?: "deposit" | "payment";
   mpesaTransactionNo?: string;
   reference?: string;
   memo?: string;
@@ -571,6 +577,7 @@ export async function createArPaymentApi(body: {
       date: body.date ?? todayNairobiYmd(),
       bankAccountId: body.bankAccountId,
       paymentMethod: body.paymentMethod,
+      entrySide: body.entrySide ?? "deposit",
       mpesaTransactionNo: body.mpesaTransactionNo,
       reference: body.reference,
       memo: body.memo,
@@ -599,6 +606,22 @@ export function downloadArReceiptPdfApi(
   return downloadFile(`/api/ar/payments/${encodeURIComponent(paymentId)}/pdf`, fileName, onNotAvailable);
 }
 
+/** Server CSV for AR receipts: org header, DD/MM/YYYY dates. Empty dates → current Nairobi month. */
+export function exportArPaymentsCsvApi(
+  fileName: string,
+  onNotAvailable: (message: string) => void,
+  filters?: { search?: string; partyId?: string; dateFrom?: string; dateTo?: string },
+): Promise<boolean> {
+  requireLiveApi("AR payments export");
+  const params = new URLSearchParams();
+  if (filters?.search?.trim()) params.set("search", filters.search.trim());
+  if (filters?.partyId?.trim()) params.set("partyId", filters.partyId.trim());
+  if (filters?.dateFrom?.trim()) params.set("dateFrom", filters.dateFrom.trim());
+  if (filters?.dateTo?.trim()) params.set("dateTo", filters.dateTo.trim());
+  const qs = params.toString();
+  return downloadFile(`/api/ar/payments/export${qs ? `?${qs}` : ""}`, fileName, onNotAvailable);
+}
+
 /** Receipt for a payment we made (general or supplier). Same Top Food look for every organisation. */
 export function downloadApPaymentReceiptPdfApi(
   paymentId: string,
@@ -616,10 +639,8 @@ export async function submitArPaymentApi(paymentId: string): Promise<{ id: strin
   });
 }
 
-export async function fetchApPaymentsApi(): Promise<APPaymentRow[]> {
-  requireLiveApi("AP payments");
-  const payload = await apiRequest<{ items: BackendPayment[] }>("/api/ap/payments");
-  return payload.items.map((item) => ({
+function mapApPaymentRow(item: BackendPayment): APPaymentRow {
+  return {
     id: item.id,
     number: item.number,
     date: typeof item.date === "string" ? item.date.slice(0, 10) : item.date,
@@ -644,7 +665,77 @@ export async function fetchApPaymentsApi(): Promise<APPaymentRow[]> {
       documentNumber: allocation.documentNumber,
       amount: allocation.amount,
     })),
-  }));
+  };
+}
+
+export type FetchApPaymentsPageOpts = {
+  limit?: number;
+  cursor?: string;
+  search?: string;
+  partyId?: string;
+  dateFrom?: string;
+  dateTo?: string;
+};
+
+export type FetchApPaymentsPageResult = {
+  items: APPaymentRow[];
+  limit: number;
+  offset: number;
+  hasMore: boolean;
+  nextCursor: string | null;
+};
+
+export async function fetchApPaymentsPageApi(
+  filters?: FetchApPaymentsPageOpts
+): Promise<FetchApPaymentsPageResult> {
+  requireLiveApi("AP payments");
+  const lim = filters?.limit != null ? Math.min(Math.max(filters.limit, 1), 100) : 25;
+  const params = new URLSearchParams();
+  params.set("limit", String(lim));
+  if (filters?.cursor != null && filters.cursor !== "") {
+    params.set("cursor", filters.cursor);
+  }
+  if (filters?.search?.trim()) params.set("search", filters.search.trim());
+  if (filters?.partyId?.trim()) params.set("partyId", filters.partyId.trim());
+  if (filters?.dateFrom?.trim()) params.set("dateFrom", filters.dateFrom.trim());
+  if (filters?.dateTo?.trim()) params.set("dateTo", filters.dateTo.trim());
+  const data = await apiRequest<{
+    items: BackendPayment[];
+    limit?: number;
+    offset?: number;
+    hasMore?: boolean;
+    nextCursor?: string | null;
+  }>("/api/ap/payments", { params });
+  const limit = typeof data.limit === "number" ? data.limit : lim;
+  const parsedOffset =
+    typeof data.offset === "number"
+      ? data.offset
+      : filters?.cursor != null && filters.cursor !== ""
+        ? Number(filters.cursor) || 0
+        : 0;
+  const items = (data.items ?? []).map(mapApPaymentRow);
+  const hasMore =
+    typeof data.hasMore === "boolean" ? data.hasMore : items.length === limit && limit > 0;
+  let nextCursor: string | null;
+  if (data.nextCursor !== undefined && data.nextCursor !== null && String(data.nextCursor) !== "") {
+    nextCursor = String(data.nextCursor);
+  } else if (hasMore) {
+    nextCursor = String(parsedOffset + items.length);
+  } else {
+    nextCursor = null;
+  }
+  return { items, limit, offset: parsedOffset, hasMore, nextCursor };
+}
+
+/** The newest supplier payments (500, or 2,000 for one supplier); page with fetchApPaymentsPageApi for more. */
+export async function fetchApPaymentsApi(partyId?: string): Promise<APPaymentRow[]> {
+  requireLiveApi("AP payments");
+  const params = new URLSearchParams();
+  if (partyId?.trim()) params.set("partyId", partyId.trim());
+  const payload = await apiRequest<{ items: BackendPayment[] }>("/api/ap/payments", { params });
+  return payload.items
+    .filter((item) => !partyId?.trim() || item.partyId === partyId.trim())
+    .map(mapApPaymentRow);
 }
 
 export type FetchApBillsPageOpts = {

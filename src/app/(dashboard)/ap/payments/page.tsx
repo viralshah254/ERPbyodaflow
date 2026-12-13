@@ -1,31 +1,51 @@
 "use client";
 
 import * as React from "react";
-import { LIST_PAGE_BODY_CLASS, LIST_PAGE_SHELL_CLASS, LIST_TABLE_SURFACE_CLASS, PageShell } from "@/components/layout/page-shell";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import {
+  LIST_PAGE_BODY_CLASS,
+  LIST_PAGE_SHELL_CLASS,
+  LIST_TABLE_SCROLL_BODY_CLASS,
+  LIST_TABLE_SURFACE_CLASS,
+  PageShell,
+} from "@/components/layout/page-shell";
 import { PageHeader } from "@/components/layout/page-header";
 import { DataTable } from "@/components/ui/data-table";
 import { DataTableToolbar } from "@/components/ui/data-table-toolbar";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { SkeletonDataTable } from "@/components/ui/skeleton";
+import { TableLinearProgress } from "@/components/ui/table-linear-progress";
+import { TablePagination } from "@/components/ui/table-pagination";
 import {
   Sheet,
   SheetContent,
   SheetDescription,
-  SheetFooter,
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
-import { Label } from "@/components/ui/label";
 import type { APPaymentRow } from "@/lib/types/ap";
-import { downloadApPaymentReceiptPdfApi, fetchApPaymentsApi } from "@/lib/api/payments";
+import { downloadApPaymentReceiptPdfApi, fetchApPaymentsPageApi } from "@/lib/api/payments";
 import { downloadCsv } from "@/lib/export/csv";
-import { formatNairobiDate } from "@/lib/format/nairobi-datetime";
+import { formatActivityExact, formatNairobiDate } from "@/lib/format/nairobi-datetime";
 import { formatMoney } from "@/lib/money";
 import { allocationLabel, allocationSummary } from "@/lib/finance/allocation-label";
+import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import * as Icons from "lucide-react";
-import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
 import { ReceiptCollectionGrid } from "@/components/finance/ReceiptCollectionGrid";
+
+const SEARCH_DEBOUNCE_MS = 400;
+const PAGE_SIZE_OPTIONS = [25, 50, 100] as const;
+
+function listDateLabel(ymd?: string): string {
+  if (!ymd) return "—";
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(ymd.trim());
+  return match ? `${match[3]}/${match[2]}/${match[1]}` : ymd;
+}
+
 function printReceipt(row: Pick<APPaymentRow, "id" | "number">) {
   void downloadApPaymentReceiptPdfApi(row.id, `${row.number}.pdf`, (message) => toast.error(message));
 }
@@ -33,15 +53,69 @@ function printReceipt(row: Pick<APPaymentRow, "id" | "number">) {
 export default function APPaymentsPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [search, setSearch] = React.useState("");
-  const [allRows, setAllRows] = React.useState<APPaymentRow[]>([]);
-  const [loading, setLoading] = React.useState(true);
+  const [searchInput, setSearchInput] = React.useState("");
+  const [debouncedSearch, setDebouncedSearch] = React.useState("");
+  const [dateFrom, setDateFrom] = React.useState("");
+  const [dateTo, setDateTo] = React.useState("");
+  const [pageOffset, setPageOffset] = React.useState(0);
+  const [pageSize, setPageSize] = React.useState<number>(25);
+  const [hasMore, setHasMore] = React.useState(false);
+  const [initialLoading, setInitialLoading] = React.useState(true);
+  const [fetching, setFetching] = React.useState(false);
+  const hasLoadedOnce = React.useRef(false);
+  const [payments, setPayments] = React.useState<APPaymentRow[]>([]);
   const [batchOpen, setBatchOpen] = React.useState(false);
   const [selectedPayment, setSelectedPayment] = React.useState<APPaymentRow | null>(null);
 
+  React.useEffect(() => {
+    const id = window.setTimeout(() => setDebouncedSearch(searchInput.trim()), SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(id);
+  }, [searchInput]);
+
+  const loadPage = React.useCallback(
+    async (offset: number) => {
+      const isFirstLoad = !hasLoadedOnce.current;
+      if (isFirstLoad) setInitialLoading(true);
+      else setFetching(true);
+      try {
+        const page = await fetchApPaymentsPageApi({
+          limit: pageSize,
+          cursor: String(offset),
+          search: debouncedSearch || undefined,
+          dateFrom: dateFrom || undefined,
+          dateTo: dateTo || undefined,
+        });
+        setPayments(page.items);
+        setPageOffset(page.offset);
+        setHasMore(page.hasMore);
+        hasLoadedOnce.current = true;
+      } catch (error) {
+        toast.error((error as Error).message || "Failed to load AP payments.");
+        setPayments([]);
+        setHasMore(false);
+      } finally {
+        setInitialLoading(false);
+        setFetching(false);
+      }
+    },
+    [dateFrom, dateTo, debouncedSearch, pageSize]
+  );
+
   const refreshPayments = React.useCallback(async () => {
-    setAllRows(await fetchApPaymentsApi());
-  }, []);
+    await loadPage(pageOffset);
+  }, [loadPage, pageOffset]);
+
+  React.useEffect(() => {
+    void loadPage(0);
+  }, [loadPage]);
+
+  const goToPreviousPage = React.useCallback(() => {
+    void loadPage(Math.max(0, pageOffset - pageSize));
+  }, [loadPage, pageOffset, pageSize]);
+
+  const goToNextPage = React.useCallback(() => {
+    void loadPage(pageOffset + pageSize);
+  }, [loadPage, pageOffset, pageSize]);
 
   React.useEffect(() => {
     if (searchParams.get("record") !== "1") return;
@@ -54,28 +128,6 @@ export default function APPaymentsPage() {
     router.replace(query ? `/ap/payments/pay?${query}` : "/ap/payments/pay");
   }, [router, searchParams]);
 
-  React.useEffect(() => {
-    setLoading(true);
-    fetchApPaymentsApi()
-      .then((payments) => {
-        setAllRows(payments);
-      })
-      .catch((error) => toast.error((error as Error).message || "Failed to load AP payments."))
-      .finally(() => setLoading(false));
-  }, []);
-
-  const filtered = React.useMemo(() => {
-    if (!search.trim()) return allRows;
-    const q = search.trim().toLowerCase();
-    return allRows.filter(
-      (r) =>
-        r.number.toLowerCase().includes(q) ||
-        r.party.toLowerCase().includes(q) ||
-        (r.chequeNumber ?? "").toLowerCase().includes(q) ||
-        (r.releasedBy ?? "").toLowerCase().includes(q)
-    );
-  }, [allRows, search]);
-
   const columns = React.useMemo(
     () => [
       {
@@ -84,9 +136,31 @@ export default function APPaymentsPage() {
         accessor: (r: APPaymentRow) => <span className="font-medium">{r.number}</span>,
         sticky: true,
       },
-      { id: "date", header: "Date", accessor: (r: APPaymentRow) => formatNairobiDate(r.date), sortValue: (r: APPaymentRow) => r.date.slice(0, 10) },
-      { id: "chequeNumber", header: "Cheque", accessor: (r: APPaymentRow) => r.chequeNumber || "—" },
-      { id: "chequeDate", header: "Cheque date", accessor: (r: APPaymentRow) => (r.chequeDate ? formatNairobiDate(r.chequeDate) : "—"), sortValue: (r: APPaymentRow) => r.chequeDate ?? null },
+      {
+        id: "date",
+        header: "Date",
+        accessor: (r: APPaymentRow) => {
+          const label = listDateLabel(r.date);
+          const exact = formatActivityExact(r.date);
+          return (
+            <span className="whitespace-nowrap text-muted-foreground" title={exact || undefined}>
+              {label}
+            </span>
+          );
+        },
+        sortValue: (r: APPaymentRow) => r.date.slice(0, 10),
+      },
+      {
+        id: "chequeNumber",
+        header: "Cheque",
+        accessor: (r: APPaymentRow) => r.chequeNumber || "—",
+      },
+      {
+        id: "chequeDate",
+        header: "Cheque date",
+        accessor: (r: APPaymentRow) => (r.chequeDate ? listDateLabel(r.chequeDate) : "—"),
+        sortValue: (r: APPaymentRow) => r.chequeDate ?? null,
+      },
       { id: "party", header: "Paid to", accessor: "party" as keyof APPaymentRow },
       {
         id: "settled",
@@ -96,25 +170,27 @@ export default function APPaymentsPage() {
           if (r.counterAccountName) return r.counterAccountName;
           const summary = allocationSummary(r.allocations);
           return (
-            <span className="block max-w-[18rem] truncate" title={summary.full || undefined}>
+            <span className="block max-w-[12rem] truncate" title={summary.full || undefined}>
               {summary.text}
             </span>
           );
         },
       },
-      { id: "releasedBy", header: "Released by", accessor: (r: APPaymentRow) => r.releasedBy || "—" },
+      {
+        id: "releasedBy",
+        header: "Released by",
+        accessor: (r: APPaymentRow) => r.releasedBy || "—",
+      },
       {
         id: "amount",
         header: "Amount",
-        accessor: (r: APPaymentRow) => formatMoney(r.amount, "KES"),
+        accessor: (r: APPaymentRow) => formatMoney(r.amount, r.currency || "KES"),
       },
       {
         id: "status",
         header: "Status",
         accessor: (r: APPaymentRow) => (
-          <span className="rounded bg-muted px-2 py-0.5 text-xs font-medium">
-            {r.status}
-          </span>
+          <span className="rounded bg-muted px-1.5 py-0 text-[11px] font-medium leading-5">{r.status}</span>
         ),
       },
       {
@@ -125,12 +201,12 @@ export default function APPaymentsPage() {
             <Button
               variant="ghost"
               size="sm"
+              className="h-6 px-1.5 text-[11px]"
               onClick={(event) => {
                 event.stopPropagation();
                 printReceipt(r);
               }}
             >
-              <Icons.Printer className="mr-1.5 h-3.5 w-3.5" aria-hidden />
               Receipt
             </Button>
           ) : null,
@@ -139,11 +215,25 @@ export default function APPaymentsPage() {
     []
   );
 
+  const handleExport = () => {
+    void downloadCsv(
+      `ap-payments-${new Date().toISOString().slice(0, 10)}.csv`,
+      payments.map((row) => ({
+        number: row.number,
+        date: row.date,
+        supplier: row.party,
+        amount: row.amount,
+        status: row.status,
+      }))
+    );
+  };
+
   return (
     <PageShell className={LIST_PAGE_SHELL_CLASS}>
       <PageHeader
         title="AP Payments"
-        description="Payments to suppliers"
+        dense
+        titleClassName="text-base sm:text-lg"
         breadcrumbs={[
           { label: "Finance", href: "/finance" },
           { label: "AP Payments" },
@@ -151,17 +241,19 @@ export default function APPaymentsPage() {
         sticky
         showCommandHint
         actions={
-          <div className="flex gap-2">
-            <Button variant="outline" size="sm" asChild>
+          <div className="flex flex-wrap items-center gap-1.5 [@container_(min-width:40rem)]:flex-nowrap">
+            <Button variant="outline" size="sm" className="h-8 shrink-0" asChild>
               <Link href="/ap/bills">
-                <Icons.FileText className="mr-2 h-4 w-4" />
+                <Icons.FileText className="mr-1.5 h-3.5 w-3.5" />
                 AP Bills
               </Link>
             </Button>
-            <Button onClick={() => setBatchOpen(true)}>Batch payouts</Button>
-            <Button asChild>
+            <Button size="sm" className="h-8 shrink-0" variant="outline" onClick={() => setBatchOpen(true)}>
+              Batch payouts
+            </Button>
+            <Button size="sm" className="h-8 shrink-0" asChild>
               <Link href="/ap/payments/pay">
-                <Icons.Plus className="mr-2 h-4 w-4" />
+                <Icons.Plus className="mr-1.5 h-3.5 w-3.5" />
                 Pay suppliers
               </Link>
             </Button>
@@ -169,40 +261,93 @@ export default function APPaymentsPage() {
         }
       />
       <div className={LIST_PAGE_BODY_CLASS}>
-        <DataTableToolbar className="shrink-0"
-          searchPlaceholder="Search by number, supplier..."
-          searchValue={search}
-          onSearchChange={setSearch}
-          onExport={() =>
-            downloadCsv(
-              `ap-payments-${new Date().toISOString().slice(0, 10)}.csv`,
-              filtered.map((row) => ({
-                number: row.number,
-                date: row.date,
-                supplier: row.party,
-                amount: row.amount,
-                status: row.status,
-              }))
-            )
+        <DataTableToolbar
+          className="shrink-0 gap-2 p-2"
+          searchPlaceholder="Search number, supplier…"
+          searchValue={searchInput}
+          onSearchChange={setSearchInput}
+          actions={
+            <>
+              <label className="flex h-8 items-center gap-1 text-xs text-muted-foreground">
+                <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">From</span>
+                <Input
+                  type="date"
+                  aria-label="Paid from"
+                  value={dateFrom}
+                  onChange={(e) => setDateFrom(e.target.value)}
+                  className="h-8 w-[8.5rem] px-2 text-xs"
+                />
+              </label>
+              <label className="flex h-8 items-center gap-1 text-xs text-muted-foreground">
+                <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">to</span>
+                <Input
+                  type="date"
+                  aria-label="Paid to"
+                  value={dateTo}
+                  onChange={(e) => setDateTo(e.target.value)}
+                  className="h-8 w-[8.5rem] px-2 text-xs"
+                />
+              </label>
+            </>
           }
+          onExport={handleExport}
         />
-        <div className={LIST_TABLE_SURFACE_CLASS}>
-          <DataTable<APPaymentRow>
-            data={filtered}
-            columns={columns}
-            emptyMessage="No payments yet."
-            onRowClick={(row) => setSelectedPayment(row)}
-            scrollMode="fill"
-            size="comfortable"
-            className="min-h-0 flex-1 border-0" searchable={false}
+        {initialLoading ? (
+          <SkeletonDataTable
+            rows={pageSize}
+            columnWidths={["w-24", "w-20", "w-20", "w-24", "w-36", "w-28", "w-24", "w-24", "w-20", "w-16"]}
           />
-        </div>
-        {loading ? <p className="text-sm text-muted-foreground">Loading AP payments...</p> : null}
+        ) : (
+          <div className={LIST_TABLE_SURFACE_CLASS}>
+            <TableLinearProgress active={fetching} />
+            <div
+              className={cn(
+                LIST_TABLE_SCROLL_BODY_CLASS,
+                fetching && "pointer-events-none opacity-60",
+              )}
+            >
+              <DataTable<APPaymentRow>
+                dataScope="page"
+                data={payments}
+                columns={columns}
+                emptyMessage="No payments yet."
+                onRowClick={(row) => setSelectedPayment(row)}
+                scrollMode="fill"
+                size="dense"
+                className="min-h-0 flex-1 border-0 shadow-none"
+                searchable={false}
+              />
+            </div>
+          </div>
+        )}
+        <TablePagination
+          className="shrink-0"
+          pageOffset={pageOffset}
+          pageSize={pageSize}
+          itemCount={initialLoading ? 0 : payments.length}
+          hasMore={hasMore}
+          loading={initialLoading}
+          busy={fetching}
+          entityLabel="payments"
+          onPrevious={goToPreviousPage}
+          onNext={goToNextPage}
+          pageSizeOptions={[...PAGE_SIZE_OPTIONS]}
+          onPageSizeChange={setPageSize}
+        />
       </div>
 
-      <Sheet open={batchOpen} onOpenChange={(open) => { setBatchOpen(open); if (!open) void refreshPayments(); }}>
+      <Sheet
+        open={batchOpen}
+        onOpenChange={(open) => {
+          setBatchOpen(open);
+          if (!open) void refreshPayments();
+        }}
+      >
         <SheetContent side="right" className="flex w-full flex-col sm:w-[1200px] sm:max-w-[95vw]">
-          <SheetHeader><SheetTitle>Batch payouts</SheetTitle><SheetDescription>Enter multiple supplier payments and review the invoices each payment settles.</SheetDescription></SheetHeader>
+          <SheetHeader>
+            <SheetTitle>Batch payouts</SheetTitle>
+            <SheetDescription>Enter multiple supplier payments and review the invoices each payment settles.</SheetDescription>
+          </SheetHeader>
           <ReceiptCollectionGrid payout />
         </SheetContent>
       </Sheet>
@@ -213,9 +358,7 @@ export default function APPaymentsPage() {
             <>
               <SheetHeader>
                 <SheetTitle>{selectedPayment.number}</SheetTitle>
-                <SheetDescription>
-                  Supplier payment details and linked bills
-                </SheetDescription>
+                <SheetDescription>Supplier payment details and linked bills</SheetDescription>
               </SheetHeader>
               {selectedPayment.status === "POSTED" || selectedPayment.status === "ALLOCATED" ? (
                 <Button className="mt-4" onClick={() => printReceipt(selectedPayment)}>
@@ -239,7 +382,7 @@ export default function APPaymentsPage() {
                   </div>
                   <div>
                     <p className="text-muted-foreground">Amount</p>
-                    <p className="font-medium">{formatMoney(selectedPayment.amount, "KES")}</p>
+                    <p className="font-medium">{formatMoney(selectedPayment.amount, selectedPayment.currency || "KES")}</p>
                   </div>
                   {selectedPayment.paymentMethod ? (
                     <div>
@@ -250,13 +393,13 @@ export default function APPaymentsPage() {
                   {selectedPayment.appliedAmount != null ? (
                     <div>
                       <p className="text-muted-foreground">Applied</p>
-                      <p className="font-medium">{formatMoney(selectedPayment.appliedAmount, "KES")}</p>
+                      <p className="font-medium">{formatMoney(selectedPayment.appliedAmount, selectedPayment.currency || "KES")}</p>
                     </div>
                   ) : null}
                   {selectedPayment.openAmount != null ? (
                     <div>
                       <p className="text-muted-foreground">Open</p>
-                      <p className="font-medium">{formatMoney(selectedPayment.openAmount, "KES")}</p>
+                      <p className="font-medium">{formatMoney(selectedPayment.openAmount, selectedPayment.currency || "KES")}</p>
                     </div>
                   ) : null}
                 </div>
@@ -270,16 +413,18 @@ export default function APPaymentsPage() {
                       </div>
                     ) : (
                       (selectedPayment.allocations ?? []).map((allocation) => (
-                        <div key={`${allocation.documentId}-${allocation.amount}`} className="flex items-center justify-between gap-3 p-3 text-sm">
+                        <div
+                          key={`${allocation.documentId}-${allocation.amount}`}
+                          className="flex items-center justify-between gap-3 p-3 text-sm"
+                        >
                           <div className="min-w-0">
-                            <p className="font-medium truncate">
-                              {allocationLabel(allocation)}
-                            </p>
+                            <p className="font-medium truncate">{allocationLabel(allocation)}</p>
                             <p className="text-xs text-muted-foreground">
-                              Allocated {formatMoney(allocation.amount, "KES")}
+                              Allocated {formatMoney(allocation.amount, selectedPayment.currency || "KES")}
                             </p>
                           </div>
-                          {(allocation.documentType === "bill" || !allocation.documentType) && !allocation.documentId.startsWith("opening:") ? (
+                          {(allocation.documentType === "bill" || !allocation.documentType) &&
+                          !allocation.documentId.startsWith("opening:") ? (
                             <Button variant="outline" size="sm" asChild>
                               <Link href={`/docs/bill/${allocation.documentId}`}>
                                 <Icons.FileText className="mr-2 h-4 w-4" />

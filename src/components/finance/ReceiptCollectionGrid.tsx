@@ -33,7 +33,10 @@ type ReceiptRow = {
   method: ReceiptMethod;
   reference: string;
   description: string;
-  amount: string;
+  /** Bank in (normal receipt). Mutually exclusive with payment on AR rows. */
+  deposit: string;
+  /** Bank out (cancel a mistaken deposit for the same customer). */
+  payment: string;
   invoices: ArOpenItem[];
   creditNotes: ArOpenItem[];
   invoiceAmounts: Record<string, number>;
@@ -73,7 +76,8 @@ function blankRow(): ReceiptRow {
     method: "CHEQUE",
     reference: "",
     description: "",
-    amount: "",
+    deposit: "",
+    payment: "",
     invoices: [],
     creditNotes: [],
     invoiceAmounts: {},
@@ -98,7 +102,20 @@ function freshRows(): ReceiptRow[] {
 }
 
 function rowTouched(row: ReceiptRow): boolean {
-  return Boolean(row.customerId || row.amount.trim() || row.reference.trim() || row.description.trim());
+  return Boolean(
+    row.customerId || row.deposit.trim() || row.payment.trim() || row.reference.trim() || row.description.trim()
+  );
+}
+
+function rowEntry(row: ReceiptRow): { side: "deposit" | "payment"; amount: number } | null {
+  const deposit = Number(row.deposit);
+  const payment = Number(row.payment);
+  const hasDeposit = Number.isFinite(deposit) && deposit > 0;
+  const hasPayment = Number.isFinite(payment) && payment > 0;
+  if (hasDeposit && hasPayment) return null;
+  if (hasDeposit) return { side: "deposit", amount: deposit };
+  if (hasPayment) return { side: "payment", amount: payment };
+  return null;
 }
 
 type ReceiptDraftLine = {
@@ -109,11 +126,12 @@ type ReceiptDraftLine = {
   method: ReceiptMethod;
   reference: string;
   description: string;
-  amount: string;
+  deposit: string;
+  payment: string;
 };
 
 type ReceiptDraft = {
-  v: 1;
+  v: 2;
   bankAccountId: string;
   addCount: string;
   rows: ReceiptDraftLine[];
@@ -132,13 +150,15 @@ function draftLineFromRow(row: ReceiptRow): ReceiptDraftLine {
     method: row.method,
     reference: row.reference,
     description: row.description,
-    amount: row.amount,
+    deposit: row.deposit,
+    payment: row.payment,
   };
 }
 
-function rowFromDraftLine(line: ReceiptDraftLine): ReceiptRow {
+function rowFromDraftLine(line: ReceiptDraftLine & { amount?: string }): ReceiptRow {
   const base = blankRow();
   const method = METHODS.some((item) => item.id === line.method) ? line.method : base.method;
+  const legacyAmount = typeof line.amount === "string" ? line.amount : "";
   return {
     ...base,
     id: line.id || newId(),
@@ -148,7 +168,8 @@ function rowFromDraftLine(line: ReceiptDraftLine): ReceiptRow {
     method,
     reference: typeof line.reference === "string" ? line.reference : "",
     description: typeof line.description === "string" ? line.description : "",
-    amount: typeof line.amount === "string" ? line.amount : "",
+    deposit: typeof line.deposit === "string" ? line.deposit : legacyAmount,
+    payment: typeof line.payment === "string" ? line.payment : "",
   };
 }
 
@@ -157,10 +178,10 @@ function readReceiptDraft(payout: boolean): ReceiptDraft | null {
   try {
     const raw = window.localStorage.getItem(draftStorageKey(payout));
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<ReceiptDraft>;
-    if (parsed?.v !== 1 || !Array.isArray(parsed.rows) || parsed.rows.length === 0) return null;
+    const parsed = JSON.parse(raw) as Partial<ReceiptDraft> & { v?: number };
+    if ((parsed?.v !== 1 && parsed?.v !== 2) || !Array.isArray(parsed.rows) || parsed.rows.length === 0) return null;
     return {
-      v: 1,
+      v: 2,
       bankAccountId: typeof parsed.bankAccountId === "string" ? parsed.bankAccountId : "",
       addCount: typeof parsed.addCount === "string" && parsed.addCount.trim() ? parsed.addCount : "5",
       rows: parsed.rows.slice(0, 200).map((line) => draftLineFromRow(rowFromDraftLine(line as ReceiptDraftLine))),
@@ -179,14 +200,17 @@ function writeReceiptDraft(
     const rows = draft.rows.map(draftLineFromRow);
     const meaningful =
       Boolean(draft.bankAccountId) ||
-      rows.some((row) => row.customerId || row.amount.trim() || row.reference.trim() || row.description.trim()) ||
+      rows.some(
+        (row) =>
+          row.customerId || row.deposit.trim() || row.payment.trim() || row.reference.trim() || row.description.trim()
+      ) ||
       rows.length !== 8;
     if (!meaningful) {
       window.localStorage.removeItem(draftStorageKey(payout));
       return;
     }
     const payload: ReceiptDraft = {
-      v: 1,
+      v: 2,
       bankAccountId: draft.bankAccountId,
       addCount: draft.addCount,
       rows,
@@ -226,8 +250,12 @@ function referencePlaceholder(method: ReceiptMethod): string {
 function rowProblem(row: ReceiptRow, payout: boolean): string | null {
   if (!row.customerId) return payout ? "Select a supplier." : "Select a customer.";
   if (!row.date) return "Enter the date.";
-  const amount = Number(row.amount);
-  if (!Number.isFinite(amount) || amount <= 0) return payout ? "Enter the amount paid." : "Enter the amount received.";
+  const entry = rowEntry(row);
+  if (!entry) {
+    if (row.deposit.trim() && row.payment.trim()) return "Enter either Deposit or Payment on a line, not both.";
+    return payout ? "Enter the amount paid." : "Enter a Deposit or Payment amount.";
+  }
+  if (payout && entry.side !== "payment") return "Enter the amount paid.";
   if (row.method === "CHEQUE" && !row.reference.trim()) {
     return "Enter the cheque number.";
   }
@@ -238,7 +266,7 @@ function ReceiptLine({
   row,
   index,
   onChange,
-  onAmountEnter,
+  onAdvanceLine,
   openCustomer,
   onRemove,
   payout,
@@ -246,11 +274,16 @@ function ReceiptLine({
   row: ReceiptRow;
   index: number;
   onChange: (patch: Partial<ReceiptRow>) => void;
-  onAmountEnter: () => void;
+  onAdvanceLine: () => void;
   openCustomer: boolean;
   onRemove: () => void;
   payout: boolean;
 }) {
+  const onMoneyKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== "Enter" && event.key !== "ArrowDown") return;
+    event.preventDefault();
+    onAdvanceLine();
+  };
   const onChangeRef = React.useRef(onChange);
   onChangeRef.current = onChange;
   const dirtyRef = React.useRef(row.dirty);
@@ -286,15 +319,22 @@ function ReceiptLine({
   }, [row.customerId, row.id, row.loadRevision, payout]);
 
   React.useEffect(() => {
-    const amount = Number(row.amount);
-    if (!row.customerId || row.dirty || !Number.isFinite(amount) || amount <= 0) return;
+    const entry = rowEntry(row);
+    // Only auto-match deposits (and AP payout amounts). Payment-out restores AR without invoice matching.
+    const matchAmount =
+      payout && entry?.side === "payment"
+        ? entry.amount
+        : !payout && entry?.side === "deposit"
+          ? entry.amount
+          : 0;
+    if (!row.customerId || row.dirty || matchAmount <= 0) return;
     let cancelled = false;
     const handle = window.setTimeout(() => {
       const references = referenceTokens(row.reference);
       onChangeRef.current({ matching: true, matchReady: false });
       (payout ? previewApSettlementApi : previewArSettlementApi)({
         partyId: row.customerId,
-        amount,
+        amount: matchAmount,
         ...(references.length ? { reference: row.reference.trim(), references } : {}),
       })
         .then((preview) => {
@@ -326,7 +366,7 @@ function ReceiptLine({
       cancelled = true;
       window.clearTimeout(handle);
     };
-  }, [row.customerId, row.amount, row.reference, row.dirty, row.id, row.loadRevision, payout]);
+  }, [row.customerId, row.deposit, row.payment, row.reference, row.dirty, row.id, row.loadRevision, payout]);
 
   const clearCustomerMatch = (customerId: string) => {
     if (customerId === row.customerId) return;
@@ -392,7 +432,14 @@ function ReceiptLine({
           className={cellInput}
           placeholder={referencePlaceholder(row.method)}
           value={row.reference}
-          onChange={(event) => onChange({ reference: event.target.value, dirty: false, matching: Number(row.amount) > 0, error: undefined })}
+          onChange={(event) =>
+            onChange({
+              reference: event.target.value,
+              dirty: false,
+              matching: Number(row.deposit) > 0 || (payout && Number(row.payment) > 0),
+              error: undefined,
+            })
+          }
         />
       </TableCell>
       <TableCell className="w-28 max-w-[7rem]">
@@ -404,32 +451,58 @@ function ReceiptLine({
           onChange={(event) => onChange({ description: event.target.value, error: undefined })}
         />
       </TableCell>
-      <TableCell className="w-28">
+      {!payout ? (
+        <TableCell className="w-24">
+          <Input
+            aria-label={`Deposit ${index + 1}`}
+            type="number"
+            min="0"
+            step="0.01"
+            className={cellInput}
+            placeholder="Deposit"
+            value={row.deposit}
+            onChange={(event) => {
+              const next = event.target.value;
+              const amount = Number(next);
+              const cleared = !Number.isFinite(amount) || amount <= 0;
+              onChange({
+                deposit: next,
+                payment: next.trim() ? "" : row.payment,
+                dirty: false,
+                error: undefined,
+                matching: !cleared,
+                ...(cleared ? { invoiceAmounts: {}, creditApplications: [], matchLabels: [], matching: false } : {}),
+              });
+            }}
+            onKeyDown={onMoneyKeyDown}
+          />
+        </TableCell>
+      ) : null}
+      <TableCell className="w-24">
         <Input
-          aria-label={`Amount ${index + 1}`}
+          aria-label={`Payment ${index + 1}`}
           type="number"
           min="0"
           step="0.01"
           className={cellInput}
-          placeholder="Deposit"
-          value={row.amount}
+          placeholder="Payment"
+          value={row.payment}
           onChange={(event) => {
             const next = event.target.value;
             const amount = Number(next);
             const cleared = !Number.isFinite(amount) || amount <= 0;
             onChange({
-              amount: next,
+              payment: next,
+              deposit: !payout && next.trim() ? "" : row.deposit,
               dirty: false,
               error: undefined,
-              matching: !cleared,
-              ...(cleared ? { invoiceAmounts: {}, creditApplications: [], matchLabels: [], matching: false } : {}),
+              matching: payout ? !cleared : false,
+              ...(cleared || !payout
+                ? { invoiceAmounts: {}, creditApplications: [], matchLabels: [], matching: false, matchReady: false }
+                : {}),
             });
           }}
-          onKeyDown={(event) => {
-            if (event.key !== "Enter") return;
-            event.preventDefault();
-            onAmountEnter();
-          }}
+          onKeyDown={onMoneyKeyDown}
         />
       </TableCell>
       <TableCell className="w-14">
@@ -444,7 +517,14 @@ function ReceiptLine({
               size="sm"
               variant="ghost"
               className="h-6 px-1 text-[11px]"
-              onClick={() => onChange({ loadRevision: row.loadRevision + 1, dirty: false, matching: Number(row.amount) > 0, error: undefined })}
+              onClick={() =>
+                onChange({
+                  loadRevision: row.loadRevision + 1,
+                  dirty: false,
+                  matching: Number(row.deposit) > 0 || (payout && Number(row.payment) > 0),
+                  error: undefined,
+                })
+              }
             >
               Retry
             </Button>
@@ -466,7 +546,6 @@ export function ReceiptCollectionGrid({ payout = false }: { payout?: boolean }) 
   const [posting, setPosting] = React.useState(false);
   const [focusRowId, setFocusRowId] = React.useState<string | null>(null);
   const [matchHintOpen, setMatchHintOpen] = React.useState(false);
-  const [addCount, setAddCount] = React.useState(() => restored?.addCount ?? "5");
   const skipNextDraftSave = React.useRef(Boolean(restored));
 
   React.useEffect(() => {
@@ -486,47 +565,49 @@ export function ReceiptCollectionGrid({ payout = false }: { payout?: boolean }) 
       return;
     }
     const handle = window.setTimeout(() => {
-      writeReceiptDraft(payout, { bankAccountId, addCount, rows });
+      writeReceiptDraft(payout, { bankAccountId, addCount: "5", rows });
     }, 250);
     return () => window.clearTimeout(handle);
-  }, [payout, bankAccountId, addCount, rows]);
+  }, [payout, bankAccountId, rows]);
 
   const updateRow = (id: string, patch: Partial<ReceiptRow>) => {
     setRows((current) => current.map((row) => {
       if (row.id !== id) return row;
       const changedMatch =
         (patch.customerId !== undefined && patch.customerId !== row.customerId) ||
-        (patch.amount !== undefined && patch.amount !== row.amount) ||
+        (patch.deposit !== undefined && patch.deposit !== row.deposit) ||
+        (patch.payment !== undefined && patch.payment !== row.payment) ||
         (patch.reference !== undefined && patch.reference !== row.reference);
       return { ...row, ...(changedMatch ? { matchReady: false } : {}), ...patch };
     }));
   };
 
   const startNextLine = (row: ReceiptRow) => {
-    if (!rowTouched(row)) return;
     const index = rows.findIndex((item) => item.id === row.id);
     const following = index >= 0 ? rows[index + 1] : undefined;
-    if (following && !rowTouched(following)) {
+    if (following) {
       setFocusRowId(following.id);
       return;
     }
+    // Last row: ↓ or Enter inserts a new blank line (cashbook-style).
     const next = blankRow();
-    setRows((current) => {
-      const at = current.findIndex((item) => item.id === row.id);
-      if (at < 0) return [...current, next];
-      const copy = [...current];
-      copy.splice(at + 1, 0, next);
-      return copy;
-    });
+    setRows((current) => [...current, next]);
     setFocusRowId(next.id);
   };
 
-  const batchTotal = sumAmounts(
-    rows.filter(rowTouched).map((row) => {
-      const amount = Number(row.amount);
-      return Number.isFinite(amount) ? amount : 0;
+  const depositTotal = sumAmounts(
+    rows.map((row) => {
+      const amount = Number(row.deposit);
+      return Number.isFinite(amount) && amount > 0 ? amount : 0;
     })
   );
+  const paymentTotal = sumAmounts(
+    rows.map((row) => {
+      const amount = Number(row.payment);
+      return Number.isFinite(amount) && amount > 0 ? amount : 0;
+    })
+  );
+  const batchTotal = roundMoney(depositTotal - paymentTotal);
 
   const postBatch = async () => {
     const ready = rows.filter(rowTouched);
@@ -548,23 +629,26 @@ export function ReceiptCollectionGrid({ payout = false }: { payout?: boolean }) 
         continue;
       }
       const problem = rowProblem(row, payout);
-      if (problem) {
+      const entry = rowEntry(row);
+      if (problem || !entry) {
         failed = true;
-        remaining.push({ ...row, error: problem });
+        remaining.push({ ...row, error: problem || "Enter a Deposit or Payment amount." });
         continue;
       }
       try {
         const reference = row.reference.trim();
         const description = row.description.trim();
-        // Prefer silent preview allocations when ready; otherwise post empty and let AR auto-clear open balances.
+        // Match allocations for AR deposits and AP payouts. AR Payment-out restores balance without invoice match.
+        const useMatchAllocations =
+          (payout && entry.side === "payment") || (!payout && entry.side === "deposit");
         const allocations =
-          row.matchReady && !row.dirty
+          useMatchAllocations && row.matchReady && !row.dirty
             ? Object.entries(row.invoiceAmounts)
                 .filter(([, value]) => value > 0)
                 .map(([documentId, value]) => ({ documentId, amount: roundMoney(value) }))
             : [];
         const creditNoteApplications =
-          row.matchReady && !row.dirty
+          useMatchAllocations && row.matchReady && !row.dirty
             ? row.creditApplications
                 .filter((line) => line.amount > 0)
                 .map((line) => ({
@@ -577,10 +661,11 @@ export function ReceiptCollectionGrid({ payout = false }: { payout?: boolean }) 
           ...(payout ? { payeeName: row.customer?.label ?? "" } : {}),
           clientRequestId: row.id,
           customerId: row.customerId,
-          amount: Number(row.amount),
+          amount: entry.amount,
           date: row.date,
           bankAccountId,
           paymentMethod: row.method,
+          ...(!payout ? { entrySide: entry.side } : {}),
           chequeNumber: row.method === "CHEQUE" ? reference : undefined,
           chequeDate: row.method === "CHEQUE" ? row.date : undefined,
           mpesaTransactionNo: row.method === "MPESA" ? reference || undefined : undefined,
@@ -603,7 +688,7 @@ export function ReceiptCollectionGrid({ payout = false }: { payout?: boolean }) 
     }
     setPosting(false);
     if (posted) {
-      toast.success(`${posted} ${payout ? "payout(s)" : "receipt(s)"} posted.`);
+      toast.success(`${posted} ${payout ? "payout(s)" : "line(s)"} posted.`);
     }
     if (failed) {
       const blanks = remaining.some((row) => !rowTouched(row)) ? remaining : [...remaining, blankRow()];
@@ -614,28 +699,37 @@ export function ReceiptCollectionGrid({ payout = false }: { payout?: boolean }) 
     setRows(freshRows());
   };
 
-  const addLines = () => {
-    const count = Math.max(1, Math.min(50, Number(addCount) || 1));
-    setRows((current) => [...current, ...blankRows(count)]);
-  };
-
   return (
     <fieldset disabled={posting} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3 sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <p className="text-xs text-muted-foreground">
-            Batch total <span className="font-medium text-foreground">{formatMoney(batchTotal, currency)}</span>
+            {payout ? (
+              <>
+                Batch total <span className="font-medium text-foreground">{formatMoney(paymentTotal, currency)}</span>
+              </>
+            ) : (
+              <>
+                Deposits <span className="font-medium text-foreground">{formatMoney(depositTotal, currency)}</span>
+                <span className="mx-1.5">·</span>
+                Payments <span className="font-medium text-foreground">{formatMoney(paymentTotal, currency)}</span>
+                <span className="mx-1.5">·</span>
+                Net <span className="font-medium text-foreground">{formatMoney(batchTotal, currency)}</span>
+              </>
+            )}
           </p>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 gap-1 px-1.5 text-xs text-muted-foreground"
-            onClick={() => setMatchHintOpen(true)}
-          >
-            <CircleHelp className="h-3.5 w-3.5" />
-            Matching
-          </Button>
+          {!payout ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 gap-1 px-1.5 text-xs text-muted-foreground"
+              onClick={() => setMatchHintOpen(true)}
+            >
+              <CircleHelp className="h-3.5 w-3.5" />
+              Matching
+            </Button>
+          ) : null}
         </div>
         <div className="flex min-w-0 items-center gap-1.5">
           <span className="shrink-0 text-[11px] text-muted-foreground">Bank</span>
@@ -660,7 +754,8 @@ export function ReceiptCollectionGrid({ payout = false }: { payout?: boolean }) 
               <TableHead className="w-28">Method</TableHead>
               <TableHead className="w-32">Reference</TableHead>
               <TableHead className="w-28">Description</TableHead>
-              <TableHead className="w-28">{payout ? "Payment" : "Deposit"}</TableHead>
+              {!payout ? <TableHead className="w-24">Deposit</TableHead> : null}
+              <TableHead className="w-24">Payment</TableHead>
               <TableHead className="w-14" />
             </TableRow>
           </TableHeader>
@@ -671,7 +766,7 @@ export function ReceiptCollectionGrid({ payout = false }: { payout?: boolean }) 
                 row={row}
                 index={index}
                 onChange={(patch) => updateRow(row.id, patch)}
-                onAmountEnter={() => startNextLine(row)}
+                onAdvanceLine={() => startNextLine(row)}
                 openCustomer={focusRowId === row.id}
                 payout={payout}
                 onRemove={() => setRows((current) => (current.length === 1 ? [blankRow()] : current.filter((item) => item.id !== row.id)))}
@@ -680,26 +775,8 @@ export function ReceiptCollectionGrid({ payout = false }: { payout?: boolean }) 
           </TableBody>
         </Table>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
-          <Input
-            aria-label="Lines to add"
-            type="number"
-            min={1}
-            max={50}
-            className="h-8 w-14 px-1.5 text-xs"
-            value={addCount}
-            onChange={(event) => setAddCount(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== "Enter") return;
-              event.preventDefault();
-              addLines();
-            }}
-          />
-          <Button type="button" variant="outline" size="sm" onClick={addLines}>
-            Add lines
-          </Button>
-        </div>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        <p className="mr-auto text-[11px] text-muted-foreground">↓ or Enter on Deposit/Payment adds the next line.</p>
         <Button type="button" size="sm" onClick={postBatch} disabled={posting}>
           {posting ? "Posting…" : payout ? "Post payouts" : "Post receipts"}
         </Button>
@@ -714,14 +791,17 @@ export function ReceiptCollectionGrid({ payout = false }: { payout?: boolean }) 
               "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95"
             )}
           >
-            <Dialog.Title className="text-base font-semibold">How invoice matching works</Dialog.Title>
+            <Dialog.Title className="text-base font-semibold">Deposit, Payment, and matching</Dialog.Title>
             <Dialog.Description asChild>
               <div className="space-y-2 text-sm text-muted-foreground">
                 <p>
-                  On post, each receipt is applied to that customer&apos;s open invoices automatically in the background. A matching reference is preferred when you enter one; otherwise open invoices are suggested and cleared in order.
+                  <strong className="font-medium text-foreground">Deposit</strong> puts money in the bank and clears that customer&apos;s open invoices automatically.
                 </p>
                 <p>
-                  You do not need to pick invoices here. If a receipt needs a different split later, open it from AR payments and match manually there.
+                  <strong className="font-medium text-foreground">Payment</strong> takes money out of the bank for the same customer — use it to cancel a mistaken deposit, then enter a Deposit for the correct customer.
+                </p>
+                <p>
+                  Put Deposit or Payment on a line, not both. Refine invoice splits later from AR payments if needed.
                 </p>
               </div>
             </Dialog.Description>
