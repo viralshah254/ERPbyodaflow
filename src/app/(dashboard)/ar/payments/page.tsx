@@ -156,7 +156,7 @@ export default function ARPaymentsPage() {
       if (value) next.set(key, value);
     }
     const query = next.toString();
-    router.replace(query ? `/ar/payments/receive?${query}` : "/ar/payments/receive");
+    router.replace(query ? `/ar/receipts?${query}` : "/ar/receipts");
   }, [router, searchParams]);
 
   const columns = React.useMemo(
@@ -368,15 +368,16 @@ export default function ARPaymentsPage() {
                 Reconcile cheques
               </Button>
             )}
-            <Button variant="outline" size="sm" className="h-8 shrink-0" asChild>
-              <Link href="/ar/receipts">Collect receipts AR</Link>
-            </Button>
-            {canRecord && (
+            {canRecord ? (
               <Button size="sm" className="h-8 shrink-0" asChild>
-                <Link href="/ar/payments/receive">
+                <Link href="/ar/receipts">
                   <Icons.Plus className="mr-1.5 h-3.5 w-3.5" />
-                  Receive
+                  Collect receipts
                 </Link>
+              </Button>
+            ) : (
+              <Button variant="outline" size="sm" className="h-8 shrink-0" asChild>
+                <Link href="/ar/receipts">Collect receipts</Link>
               </Button>
             )}
           </div>
