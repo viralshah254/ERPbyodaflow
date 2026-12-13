@@ -35,7 +35,6 @@ import { allocationLabel, allocationSummary } from "@/lib/finance/allocation-lab
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import * as Icons from "lucide-react";
-import { ReceiptCollectionGrid } from "@/components/finance/ReceiptCollectionGrid";
 
 const SEARCH_DEBOUNCE_MS = 400;
 const PAGE_SIZE_OPTIONS = [25, 50, 100] as const;
@@ -64,7 +63,6 @@ export default function APPaymentsPage() {
   const [fetching, setFetching] = React.useState(false);
   const hasLoadedOnce = React.useRef(false);
   const [payments, setPayments] = React.useState<APPaymentRow[]>([]);
-  const [batchOpen, setBatchOpen] = React.useState(false);
   const [selectedPayment, setSelectedPayment] = React.useState<APPaymentRow | null>(null);
 
   React.useEffect(() => {
@@ -100,10 +98,6 @@ export default function APPaymentsPage() {
     },
     [dateFrom, dateTo, debouncedSearch, pageSize]
   );
-
-  const refreshPayments = React.useCallback(async () => {
-    await loadPage(pageOffset);
-  }, [loadPage, pageOffset]);
 
   React.useEffect(() => {
     void loadPage(0);
@@ -248,9 +242,6 @@ export default function APPaymentsPage() {
                 AP Bills
               </Link>
             </Button>
-            <Button size="sm" className="h-8 shrink-0" variant="outline" onClick={() => setBatchOpen(true)}>
-              Batch payouts
-            </Button>
             <Button size="sm" className="h-8 shrink-0" asChild>
               <Link href="/ap/payments/pay">
                 <Icons.Plus className="mr-1.5 h-3.5 w-3.5" />
@@ -335,22 +326,6 @@ export default function APPaymentsPage() {
           onPageSizeChange={setPageSize}
         />
       </div>
-
-      <Sheet
-        open={batchOpen}
-        onOpenChange={(open) => {
-          setBatchOpen(open);
-          if (!open) void refreshPayments();
-        }}
-      >
-        <SheetContent side="right" className="flex w-full flex-col sm:w-[1200px] sm:max-w-[95vw]">
-          <SheetHeader>
-            <SheetTitle>Batch payouts</SheetTitle>
-            <SheetDescription>Enter multiple supplier payments and review the invoices each payment settles.</SheetDescription>
-          </SheetHeader>
-          <ReceiptCollectionGrid payout />
-        </SheetContent>
-      </Sheet>
 
       <Sheet open={!!selectedPayment} onOpenChange={(open) => !open && setSelectedPayment(null)}>
         <SheetContent side="right" className="w-full">

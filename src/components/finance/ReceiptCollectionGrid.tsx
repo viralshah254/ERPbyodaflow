@@ -178,8 +178,13 @@ function readReceiptDraft(payout: boolean): ReceiptDraft | null {
   try {
     const raw = window.localStorage.getItem(draftStorageKey(payout));
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<ReceiptDraft> & { v?: number };
-    if ((parsed?.v !== 1 && parsed?.v !== 2) || !Array.isArray(parsed.rows) || parsed.rows.length === 0) return null;
+    const parsed = JSON.parse(raw) as {
+      v?: number;
+      bankAccountId?: string;
+      addCount?: string;
+      rows?: unknown[];
+    };
+    if ((parsed.v !== 1 && parsed.v !== 2) || !Array.isArray(parsed.rows) || parsed.rows.length === 0) return null;
     return {
       v: 2,
       bankAccountId: typeof parsed.bankAccountId === "string" ? parsed.bankAccountId : "",
@@ -535,14 +540,46 @@ function ReceiptLine({
   );
 }
 
-export function ReceiptCollectionGrid({ payout = false }: { payout?: boolean }) {
+export type ReceiptCollectionPrefill = {
+  partyId: string;
+  partyName?: string;
+  amount?: number;
+  documentNumber?: string;
+};
+
+export function ReceiptCollectionGrid({
+  payout = false,
+  prefill = null,
+}: {
+  payout?: boolean;
+  /** Seeds the first blank line once (e.g. Pay suppliers from an open bill). */
+  prefill?: ReceiptCollectionPrefill | null;
+}) {
   const currency = useBaseCurrency();
   const restored = React.useMemo(() => readReceiptDraft(payout), [payout]);
   const [bankAccounts, setBankAccounts] = React.useState<Array<{ id: string; name: string }>>([]);
   const [bankAccountId, setBankAccountId] = React.useState(() => restored?.bankAccountId ?? "");
-  const [rows, setRows] = React.useState<ReceiptRow[]>(() =>
-    restored?.rows?.length ? restored.rows.map(rowFromDraftLine) : freshRows()
-  );
+  const [rows, setRows] = React.useState<ReceiptRow[]>(() => {
+    if (restored?.rows?.length) return restored.rows.map(rowFromDraftLine);
+    const seed = freshRows();
+    if (!prefill?.partyId) return seed;
+    const amount =
+      prefill.amount != null && Number.isFinite(prefill.amount) && prefill.amount > 0
+        ? String(prefill.amount)
+        : "";
+    const party: PartyLookupOption = {
+      id: prefill.partyId,
+      label: prefill.partyName?.trim() || prefill.partyId,
+    };
+    seed[0] = {
+      ...seed[0],
+      customerId: prefill.partyId,
+      customer: party,
+      description: prefill.documentNumber?.trim() || "",
+      ...(payout ? { payment: amount } : { deposit: amount }),
+    };
+    return seed;
+  });
   const [posting, setPosting] = React.useState(false);
   const [focusRowId, setFocusRowId] = React.useState<string | null>(null);
   const [matchHintOpen, setMatchHintOpen] = React.useState(false);
@@ -750,7 +787,7 @@ export function ReceiptCollectionGrid({ payout = false }: { payout?: boolean }) 
             <TableRow className="[&_th]:h-7 [&_th]:px-1.5 [&_th]:py-1 [&_th]:text-[11px] [&_th]:font-medium [&_th]:normal-case [&_th]:tracking-normal">
               <TableHead className="w-8">#</TableHead>
               <TableHead className="w-[7.5rem]">Date</TableHead>
-              <TableHead className="w-36">Account</TableHead>
+              <TableHead className="w-36">{payout ? "Supplier" : "Account"}</TableHead>
               <TableHead className="w-28">Method</TableHead>
               <TableHead className="w-32">Reference</TableHead>
               <TableHead className="w-28">Description</TableHead>
@@ -776,7 +813,11 @@ export function ReceiptCollectionGrid({ payout = false }: { payout?: boolean }) 
         </Table>
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2">
-        <p className="mr-auto text-[11px] text-muted-foreground">↓ or Enter on Deposit/Payment adds the next line.</p>
+        <p className="mr-auto text-[11px] text-muted-foreground">
+          {payout
+            ? "↓ or Enter on Payment adds the next line."
+            : "↓ or Enter on Deposit/Payment adds the next line."}
+        </p>
         <Button type="button" size="sm" onClick={postBatch} disabled={posting}>
           {posting ? "Posting…" : payout ? "Post payouts" : "Post receipts"}
         </Button>
