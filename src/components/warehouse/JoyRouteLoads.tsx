@@ -42,7 +42,7 @@ import { SfaSalesRepsField, type PickedSalesRep } from "@/components/sales/SfaSa
 import { AsyncSearchableSelect, type AsyncSearchableSelectOption } from "@/components/ui/async-searchable-select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { JoyCrateTable, useCrateDrafts, type CrateTableRow } from "@/components/warehouse/JoyCrateTable";
-import { JoyProductOrdersDialog, type ProductOrderPreview } from "@/components/warehouse/JoyProductOrdersDialog";
+import { JoyProductOrdersDialog } from "@/components/warehouse/JoyProductOrdersDialog";
 import { crateSheetDirty, productCrateChanges, sortByJoySku } from "@/lib/warehouse/joy-crates";
 
 function roundQty(n: number): number {
@@ -375,52 +375,6 @@ function InvoicePrintColumn({
   );
 }
 
-function quantityLock(result?: JoyLoadNote["results"][number]): Pick<ProductOrderPreview, "locked" | "lockReason"> {
-  if (result?.invoiceId) {
-    return { locked: true, lockReason: result.invoiceNumber ? `Invoice ${result.invoiceNumber} already exists.` : "An invoice already exists." };
-  }
-  if (result?.deliveryNoteId) {
-    return { locked: true, lockReason: result.deliveryNoteNumber ? `Delivery note ${result.deliveryNoteNumber} already exists.` : "A delivery note already exists." };
-  }
-  return { locked: false };
-}
-
-function ordersForNoteProduct(note: JoyLoadNote, productId: string): ProductOrderPreview[] {
-  const line = note.lines.find((row) => row.productId === productId);
-  if (!line) return [];
-  const results = new Map(note.results.map((row) => [row.salesOrderId, row]));
-  return line.allocations.map((row) => ({
-    salesOrderId: row.salesOrderId,
-    number: row.salesOrderNumber,
-    customer: row.customerName,
-    shipTo: row.shipTo,
-    salesRep: row.salesRepName,
-    lineId: row.lineId,
-    quantity: row.orderedQty,
-    ...quantityLock(results.get(row.salesOrderId)),
-  }));
-}
-
-function ordersForWaitingProduct(route: JoyWaitingRoute, productId: string): ProductOrderPreview[] {
-  const rows: ProductOrderPreview[] = [];
-  for (const order of route.orders) {
-    for (const line of order.lines) {
-      if (line.productId !== productId) continue;
-      rows.push({
-        salesOrderId: order.id,
-        number: order.number,
-        customer: order.customerName,
-        shipTo: order.shipTo,
-        salesRep: order.salesRepName,
-        lineId: line.lineId,
-        quantity: line.quantity,
-        locked: false,
-      });
-    }
-  }
-  return rows;
-}
-
 type LoadedLine = JoyLoadNote["lines"][number];
 
 function LoadedQtyBadge({ qty, unit }: { qty: number; unit?: string }) {
@@ -692,7 +646,12 @@ function WaitingRouteCard({
           productName={openProduct?.name ?? ""}
           sku={openProduct?.sku}
           unit={openProduct?.unit}
-          orders={openProduct ? ordersForWaitingProduct(route, openProduct.productId) : []}
+          source={openProduct ? {
+            kind: "waiting",
+            warehouseId: route.warehouseId,
+            sourceWarehouseId: route.sourceWarehouseId,
+            productId: openProduct.productId,
+          } : null}
           canEdit={canEditOrders}
           onSaved={onChanged}
         />
@@ -950,7 +909,7 @@ function FinanceNoteCard({ note, canFinance, canEdit, onChanged }: { note: JoyLo
           productName={openLine?.name ?? ""}
           sku={openLine?.sku}
           unit={openLine?.unit}
-          orders={openLine ? ordersForNoteProduct(note, openLine.productId) : []}
+          source={openLine ? { kind: "note", noteId: note.id, productId: openLine.productId } : null}
           canEdit={canEdit}
           onSaved={onChanged}
         />
@@ -1499,7 +1458,7 @@ function ConfirmedNoteCard({
           productName={openLine?.name ?? ""}
           sku={openLine?.sku}
           unit={openLine?.unit}
-          orders={openLine ? ordersForNoteProduct(note, openLine.productId) : []}
+          source={openLine ? { kind: "note", noteId: note.id, productId: openLine.productId } : null}
           canEdit={canEditOrders}
           onSaved={onChanged}
         />

@@ -283,6 +283,41 @@ export async function fetchJoyLoadNotes(): Promise<JoyLoadNotes> {
   return apiRequest("/api/joy-dispatch/load-notes");
 }
 
+export type JoyProductOrderSortBy = "customer" | "shipTo" | "salesOrder";
+export type JoyProductOrderSortDir = "asc" | "desc";
+
+export type JoyProductOrderRow = {
+  salesOrderId: string;
+  number: string;
+  customer: string;
+  shipTo?: string;
+  salesRep?: string;
+  lineId: string;
+  quantity: number;
+  locked: boolean;
+  lockReason?: string;
+};
+
+/** Customer rows for one product. Sorted on the server (customer / ship-to / sales order). */
+export async function fetchJoyProductOrders(input: {
+  productId: string;
+  noteId?: string;
+  warehouseId?: string;
+  sourceWarehouseId?: string;
+  sortBy?: JoyProductOrderSortBy;
+  sortDir?: JoyProductOrderSortDir;
+}): Promise<{ items: JoyProductOrderRow[]; sortBy: JoyProductOrderSortBy; sortDir: JoyProductOrderSortDir }> {
+  requireLiveApi(LOADS);
+  const params = new URLSearchParams();
+  params.set("productId", input.productId);
+  if (input.noteId) params.set("noteId", input.noteId);
+  if (input.warehouseId) params.set("warehouseId", input.warehouseId);
+  if (input.sourceWarehouseId) params.set("sourceWarehouseId", input.sourceWarehouseId);
+  if (input.sortBy) params.set("sortBy", input.sortBy);
+  if (input.sortDir) params.set("sortDir", input.sortDir);
+  return apiRequest(`/api/joy-dispatch/product-orders?${params.toString()}`);
+}
+
 export type JoyHandoffLoadNote = {
   id: string;
   number: string;

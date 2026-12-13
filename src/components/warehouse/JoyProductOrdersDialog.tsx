@@ -3,9 +3,15 @@
 import * as React from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import Link from "next/link";
+import { ArrowDown, ArrowUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { setJoyOrderLineQuantity } from "@/lib/api/joy-dispatch";
+import {
+  fetchJoyProductOrders,
+  setJoyOrderLineQuantity,
+  type JoyProductOrderSortBy,
+  type JoyProductOrderSortDir,
+} from "@/lib/api/joy-dispatch";
 import { CAPS_ON_PRODUCT_CLASS } from "@/lib/org/product-text";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
@@ -22,8 +28,59 @@ export type ProductOrderPreview = {
   lockReason?: string;
 };
 
+export type JoyProductOrdersSource =
+  | { kind: "note"; noteId: string; productId: string }
+  | { kind: "waiting"; warehouseId: string; sourceWarehouseId?: string; productId: string };
+
 function errorMessage(error: unknown, fallback: string) {
   return error instanceof Error && error.message ? error.message : fallback;
+}
+
+function SortArrows({
+  label,
+  field,
+  sortBy,
+  sortDir,
+  onSort,
+}: {
+  label: string;
+  field: JoyProductOrderSortBy;
+  sortBy: JoyProductOrderSortBy;
+  sortDir: JoyProductOrderSortDir;
+  onSort: (field: JoyProductOrderSortBy, dir: JoyProductOrderSortDir) => void;
+}) {
+  const active = sortBy === field;
+  return (
+    <th className="px-3 py-2 font-medium first:px-5" aria-sort={active ? (sortDir === "asc" ? "ascending" : "descending") : "none"}>
+      <div className="inline-flex items-center gap-1">
+        <span>{label}</span>
+        <span className="inline-flex flex-col">
+          <button
+            type="button"
+            className={cn(
+              "-mb-0.5 rounded p-0.5 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              active && sortDir === "asc" ? "text-foreground" : "text-muted-foreground/50",
+            )}
+            aria-label={`Sort ${label} A to Z`}
+            onClick={() => onSort(field, "asc")}
+          >
+            <ArrowUp className="size-3" aria-hidden />
+          </button>
+          <button
+            type="button"
+            className={cn(
+              "-mt-0.5 rounded p-0.5 hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              active && sortDir === "desc" ? "text-foreground" : "text-muted-foreground/50",
+            )}
+            aria-label={`Sort ${label} Z to A`}
+            onClick={() => onSort(field, "desc")}
+          >
+            <ArrowDown className="size-3" aria-hidden />
+          </button>
+        </span>
+      </div>
+    </th>
+  );
 }
 
 function QuantityEditor({
@@ -101,7 +158,7 @@ export function JoyProductOrdersDialog({
   productName,
   sku,
   unit,
-  orders,
+  source,
   canEdit,
   onSaved,
 }: {
@@ -110,10 +167,56 @@ export function JoyProductOrdersDialog({
   productName: string;
   sku?: string;
   unit?: string;
-  orders: ProductOrderPreview[];
+  source: JoyProductOrdersSource | null;
   canEdit: boolean;
   onSaved: () => Promise<void>;
 }) {
+  const [sortBy, setSortBy] = React.useState<JoyProductOrderSortBy>("customer");
+  const [sortDir, setSortDir] = React.useState<JoyProductOrderSortDir>("asc");
+  const [orders, setOrders] = React.useState<ProductOrderPreview[]>([]);
+  const [loading, setLoading] = React.useState(false);
+
+  const load = React.useCallback(async (nextSortBy: JoyProductOrderSortBy, nextSortDir: JoyProductOrderSortDir) => {
+    if (!source) {
+      setOrders([]);
+      return;
+    }
+    setLoading(true);
+    try {
+      const result = await fetchJoyProductOrders({
+        productId: source.productId,
+        ...(source.kind === "note"
+          ? { noteId: source.noteId }
+          : { warehouseId: source.warehouseId, sourceWarehouseId: source.sourceWarehouseId }),
+        sortBy: nextSortBy,
+        sortDir: nextSortDir,
+      });
+      setOrders(result.items);
+      setSortBy(result.sortBy);
+      setSortDir(result.sortDir);
+    } catch (error) {
+      toast.error(errorMessage(error, "Could not load the product orders"));
+      setOrders([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [source]);
+
+  React.useEffect(() => {
+    if (!open || !source) {
+      setOrders([]);
+      setSortBy("customer");
+      setSortDir("asc");
+      return;
+    }
+    void load("customer", "asc");
+  }, [open, source, load]);
+
+  const refresh = async () => {
+    await onSaved();
+    await load(sortBy, sortDir);
+  };
+
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
@@ -134,14 +237,34 @@ export function JoyProductOrdersDialog({
             </Dialog.Description>
           </div>
           <div className="min-h-0 flex-1 overflow-auto">
-            {orders.length ? (
+            {loading && !orders.length ? (
+              <p className="px-5 py-8 text-sm text-muted-foreground">Loading orders…</p>
+            ) : orders.length ? (
               <table className="w-full min-w-[52rem] text-sm">
                 <thead className="sticky top-0 bg-muted/40 text-left text-xs text-muted-foreground">
                   <tr>
-                    <th className="px-5 py-2 font-medium">Customer</th>
-                    <th className="px-3 py-2 font-medium">Ship to</th>
+                    <SortArrows
+                      label="Customer"
+                      field="customer"
+                      sortBy={sortBy}
+                      sortDir={sortDir}
+                      onSort={(field, dir) => void load(field, dir)}
+                    />
+                    <SortArrows
+                      label="Ship to"
+                      field="shipTo"
+                      sortBy={sortBy}
+                      sortDir={sortDir}
+                      onSort={(field, dir) => void load(field, dir)}
+                    />
                     <th className="px-3 py-2 font-medium">Sales rep</th>
-                    <th className="px-3 py-2 font-medium">Sales order</th>
+                    <SortArrows
+                      label="Sales order"
+                      field="salesOrder"
+                      sortBy={sortBy}
+                      sortDir={sortDir}
+                      onSort={(field, dir) => void load(field, dir)}
+                    />
                     <th className="px-5 py-2 text-right font-medium">Quantity</th>
                   </tr>
                 </thead>
@@ -168,7 +291,7 @@ export function JoyProductOrdersDialog({
                         </Link>
                       </td>
                       <td className="px-5 py-3">
-                        <QuantityEditor row={row} unit={unit} disabled={!canEdit || row.locked} onSaved={onSaved} />
+                        <QuantityEditor row={row} unit={unit} disabled={!canEdit || row.locked} onSaved={refresh} />
                       </td>
                     </tr>
                   ))}
