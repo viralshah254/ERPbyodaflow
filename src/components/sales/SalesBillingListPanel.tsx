@@ -37,11 +37,14 @@ import { readListFilters, writeListFilters } from "@/lib/list-filters";
 
 const PAGE_SIZE = 25;
 
-/** Live is the default and is not remembered between visits, so the list always opens on today's work. */
+/**
+ * Default: everything (live documents and Sage history, newest first; Sage documents dated after today
+ * only appear in a search, a date range or "Sage history"). Not remembered between visits.
+ */
 const SOURCE_OPTIONS: Array<{ label: string; value: string }> = [
-  { label: "Live", value: "" },
+  { label: "Live + Sage", value: "" },
+  { label: "Live only", value: "live" },
   { label: "Sage history", value: "sage" },
-  { label: "Live + Sage", value: "all" },
 ];
 
 const EMPTY_FILTER_OPTIONS: SalesOrderListFilterOptions = {
@@ -185,7 +188,7 @@ export function SalesBillingListPanel({
   const [salesRepName, setSalesRepName] = React.useState("");
   const [createdFrom, setCreatedFrom] = React.useState("");
   const [createdTo, setCreatedTo] = React.useState("");
-  const [sourceFilter, setSourceFilter] = React.useState<"" | Exclude<DocumentListSource, "live">>("");
+  const [sourceFilter, setSourceFilter] = React.useState<"" | Exclude<DocumentListSource, "all">>("");
   const [filterOptions, setFilterOptions] = React.useState<SalesOrderListFilterOptions>(EMPTY_FILTER_OPTIONS);
   const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
   const [currentViewId, setCurrentViewId] = React.useState<string | null>(null);
@@ -669,7 +672,7 @@ export function SalesBillingListPanel({
             label: "Showing",
             options: SOURCE_OPTIONS,
             value: sourceFilter,
-            onChange: (value: string) => setSourceFilter(value === "sage" || value === "all" ? value : ""),
+            onChange: (value: string) => setSourceFilter(value === "sage" || value === "live" ? value : ""),
           },
           ...(routeColumns
             ? [
