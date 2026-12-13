@@ -470,6 +470,26 @@ export async function createJoyRouteDocuments(
   });
 }
 
+/** Sign and post every open invoice on this pick list in one request. */
+export async function signPostJoyLoadInvoices(
+  id: string,
+  opts?: { date?: string; salesOrderIds?: string[] },
+): Promise<{
+  note: JoyLoadNote;
+  posted: number;
+  skipped: number;
+  failed: Array<{ invoiceId: string; invoiceNumber?: string; salesOrderId?: string; error: string }>;
+}> {
+  requireLiveApi(LOADS);
+  return apiRequest(`/api/joy-dispatch/load-notes/${encodeURIComponent(id)}/sign-post`, {
+    method: "POST",
+    body: {
+      ...(opts?.date ? { date: opts.date } : {}),
+      ...(opts?.salesOrderIds?.length ? { salesOrderIds: opts.salesOrderIds } : {}),
+    },
+  });
+}
+
 export async function cancelJoyLoadNote(id: string): Promise<JoyLoadNote> {
   requireLiveApi(LOADS);
   return apiRequest(`/api/joy-dispatch/load-notes/${encodeURIComponent(id)}/cancel`, { method: "POST", body: {} });

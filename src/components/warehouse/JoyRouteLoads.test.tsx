@@ -32,6 +32,7 @@ const api = vi.hoisted(() => ({
   create: vi.fn(),
   documents: vi.fn(),
   transfer: vi.fn(),
+  signPost: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(location.search),
@@ -57,6 +58,8 @@ vi.mock("@/lib/api/joy-dispatch", () => ({
   setJoyOrderLineQuantity: vi.fn(),
   leaveOutJoyShortStock: vi.fn(),
   transferJoyLoadStock: (...args: unknown[]) => api.transfer(...args),
+  signPostJoyLoadInvoices: (...args: unknown[]) => api.signPost(...args),
+  markJoyLoadDeparted: vi.fn(),
   cancelJoyLoadNote: vi.fn(),
 }));
 vi.mock("@/lib/api/documents", () => ({
@@ -85,6 +88,7 @@ afterEach(() => {
   api.create.mockReset();
   api.documents.mockReset();
   api.transfer.mockReset();
+  api.signPost.mockReset();
   api.trucks = [];
   navigation.push.mockReset();
 });
@@ -647,6 +651,42 @@ it("makes every order's invoice, with or without delivery notes, in one step and
   await waitFor(() => expect(api.documents).toHaveBeenLastCalledWith(
     "n3",
     expect.objectContaining({ deliveryNotes: false, salesOrderId: "so-32" }),
+  ));
+});
+
+it("signs and posts every open invoice on the pick list in one step", async () => {
+  access.write = true;
+  api.signPost.mockResolvedValueOnce({ posted: 2, skipped: 0, failed: [], note: { id: "n-sign" } });
+  api.notes = [{
+    id: "n-sign",
+    number: "LDN-0099",
+    date: "2026-12-13T07:00:00.000Z",
+    status: "INVOICED",
+    truck: "KDA 123A",
+    routeWarehouseId: "kajiado",
+    routeWarehouseName: "KAJIADO-SUN - KAJIADO SUN",
+    fulfilmentWarehouseId: "kajiado",
+    fulfilmentWarehouseName: "KAJIADO-SUN - KAJIADO SUN",
+    salesOrderIds: ["so-1", "so-2"],
+    lines: [{
+      productId: "cake", sku: "25", name: "JOY HALF DECORATED CAKE", unit: "EA", orderedQty: 10,
+      allocations: [
+        { salesOrderId: "so-1", salesOrderNumber: "500001", customerName: "Shop A", lineId: "l1", orderedQty: 5, invoiceQty: 5 },
+        { salesOrderId: "so-2", salesOrderNumber: "500002", customerName: "Shop B", lineId: "l2", orderedQty: 5, invoiceQty: 5 },
+      ],
+    }],
+    results: [
+      { salesOrderId: "so-1", invoiceId: "inv-1", invoiceNumber: "INV-1", invoiceStatus: "DRAFT", invoiceDate: "2026-12-13" },
+      { salesOrderId: "so-2", invoiceId: "inv-2", invoiceNumber: "INV-2", invoiceStatus: "DRAFT", invoiceDate: "2026-12-13" },
+    ],
+  }];
+  render(<JoyLoaderNote noteId="n-sign" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Sign and post 2" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Sign and post 2" }));
+  await waitFor(() => expect(api.signPost).toHaveBeenCalledWith(
+    "n-sign",
+    expect.objectContaining({ date: expect.any(String), salesOrderIds: ["so-1", "so-2"] }),
   ));
 });
 

@@ -24,6 +24,7 @@ import {
   saveJoyCrateSizes,
   setJoyLoadCrateSizes,
   setJoyLoadSalesReps,
+  signPostJoyLoadInvoices,
   transferJoyLoadStock,
   type JoyLoadDocumentPlan,
   type JoyLoadNote,
@@ -35,7 +36,7 @@ import { DocumentBusinessDateDialog } from "@/components/docs/DocumentBusinessDa
 import { useAccountingOnly } from "@/lib/api/invoice-posting";
 import { todayNairobiYmd } from "@/lib/format/nairobi-datetime";
 import { printTransferPdf } from "@/lib/api/warehouse-transfers";
-import { ArrowLeftRight, Check, ChevronRight, ClipboardList, ExternalLink, MapPin, Printer, Truck } from "lucide-react";
+import { ArrowLeftRight, Check, ChevronRight, ClipboardList, ExternalLink, MapPin, PenLine, Printer, Truck } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { SfaSalesRepsField, type PickedSalesRep } from "@/components/sales/SfaSalesRepPicker";
@@ -309,6 +310,12 @@ function invoiceIsPosted(status?: string) {
 
 function invoiceIsSigned(row?: LoadInvoiceResult) {
   return row?.kraSigning?.status === "signed";
+}
+
+function invoiceNeedsSignPost(row?: LoadInvoiceResult) {
+  if (!row?.invoiceId) return false;
+  if (invoiceIsSigned(row) || invoiceIsPosted(row.invoiceStatus)) return false;
+  return true;
 }
 
 /** Post & Sign column: Signed when ICU signed, else a post action while the invoice is still open. */
@@ -1378,18 +1385,29 @@ function ConfirmedNoteCard({
   const pending = orders.filter((order) => packed(order.id) && !resultByOrder.get(order.id)?.invoiceId);
   const pendingIds = pending.map((order) => order.id);
   const pendingKey = pendingIds.join("\0");
-  const [selectedIds, setSelectedIds] = React.useState<Set<string>>(() => new Set(pendingIds));
+  /** Created invoices still open for Post & Sign (KRA / Incotex). Not orders waiting to be created. */
+  const signableOrders = orders.filter((order) => invoiceNeedsSignPost(resultByOrder.get(order.id)));
+  const signableIds = signableOrders.map((order) => order.id);
+  const signableKey = signableIds.join("\0");
+  /** While some invoices are still to create, checkboxes pick create targets; once all exist, they pick Sign all targets. */
+  const selectingCreate = pending.length > 0;
+  const selectableIds = selectingCreate ? pendingIds : signableIds;
+  const selectableKey = selectingCreate ? `create:${pendingKey}` : `sign:${signableKey}`;
+  const [selectedIds, setSelectedIds] = React.useState<Set<string>>(() => new Set(selectableIds));
   const [documentDate, setDocumentDate] = React.useState(() => todayNairobiYmd());
-  const [postTarget, setPostTarget] = React.useState<{
-    orderId: string;
-    invoiceId: string;
-    invoiceDate?: string;
-  } | null>(null);
+  const [postTarget, setPostTarget] = React.useState<
+    | { kind: "one"; orderId: string; invoiceId: string; invoiceDate?: string }
+    | { kind: "all"; count: number; invoiceDate?: string; salesOrderIds?: string[] }
+    | null
+  >(null);
   React.useEffect(() => {
-    setSelectedIds(new Set(pendingIds));
-  }, [pendingKey]); // eslint-disable-line react-hooks/exhaustive-deps -- reset when the pending set changes
+    setSelectedIds(new Set(selectableIds));
+  }, [selectableKey]); // eslint-disable-line react-hooks/exhaustive-deps -- reset when create/sign set changes
   const selectedPending = pending.filter((order) => selectedIds.has(order.id));
-  const allPendingSelected = pending.length > 0 && selectedPending.length === pending.length;
+  const selectedSignable = signableOrders.filter((order) => selectedIds.has(order.id));
+  const allSelectableSelected =
+    selectableIds.length > 0 && selectableIds.every((id) => selectedIds.has(id));
+  const someSelectableSelected = selectableIds.some((id) => selectedIds.has(id));
   const pendingNotes = orders.filter((order) => {
     const row = resultByOrder.get(order.id);
     return packed(order.id) && !row?.deliveryNoteId && !row?.invoiceId;
@@ -1400,12 +1418,20 @@ function ConfirmedNoteCard({
   const allLabel = mode === "invoice"
     ? `Create ${selectedCount} invoice${many}`
     : `Create ${selectedCount} invoice${many} and delivery note${many}`;
+  /** Sign all only counts created invoices the user has selected (or every open one while still creating others). */
+  const signAllOrders = selectingCreate ? signableOrders : selectedSignable;
+  const signAllCount = signAllOrders.length;
+  const signAllMany = signAllCount === 1 ? "" : "s";
+  const signAllLabel = accountingOnly
+    ? `Post ${signAllCount} invoice${signAllMany}`
+    : `Sign and post ${signAllCount}`;
   const dateFieldLabel = mode === "invoice" ? "Invoice date" : "Invoice & delivery date";
   const stockShorts = (note.stock ?? []).filter((row) => row.shortQty > EPS);
   const routeStore = placeLabel(note.routeWarehouseName || note.fulfilmentWarehouseName);
   const fromStore = placeLabel(dispatchWarehouseName || "DISPATCH");
   const canTransferNow = canTransfer && !started && stockShorts.length > 0;
   const transferSummary = `${stockShorts.length} product${stockShorts.length === 1 ? "" : "s"} move from ${fromStore} into ${routeStore}. Stock posts now so invoices and delivery notes can take it from the route.`;
+  const showRowSelectors = canFinance && selectableIds.length > 0;
 
   function chooseMode(next: RouteDocuments) {
     setMode(next);
@@ -1424,8 +1450,8 @@ function ConfirmedNoteCard({
       return next;
     });
   };
-  const toggleAllPending = (on: boolean) => {
-    setSelectedIds(on ? new Set(pendingIds) : new Set());
+  const toggleAllSelectable = (on: boolean) => {
+    setSelectedIds(on ? new Set(selectableIds) : new Set());
   };
 
   const run = (key: string, work: () => Promise<void>, failure: string) => {
@@ -1495,10 +1521,33 @@ function ConfirmedNoteCard({
     }, "Could not create the documents");
   const confirmPostInvoice = (date: string) => {
     if (!postTarget) return;
-    const { orderId, invoiceId } = postTarget;
+    const target = postTarget;
     setPostTarget(null);
-    run(`post:${orderId}`, async () => {
-      const result = await documentActionApi("invoice", invoiceId, "post", undefined, { date });
+    if (target.kind === "all") {
+      run("post:all", async () => {
+        const result = await signPostJoyLoadInvoices(note.id, {
+          date,
+          ...(target.salesOrderIds?.length ? { salesOrderIds: target.salesOrderIds } : {}),
+        });
+        if (result.failed.length) {
+          toast.error(
+            `${result.posted} signed. ${result.failed.length} failed: ${result.failed
+              .map((row) => `${row.invoiceNumber || row.invoiceId}: ${row.error}`)
+              .join("; ")}`,
+          );
+        } else {
+          toast.success(
+            accountingOnly
+              ? `Posted ${result.posted} invoice${result.posted === 1 ? "" : "s"}.`
+              : `Signed and posted ${result.posted} invoice${result.posted === 1 ? "" : "s"}.`,
+          );
+        }
+        await onChanged();
+      }, accountingOnly ? "Could not post the invoices" : "Could not sign and post the invoices");
+      return;
+    }
+    run(`post:${target.orderId}`, async () => {
+      const result = await documentActionApi("invoice", target.invoiceId, "post", undefined, { date });
       toast.success(result.kraNotice || (accountingOnly ? "Invoice posted." : "Signed and posted."));
       await onChanged();
     }, accountingOnly ? "Could not post the invoice" : "Could not sign and post the invoice");
@@ -1513,6 +1562,17 @@ function ConfirmedNoteCard({
       );
       if (ok) toast.success("Invoice downloaded.");
     }, "Could not print the invoice");
+  const openSignAll = () => {
+    if (!signAllCount) return;
+    const first = signAllOrders[0];
+    const row = first ? resultByOrder.get(first.id) : undefined;
+    setPostTarget({
+      kind: "all",
+      count: signAllCount,
+      invoiceDate: row?.invoiceDate || documentDate,
+      salesOrderIds: signAllOrders.map((order) => order.id),
+    });
+  };
 
   return (
     <Card id={`note-${note.id}`} className="min-w-0">
@@ -1649,17 +1709,17 @@ function ConfirmedNoteCard({
             </div>
           ) : null}
           <ul className="divide-y rounded-lg border bg-background text-sm">
-            {canFinance && pending.length > 0 ? (
+            {showRowSelectors ? (
               <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-muted/30 px-3 py-2 text-xs font-medium text-muted-foreground">
                 <Checkbox
-                  checked={allPendingSelected ? true : selectedPending.length > 0 ? "indeterminate" : false}
-                  onCheckedChange={(value) => toggleAllPending(value === true)}
+                  checked={allSelectableSelected ? true : someSelectableSelected ? "indeterminate" : false}
+                  onCheckedChange={(value) => toggleAllSelectable(value === true)}
                   disabled={busy != null}
-                  aria-label="Select all customers"
+                  aria-label={selectingCreate ? "Select all customers to create" : "Select all invoices to sign"}
                 />
                 <span className="min-w-[10rem] flex-1 basis-[12rem]">Customer</span>
                 <span className="w-[12rem] shrink-0 sm:w-[16rem]">Ship to</span>
-                <span className="w-[5.5rem] shrink-0 text-center">Create</span>
+                {selectingCreate ? <span className="w-[5.5rem] shrink-0 text-center">Create</span> : null}
                 <span className="w-[7.5rem] shrink-0 text-center">Post &amp; Sign</span>
                 <span className="w-[5.5rem] shrink-0 text-center">Print</span>
               </li>
@@ -1674,7 +1734,9 @@ function ConfirmedNoteCard({
             {orders.map((order) => {
               const row = resultByOrder.get(order.id);
               const waiting = packed(order.id) && !row?.invoiceId;
-              const selectable = waiting && canFinance;
+              const selectable = showRowSelectors && (
+                selectingCreate ? waiting : invoiceNeedsSignPost(row)
+              );
               const checked = selectedIds.has(order.id);
               return (
                 <li
@@ -1684,7 +1746,7 @@ function ConfirmedNoteCard({
                     selectable && checked && "bg-primary/5",
                   )}
                 >
-                  {canFinance && pending.length > 0 ? (
+                  {showRowSelectors ? (
                     selectable ? (
                       <Checkbox
                         checked={checked}
@@ -1728,7 +1790,7 @@ function ConfirmedNoteCard({
                       {row.creditNoteNumber ?? "Credit note"}
                     </Link>
                   ) : null}
-                  {canFinance && pending.length > 0 ? (
+                  {selectingCreate ? (
                     <span className="flex w-[5.5rem] shrink-0 justify-center">
                       {!packed(order.id) ? (
                         <span className="text-xs text-muted-foreground">—</span>
@@ -1759,11 +1821,12 @@ function ConfirmedNoteCard({
                   <InvoiceSignColumn
                     row={row}
                     accountingOnly={accountingOnly}
-                    busy={busy === `post:${order.id}`}
+                    busy={busy === `post:${order.id}` || busy === "post:all"}
                     disabled={busy != null && busy !== `post:${order.id}`}
                     onPost={() => {
                       if (row?.invoiceId) {
                         setPostTarget({
+                          kind: "one",
                           orderId: order.id,
                           invoiceId: row.invoiceId,
                           invoiceDate: row.invoiceDate,
@@ -1783,18 +1846,38 @@ function ConfirmedNoteCard({
               );
             })}
           </ul>
-          {canFinance && pending.length > 0 ? (
+          {canFinance && (pending.length > 0 || signableOrders.length > 0) ? (
             <div className="flex flex-wrap items-center gap-3">
-              <Button disabled={busy != null || selectedCount === 0} onClick={() => createDocuments()}>
-                <ClipboardList className="mr-1.5 size-4" aria-hidden />
-                {busy === "all" ? "Working…" : allLabel}
-              </Button>
+              {pending.length > 0 && selectedCount > 0 ? (
+                <Button disabled={busy != null} onClick={() => createDocuments()}>
+                  <ClipboardList className="mr-1.5 size-4" aria-hidden />
+                  {busy === "all" ? "Working…" : allLabel}
+                </Button>
+              ) : pending.length > 0 ? (
+                <p className="text-xs text-muted-foreground">Select customers to create documents.</p>
+              ) : null}
+              {signAllCount > 0 ? (
+                <Button
+                  variant={pending.length > 0 ? "outline" : "default"}
+                  disabled={busy != null}
+                  onClick={openSignAll}
+                >
+                  <PenLine className="mr-1.5 size-4" aria-hidden />
+                  {busy === "post:all" ? "Working…" : signAllLabel}
+                </Button>
+              ) : signableOrders.length > 0 && !selectingCreate ? (
+                <p className="text-xs text-muted-foreground">Select invoices to sign and post.</p>
+              ) : null}
               <p className="text-xs text-muted-foreground">
-                {started
-                  ? "Picks up where it stopped. Nothing is made twice."
-                  : selectedCount === pending.length
-                    ? "Every order on this route, in one go. Stock leaves the route store as each one is made."
-                    : "Only the selected customers. Deselect any you want to skip for now."}
+                {pending.length > 0
+                  ? started
+                    ? "Picks up where it stopped. Nothing is made twice."
+                    : selectedCount === pending.length
+                      ? "Every order on this route, in one go. Stock leaves the route store as each one is made."
+                      : "Only the selected customers. Deselect any you want to skip for now."
+                  : accountingOnly
+                    ? "Posts the selected open invoices on this pick list in one go."
+                    : "Signs with Incotex (or eTIMS) and posts the selected open invoices in one go."}
               </p>
             </div>
           ) : !canFinance && canLoad && pendingNotes.length > 0 ? (
@@ -1820,14 +1903,34 @@ function ConfirmedNoteCard({
             if (!open) setPostTarget(null);
           }}
           defaultDate={postTarget?.invoiceDate || documentDate}
-          title={accountingOnly ? "Post invoice" : "Sign and post"}
+          title={
+            postTarget?.kind === "all"
+              ? accountingOnly
+                ? `Post ${postTarget.count} invoices`
+                : `Sign and post ${postTarget.count}`
+              : accountingOnly
+                ? "Post invoice"
+                : "Sign and post"
+          }
           description={
-            mode === "both" || postTarget
-              ? "Confirm the date that prints on the invoice and any linked delivery note."
-              : "Confirm the date that prints on the invoice."
+            postTarget?.kind === "all"
+              ? accountingOnly
+                ? "Confirm the date that prints on every open invoice (and linked delivery notes)."
+                : "Confirm the date that prints on every open invoice. Each one is signed and posted in one go."
+              : mode === "both" || postTarget
+                ? "Confirm the date that prints on the invoice and any linked delivery note."
+                : "Confirm the date that prints on the invoice."
           }
           dateLabel="Invoice date"
-          confirmLabel={accountingOnly ? "Post" : "Sign and post"}
+          confirmLabel={
+            postTarget?.kind === "all"
+              ? accountingOnly
+                ? `Post ${postTarget.count}`
+                : `Sign and post ${postTarget.count}`
+              : accountingOnly
+                ? "Post"
+                : "Sign and post"
+          }
           busy={busy != null && busy.startsWith("post:")}
           onConfirm={confirmPostInvoice}
         />
@@ -1839,20 +1942,70 @@ function ConfirmedNoteCard({
 function ReadyToLeaveCard({ note, canLoad, onChanged }: { note: JoyLoadNote; canLoad: boolean; onChanged: () => Promise<void> }) {
   const accountingOnly = useAccountingOnly();
   const [busy, setBusy] = React.useState<string | null>(null);
-  const [postTarget, setPostTarget] = React.useState<{
-    orderId: string;
-    invoiceId: string;
-    invoiceDate?: string;
-  } | null>(null);
+  const [postTarget, setPostTarget] = React.useState<
+    | { kind: "one"; orderId: string; invoiceId: string; invoiceDate?: string }
+    | { kind: "all"; count: number; invoiceDate?: string; salesOrderIds?: string[] }
+    | null
+  >(null);
   const canFinance = useHasPermission("finance.write");
   const orders = ordersOnNote(note);
   const resultByOrder = new Map(note.results.map((row) => [row.salesOrderId, row]));
+  const signableOrders = orders.filter((order) => invoiceNeedsSignPost(resultByOrder.get(order.id)));
+  const signableIds = signableOrders.map((order) => order.id);
+  const signableKey = signableIds.join("\0");
+  const [selectedIds, setSelectedIds] = React.useState<Set<string>>(() => new Set(signableIds));
+  React.useEffect(() => {
+    setSelectedIds(new Set(signableIds));
+  }, [signableKey]); // eslint-disable-line react-hooks/exhaustive-deps -- reset when open invoices change
+  const selectedSignable = signableOrders.filter((order) => selectedIds.has(order.id));
+  const signAllCount = selectedSignable.length;
+  const signAllMany = signAllCount === 1 ? "" : "s";
+  const signAllLabel = accountingOnly
+    ? `Post ${signAllCount} invoice${signAllMany}`
+    : `Sign and post ${signAllCount}`;
+  const allSignableSelected = signableIds.length > 0 && signableIds.every((id) => selectedIds.has(id));
+  const someSignableSelected = signableIds.some((id) => selectedIds.has(id));
+  const showRowSelectors = canFinance && signableIds.length > 0;
+  const toggleOrder = (orderId: string, on: boolean) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(orderId);
+      else next.delete(orderId);
+      return next;
+    });
+  };
   const confirmPostInvoice = (date: string) => {
     if (!postTarget) return;
-    const { orderId, invoiceId } = postTarget;
+    const target = postTarget;
     setPostTarget(null);
-    setBusy(`post:${orderId}`);
-    void documentActionApi("invoice", invoiceId, "post", undefined, { date })
+    if (target.kind === "all") {
+      setBusy("post:all");
+      void signPostJoyLoadInvoices(note.id, {
+        date,
+        ...(target.salesOrderIds?.length ? { salesOrderIds: target.salesOrderIds } : {}),
+      })
+        .then(async (result) => {
+          if (result.failed.length) {
+            toast.error(
+              `${result.posted} signed. ${result.failed.length} failed: ${result.failed
+                .map((row) => `${row.invoiceNumber || row.invoiceId}: ${row.error}`)
+                .join("; ")}`,
+            );
+          } else {
+            toast.success(
+              accountingOnly
+                ? `Posted ${result.posted} invoice${result.posted === 1 ? "" : "s"}.`
+                : `Signed and posted ${result.posted} invoice${result.posted === 1 ? "" : "s"}.`,
+            );
+          }
+          await onChanged();
+        })
+        .catch((error) => toast.error(errorMessage(error, accountingOnly ? "Could not post the invoices" : "Could not sign and post the invoices")))
+        .finally(() => setBusy(null));
+      return;
+    }
+    setBusy(`post:${target.orderId}`);
+    void documentActionApi("invoice", target.invoiceId, "post", undefined, { date })
       .then(async (result) => {
         toast.success(result.kraNotice || (accountingOnly ? "Invoice posted." : "Signed and posted."));
         await onChanged();
@@ -1867,21 +2020,67 @@ function ReadyToLeaveCard({ note, canLoad, onChanged }: { note: JoyLoadNote; can
       .catch((error) => toast.error(errorMessage(error, "Could not print the invoice")))
       .finally(() => setBusy(null));
   };
+  const openSignAll = () => {
+    if (!signAllCount) return;
+    const first = selectedSignable[0];
+    const row = first ? resultByOrder.get(first.id) : undefined;
+    setPostTarget({
+      kind: "all",
+      count: signAllCount,
+      invoiceDate: row?.invoiceDate,
+      salesOrderIds: selectedSignable.map((order) => order.id),
+    });
+  };
   return (
     <Card id={`note-${note.id}`}>
       <LoadNoteHeader note={note} routeHint="Ready to leave" />
       <CardContent className="space-y-3">
         <ul className="divide-y rounded-lg border bg-background text-sm">
-          <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-muted/30 px-3 py-2 text-xs font-medium text-muted-foreground">
-            <span className="min-w-[10rem] flex-1 basis-[12rem]">Customer</span>
-            <span className="w-[12rem] shrink-0 sm:w-[16rem]">Ship to</span>
-            <span className="w-[7.5rem] shrink-0 text-center">Post &amp; Sign</span>
-            <span className="w-[5.5rem] shrink-0 text-center">Print</span>
-          </li>
+          {showRowSelectors ? (
+            <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-muted/30 px-3 py-2 text-xs font-medium text-muted-foreground">
+              <Checkbox
+                checked={allSignableSelected ? true : someSignableSelected ? "indeterminate" : false}
+                onCheckedChange={(value) => setSelectedIds(value === true ? new Set(signableIds) : new Set())}
+                disabled={busy != null}
+                aria-label="Select all invoices to sign"
+              />
+              <span className="min-w-[10rem] flex-1 basis-[12rem]">Customer</span>
+              <span className="w-[12rem] shrink-0 sm:w-[16rem]">Ship to</span>
+              <span className="w-[7.5rem] shrink-0 text-center">Post &amp; Sign</span>
+              <span className="w-[5.5rem] shrink-0 text-center">Print</span>
+            </li>
+          ) : (
+            <li className="flex flex-wrap items-center gap-x-3 gap-y-1.5 bg-muted/30 px-3 py-2 text-xs font-medium text-muted-foreground">
+              <span className="min-w-[10rem] flex-1 basis-[12rem]">Customer</span>
+              <span className="w-[12rem] shrink-0 sm:w-[16rem]">Ship to</span>
+              <span className="w-[7.5rem] shrink-0 text-center">Post &amp; Sign</span>
+              <span className="w-[5.5rem] shrink-0 text-center">Print</span>
+            </li>
+          )}
           {orders.map((order) => {
             const row = resultByOrder.get(order.id);
+            const selectable = showRowSelectors && invoiceNeedsSignPost(row);
+            const checked = selectedIds.has(order.id);
             return (
-              <li key={order.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2.5">
+              <li
+                key={order.id}
+                className={cn(
+                  "flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2.5",
+                  selectable && checked && "bg-primary/5",
+                )}
+              >
+                {showRowSelectors ? (
+                  selectable ? (
+                    <Checkbox
+                      checked={checked}
+                      onCheckedChange={(value) => toggleOrder(order.id, value === true)}
+                      disabled={busy != null}
+                      aria-label={`Select ${order.customer}`}
+                    />
+                  ) : (
+                    <span className="h-4 w-4 shrink-0" aria-hidden />
+                  )
+                ) : null}
                 <span className="min-w-[10rem] flex-1 basis-[12rem]">
                   <span className="block font-medium">{order.customer}</span>
                   <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
@@ -1908,11 +2107,12 @@ function ReadyToLeaveCard({ note, canLoad, onChanged }: { note: JoyLoadNote; can
                   <InvoiceSignColumn
                     row={row}
                     accountingOnly={accountingOnly}
-                    busy={busy === `post:${order.id}`}
+                    busy={busy === `post:${order.id}` || busy === "post:all"}
                     disabled={busy != null && busy !== `post:${order.id}`}
                     onPost={() => {
                       if (row?.invoiceId) {
                         setPostTarget({
+                          kind: "one",
                           orderId: order.id,
                           invoiceId: row.invoiceId,
                           invoiceDate: row.invoiceDate,
@@ -1938,35 +2138,68 @@ function ReadyToLeaveCard({ note, canLoad, onChanged }: { note: JoyLoadNote; can
             ? "Delivery notes go with the truck. Invoices are on standby and can be raised from each note whenever you are ready."
             : "Sales orders keep the ordered quantities. Invoices show what was loaded."}
         </p>
-        {canLoad ? (
-          <Button
-            disabled={busy != null}
-            onClick={() => {
-              setBusy("leave");
-              void markJoyLoadDeparted(note.id)
-                .then(async () => {
-                  toast.success(`${note.truck} marked as left.`);
-                  await onChanged();
-                })
-                .catch((error) => toast.error(errorMessage(error, "Could not mark the truck as left")))
-                .finally(() => setBusy(null));
-            }}
-          >
-            Truck left
-          </Button>
-        ) : (
-          <p className="text-sm text-muted-foreground">Warehouse marks when the truck leaves.</p>
-        )}
+        <div className="flex flex-wrap items-center gap-3">
+          {canFinance && signAllCount > 0 ? (
+            <Button disabled={busy != null} onClick={openSignAll}>
+              <PenLine className="mr-1.5 size-4" aria-hidden />
+              {busy === "post:all" ? "Working…" : signAllLabel}
+            </Button>
+          ) : canFinance && signableOrders.length > 0 ? (
+            <p className="text-xs text-muted-foreground">Select invoices to sign and post.</p>
+          ) : null}
+          {canLoad ? (
+            <Button
+              variant={canFinance && signAllCount > 0 ? "outline" : "default"}
+              disabled={busy != null}
+              onClick={() => {
+                setBusy("leave");
+                void markJoyLoadDeparted(note.id)
+                  .then(async () => {
+                    toast.success(`${note.truck} marked as left.`);
+                    await onChanged();
+                  })
+                  .catch((error) => toast.error(errorMessage(error, "Could not mark the truck as left")))
+                  .finally(() => setBusy(null));
+              }}
+            >
+              Truck left
+            </Button>
+          ) : (
+            <p className="text-sm text-muted-foreground">Warehouse marks when the truck leaves.</p>
+          )}
+        </div>
         <DocumentBusinessDateDialog
           open={postTarget != null}
           onOpenChange={(open) => {
             if (!open) setPostTarget(null);
           }}
           defaultDate={postTarget?.invoiceDate}
-          title={accountingOnly ? "Post invoice" : "Sign and post"}
-          description="Confirm the date that prints on the invoice and any linked delivery note."
+          title={
+            postTarget?.kind === "all"
+              ? accountingOnly
+                ? `Post ${postTarget.count} invoices`
+                : `Sign and post ${postTarget.count}`
+              : accountingOnly
+                ? "Post invoice"
+                : "Sign and post"
+          }
+          description={
+            postTarget?.kind === "all"
+              ? accountingOnly
+                ? "Confirm the date that prints on every open invoice (and linked delivery notes)."
+                : "Confirm the date that prints on every open invoice. Each one is signed and posted in one go."
+              : "Confirm the date that prints on the invoice and any linked delivery note."
+          }
           dateLabel="Invoice date"
-          confirmLabel={accountingOnly ? "Post" : "Sign and post"}
+          confirmLabel={
+            postTarget?.kind === "all"
+              ? accountingOnly
+                ? `Post ${postTarget.count}`
+                : `Sign and post ${postTarget.count}`
+              : accountingOnly
+                ? "Post"
+                : "Sign and post"
+          }
           busy={busy != null && busy.startsWith("post:")}
           onConfirm={confirmPostInvoice}
         />
