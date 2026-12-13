@@ -570,10 +570,12 @@ it("goes from the pick list straight to invoices and lists what to transfer when
   const panel = await screen.findByRole("alert");
   expect(panel).toHaveTextContent("Transfer these from DISPATCH - DISPATCH WAREHOUSE into KAJIADO-SUN - KAJIADO SUN");
   expect(panel).toHaveTextContent("JOY HALF DECORATED CAKE (550 GMS)");
-  expect(panel).toHaveTextContent("needs 10 · has 3");
+  expect(panel).toHaveTextContent("Code 25");
+  expect(panel).toHaveTextContent("needs 10 EA · has 3 EA");
+  expect(panel).toHaveTextContent("missing 7 EA");
   expect(panel).not.toHaveTextContent("MANDAZI");
   expect(screen.getByRole("button", { name: "Transfer stock" })).toBeEnabled();
-  expect(within(panel).getByRole("button", { name: "Transfer these now" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Transfer these now" })).toBeEnabled();
 });
 
 it("links to the route store's purpose when it cannot supply invoices", async () => {
@@ -702,4 +704,50 @@ it("transfers pick-list shortfalls from dispatch into the route store", async ()
   expect(printTransfer).toBeEnabled();
   fireEvent.click(printTransfer);
   await waitFor(() => expect(printTransferPdf).toHaveBeenCalledWith("trf-1", "TRF-0009", expect.any(Function)));
+});
+
+it("lists every product short in dispatch when transfer cannot move stock", async () => {
+  access.write = true;
+  api.transfer.mockRejectedValueOnce(
+    new Error(
+      "Not enough stock in DISPATCH - DISPATCH WAREHOUSE to transfer. Short there: 12 JOY QUEEN CAKES: needs 500 EA, has 410 EA (missing 90 EA); 29 JOY SUPER BITES MANDAZI: needs 100 EA, has 0 EA (missing 100 EA).",
+    ),
+  );
+  api.notes = [{
+    id: "n2",
+    number: "LDN-0007",
+    date: "2026-11-25T07:00:00.000Z",
+    status: "CONFIRMED",
+    truck: "KDA 123A",
+    routeWarehouseId: "kajiado",
+    routeWarehouseName: "KAJIADO-SUN - KAJIADO SUN",
+    fulfilmentWarehouseId: "kajiado",
+    fulfilmentWarehouseName: "KAJIADO-SUN - KAJIADO SUN",
+    salesOrderIds: ["so-3"],
+    lines: [
+      {
+        productId: "cake", sku: "12", name: "JOY QUEEN CAKES", unit: "EA", orderedQty: 500,
+        allocations: [{ salesOrderId: "so-3", salesOrderNumber: "500020", customerName: "Shop", lineId: "l1", orderedQty: 500, invoiceQty: 500 }],
+      },
+      {
+        productId: "bites", sku: "29", name: "JOY SUPER BITES MANDAZI", unit: "EA", orderedQty: 100,
+        allocations: [{ salesOrderId: "so-3", salesOrderNumber: "500020", customerName: "Shop", lineId: "l2", orderedQty: 100, invoiceQty: 100 }],
+      },
+    ],
+    stock: [
+      { productId: "cake", neededQty: 500, availableQty: 0, shortQty: 500 },
+      { productId: "bites", neededQty: 100, availableQty: 0, shortQty: 100 },
+    ],
+    results: [],
+  }];
+  render(<JoyLoaderNote noteId="n2" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Transfer stock" }));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Transfer stock" }));
+  const panel = await screen.findByRole("alert");
+  expect(panel).toHaveTextContent("Not enough in DISPATCH - DISPATCH WAREHOUSE to transfer");
+  expect(panel).toHaveTextContent("Code 12");
+  expect(panel).toHaveTextContent("missing 90 EA");
+  expect(panel).toHaveTextContent("Code 29");
+  expect(panel).toHaveTextContent("missing 100 EA");
 });

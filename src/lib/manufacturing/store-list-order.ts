@@ -1,5 +1,14 @@
 const SHELF_PURPOSES = new Set(["STORAGE", "RECEIVING", "DISPATCH"]);
 
+/** Joy bakery finished goods that receive into DISPATCH after baking (item codes). */
+const JOY_BAKERY_DISPATCH_OUTPUT_CODES = (() => {
+  const codes = new Set<string>();
+  for (let n = 1; n <= 31; n += 1) codes.add(String(n));
+  for (let n = 48; n <= 53; n += 1) codes.add(String(n));
+  for (let n = 60; n <= 62; n += 1) codes.add(String(n));
+  return codes;
+})();
+
 type StoreRow = {
   id: string;
   code?: string | null;
@@ -9,6 +18,19 @@ type StoreRow = {
 
 function purposeOf(store: StoreRow): string {
   return store.purpose?.trim().toUpperCase() ?? "";
+}
+
+/** Leading item code from a SKU or label like `4` or `4 — JOY QUEEN CAKES`. */
+export function productItemCode(skuOrLabel?: string | null): string {
+  const raw = (skuOrLabel ?? "").trim();
+  if (!raw) return "";
+  const match = raw.match(/^(\d+)\b/);
+  return match ? match[1] : raw;
+}
+
+/** Joy bakery: these finished goods should recommend DISPATCH as the output store. */
+export function bakeryReceivesIntoDispatch(skuOrLabel?: string | null): boolean {
+  return JOY_BAKERY_DISPATCH_OUTPUT_CODES.has(productItemCode(skuOrLabel));
 }
 
 /** Storage, Receiving, and Dispatch hold stock that can show on the shelf. A route store has no purpose. */
@@ -22,9 +44,28 @@ export function looksLikeProductionStore(store: StoreRow): boolean {
   return code === "prd" || name.includes("production");
 }
 
+/** Exact DISPATCH only — do not match DMG / damaged dispatch. */
+export function looksLikeDispatchStore(store: StoreRow): boolean {
+  const code = store.code?.trim().toLowerCase() ?? "";
+  const name = store.name?.trim().toLowerCase() ?? "";
+  if (code === "dmg" || name.includes("damage")) return false;
+  if (code === "dispatch") return true;
+  if (purposeOf(store) === "DISPATCH") return true;
+  return name === "dispatch warehouse" || /^dispatch\b/.test(name);
+}
+
 /** Joy bakery (and similar) keep ingredients and finished stock in the production warehouse. */
 export function findProductionStore<T extends StoreRow>(stores: T[]): T | undefined {
   return stores.find(looksLikeProductionStore);
+}
+
+export function findDispatchStore<T extends StoreRow>(stores: T[]): T | undefined {
+  const matches = stores.filter(looksLikeDispatchStore);
+  return (
+    matches.find((store) => store.code?.trim().toLowerCase() === "dispatch")
+    ?? matches.find((store) => purposeOf(store) === "DISPATCH")
+    ?? matches[0]
+  );
 }
 
 /**

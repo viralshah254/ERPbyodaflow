@@ -9,7 +9,13 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { StorePicker, storeOptionLabel } from "@/components/manufacturing/store-picker";
 import { fetchAllWarehousesApi, type BackendWarehouse } from "@/lib/api/warehouses";
 import { fetchInputStoreRecommendation, previewWorkOrderPreparation, saveWorkOrderPreparation, type InputStoreRecommendation, type ManufacturingWorkOrder, type WorkOrderPreparationPreview } from "@/lib/api/manufacturing";
-import { compareStoresForBatch, findProductionStore, recommendOutputStore } from "@/lib/manufacturing/store-list-order";
+import {
+  bakeryReceivesIntoDispatch,
+  compareStoresForBatch,
+  findDispatchStore,
+  findProductionStore,
+  recommendOutputStore,
+} from "@/lib/manufacturing/store-list-order";
 import { toastWithUnitFix } from "@/lib/manufacturing/unit-conversion-notice";
 
 function recommendationReason(recommendation: InputStoreRecommendation): string {
@@ -44,6 +50,8 @@ export function WorkOrderPreparation({
   const [preview, setPreview] = React.useState<WorkOrderPreparationPreview | null>(null);
   const [recommendation, setRecommendation] = React.useState<InputStoreRecommendation | null>(null);
   const [busy, setBusy] = React.useState(false);
+  /** After "Restart stores", leave picks empty so the operator chooses again. */
+  const skipOutputDefault = React.useRef(false);
   React.useEffect(() => {
     void fetchAllWarehousesApi()
       .then((rows) => setStores(rows.filter((row) => row.status !== "INACTIVE")))
@@ -59,6 +67,7 @@ export function WorkOrderPreparation({
   }, [order.id]);
   React.useEffect(() => {
     if (!restartToken) return;
+    skipOutputDefault.current = true;
     setInputs([]);
     setOutput("");
     setPreview(null);
@@ -84,29 +93,33 @@ export function WorkOrderPreparation({
       : stores
   ), [recommendation, stores]);
   const productionStore = React.useMemo(() => findProductionStore(catalog), [catalog]);
+  const dispatchStore = React.useMemo(() => findDispatchStore(catalog), [catalog]);
+  const bakeryProductCode = order.productSku || order.outputLines?.[0]?.sku || "";
+  const bakeryOutputToDispatch = preferProductionStore && bakeryReceivesIntoDispatch(bakeryProductCode);
   const recommendedId = preferProductionStore ? productionStore?.id : recommendation?.warehouseId;
   const reason = preferProductionStore
     ? (productionStore ? "Production warehouse. Ingredients come from here by default." : "")
     : recommendation ? recommendationReason(recommendation) : "";
   const savedOutputId = order.preparationDefaults?.outputWarehouseId || order.outputLines?.[0]?.warehouseId;
   const outputRecommendation = preferProductionStore
-    ? productionStore
+    ? (bakeryOutputToDispatch ? dispatchStore ?? productionStore : productionStore)
     : recommendOutputStore(catalog, savedOutputId);
   const outputRecommendedId = outputRecommendation?.id;
   const outputReason = preferProductionStore
-    ? "Production warehouse. Finished batches are received here by default."
+    ? bakeryOutputToDispatch && dispatchStore
+      ? "Dispatch warehouse. These finished goods go to dispatch for route loading."
+      : "Production warehouse. Finished batches are received here by default."
     : "Shelf store. A completed batch shows on the shelf when it is received into Storage, Receiving, Dispatch, or Transit.";
   const sortedInputs = React.useMemo(() => [...catalog].sort((a, b) => compareStoresForBatch(a, b, recommendedId, storeOptionLabel)), [catalog, recommendedId]);
   const sortedOutputs = React.useMemo(() => [...catalog].sort((a, b) => compareStoresForBatch(a, b, outputRecommendedId, storeOptionLabel)), [catalog, outputRecommendedId]);
   React.useEffect(() => {
-    if (!preferProductionStore || !productionStore) return;
+    if (!preferProductionStore || !productionStore || skipOutputDefault.current) return;
     if (!inputs.length) setInputs([productionStore.id]);
-    if (!output) setOutput(productionStore.id);
-  }, [preferProductionStore, productionStore, inputs.length, output]);
+  }, [preferProductionStore, productionStore, inputs.length]);
   React.useEffect(() => {
-    if (preferProductionStore || output || !outputRecommendedId) return;
+    if (skipOutputDefault.current || output || !outputRecommendedId) return;
     setOutput(outputRecommendedId);
-  }, [preferProductionStore, output, outputRecommendedId]);
+  }, [output, outputRecommendedId]);
 
   const pickers = (
     <div className="grid gap-4 md:grid-cols-2">

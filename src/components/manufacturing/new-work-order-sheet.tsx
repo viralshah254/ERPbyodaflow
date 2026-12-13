@@ -34,7 +34,13 @@ import {
 } from "@/lib/api/manufacturing";
 import { fetchGRNs } from "@/lib/api/grn";
 import { fetchAllWarehousesApi } from "@/lib/api/warehouses";
-import { compareStoresForBatch, findProductionStore, recommendOutputStore } from "@/lib/manufacturing/store-list-order";
+import {
+  bakeryReceivesIntoDispatch,
+  compareStoresForBatch,
+  findDispatchStore,
+  findProductionStore,
+  recommendOutputStore,
+} from "@/lib/manufacturing/store-list-order";
 import { bomUnitGapText } from "@/lib/manufacturing/unit-gaps";
 import { toastWithUnitFix } from "@/lib/manufacturing/unit-conversion-notice";
 import { productionVoice } from "@/lib/manufacturing/production-language";
@@ -352,6 +358,14 @@ export const NewWorkOrderSheet = React.memo(function NewWorkOrderSheet({
       : warehouses
   ), [storeRecommendation, warehouses]);
   const productionStore = React.useMemo(() => findProductionStore(storeCatalog), [storeCatalog]);
+  const dispatchStore = React.useMemo(() => findDispatchStore(storeCatalog), [storeCatalog]);
+  const bakeryProductCode = React.useMemo(() => {
+    if (!bakery) return "";
+    const fromMakeable = productId ? makeableById.current.get(productId)?.productSku : undefined;
+    const bom = bomId ? bomById.current.get(bomId) : undefined;
+    return fromMakeable || bom?.finishedProductSku || bom?.code || selectedProductOption?.label || "";
+  }, [bakery, productId, bomId, selectedProductOption, selectedBomOption]);
+  const bakeryOutputToDispatch = bakery && bakeryReceivesIntoDispatch(bakeryProductCode);
   const recommendedId = bakery ? productionStore?.id : storeRecommendation?.warehouseId;
   const recommendationReason = bakery
     ? (productionStore ? "Production warehouse. Ingredients come from here by default." : "")
@@ -360,11 +374,13 @@ export const NewWorkOrderSheet = React.memo(function NewWorkOrderSheet({
     : "";
   const formulaOutputId = bomById.current.get(bomId)?.outputWarehouseId;
   const outputRecommendation = bakery
-    ? productionStore
+    ? (bakeryOutputToDispatch ? dispatchStore ?? productionStore : productionStore)
     : recommendOutputStore(storeCatalog, formulaOutputId);
   const outputRecommendedId = outputRecommendation?.id;
   const outputRecommendationReason = bakery
-    ? "Production warehouse. Finished batches are received here by default."
+    ? bakeryOutputToDispatch && dispatchStore
+      ? "Dispatch warehouse. These finished goods go to dispatch for route loading."
+      : "Production warehouse. Finished batches are received here by default."
     : "Shelf store. A completed batch shows on the shelf when it is received into Storage, Receiving, Dispatch, or Transit.";
   const sortedInputs = React.useMemo(
     () => [...storeCatalog].sort((a, b) => compareStoresForBatch(a, b, recommendedId, storeOptionLabel)),
@@ -378,8 +394,12 @@ export const NewWorkOrderSheet = React.memo(function NewWorkOrderSheet({
   React.useEffect(() => {
     if (!open || !bakery || !productionStore) return;
     if (!inputWarehouseIds.length) setInputWarehouseIds([productionStore.id]);
-    if (!outputWarehouseId) setOutputWarehouseId(productionStore.id);
-  }, [open, bakery, productionStore, inputWarehouseIds.length, outputWarehouseId]);
+  }, [open, bakery, productionStore, inputWarehouseIds.length]);
+
+  React.useEffect(() => {
+    if (!open || !bakery || !outputRecommendedId) return;
+    setOutputWarehouseId(outputRecommendedId);
+  }, [open, bakery, bomId, productId, outputRecommendedId]);
 
   React.useEffect(() => {
     if (!open || bakery || outputWarehouseId || !outputRecommendedId) return;

@@ -718,14 +718,96 @@ function WaitingRouteCard({
   );
 }
 
-/** Why an invoice or delivery note stopped at the route store. */
-type RouteStoreProblem = { kind: "purpose" | "stock"; message: string };
+/** One product short in a warehouse: code, need, on hand, and the gap. */
+type ShortageItem = {
+  code?: string;
+  name: string;
+  need: number;
+  have: number;
+  missing: number;
+  unit?: string;
+};
+
+/** Why an invoice, delivery note, or transfer stopped. */
+type RouteStoreProblem = {
+  kind: "purpose" | "stock" | "dispatch-stock";
+  message: string;
+  items?: ShortageItem[];
+};
+
+/** Parse `12 JOY…: needs 500 EA, has 410 EA (missing 90 EA)` segments from a shortage error. */
+function parseShortageItems(message: string): ShortageItem[] {
+  const body = message.split(/try again:\s*|Short there:\s*/i)[1] ?? "";
+  if (!body.trim()) return [];
+  return body
+    .split(/;\s*/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .flatMap((part) => {
+      const match = part.match(
+        /^(.+?):\s*needs\s+([\d.]+)(?:\s+(\S+))?\s*,\s*has\s+([\d.]+)(?:\s+\S+)?(?:\s*\(missing\s+([\d.]+)(?:\s+\S+)?\))?/i,
+      );
+      if (!match) return [];
+      const label = match[1].trim();
+      const codeMatch = label.match(/^(\d+)\b\s*(.*)$/);
+      const code = codeMatch?.[1];
+      const name = (codeMatch?.[2] || label).trim() || label;
+      const need = Number(match[2]);
+      const have = Number(match[4]);
+      const missing = match[5] != null ? Number(match[5]) : Math.max(0, need - have);
+      if (![need, have, missing].every(Number.isFinite)) return [];
+      return [{ code, name, need, have, missing, unit: match[3] }];
+    });
+}
 
 function routeStoreProblem(error: unknown): RouteStoreProblem | null {
   const message = error instanceof Error ? error.message : "";
   if (/cannot fulfil a sale/i.test(message)) return { kind: "purpose", message };
-  if (/not enough stock in/i.test(message)) return { kind: "stock", message };
+  if (/not enough stock in .+ to transfer/i.test(message) || /short there:/i.test(message)) {
+    return { kind: "dispatch-stock", message, items: parseShortageItems(message) };
+  }
+  if (/not enough stock in/i.test(message)) {
+    return { kind: "stock", message, items: parseShortageItems(message) };
+  }
   return null;
+}
+
+function ShortageList({
+  title,
+  detail,
+  items,
+}: {
+  title: string;
+  detail?: string;
+  items: ShortageItem[];
+}) {
+  return (
+    <div role="alert" className="overflow-hidden rounded-lg border border-red-500/40 bg-red-500/[0.06] text-sm text-red-950 dark:text-red-50">
+      <div className="border-b border-red-500/25 bg-red-500/10 px-3 py-2.5">
+        <p className="font-medium">{title}</p>
+        {detail ? <p className="text-muted-foreground dark:text-red-100/70">{detail}</p> : null}
+      </div>
+      <ul className="divide-y divide-red-500/20">
+        {items.map((item) => (
+          <li key={`${item.code ?? ""}-${item.name}-${item.need}-${item.have}`} className="flex items-center gap-3 px-3 py-2">
+            <span className="min-w-0 flex-1">
+              {item.code ? <span className="block text-[11px] font-medium leading-none text-red-800/80 dark:text-red-200/80">Code {item.code}</span> : null}
+              <span className={cn("block leading-snug", item.code && "mt-1", CAPS_ON_PRODUCT_CLASS)}>{item.name}</span>
+            </span>
+            <span className="shrink-0 text-right text-xs tabular-nums text-red-900/80 dark:text-red-100/80">
+              needs {item.need}
+              {item.unit ? ` ${item.unit}` : ""} · has {item.have}
+              {item.unit ? ` ${item.unit}` : ""}
+            </span>
+            <span className="inline-flex h-7 min-w-[4.5rem] shrink-0 items-center justify-center rounded-md bg-red-500/15 px-2 text-xs font-semibold tabular-nums text-red-800 dark:text-red-100">
+              missing {item.missing}
+              {item.unit ? ` ${item.unit}` : ""}
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
 }
 
 function RouteStoreProblemPanel({
@@ -772,46 +854,40 @@ function RouteStoreProblemPanel({
   }
   const byProduct = new Map(note.lines.map((line) => [line.productId, line]));
   const shorts = (note.stock ?? []).filter((row) => row.shortQty > EPS);
+  const fromStock: ShortageItem[] = shorts.map((row) => {
+    const line = byProduct.get(row.productId);
+    return {
+      code: line?.sku?.trim() || undefined,
+      name: line?.name ?? row.productId,
+      need: row.neededQty,
+      have: row.availableQty,
+      missing: row.shortQty,
+      unit: line?.unit,
+    };
+  });
+  const items = fromStock.length ? fromStock : problem.items ?? [];
   return (
-    <div role="alert" className="overflow-hidden rounded-lg border border-amber-500/40 bg-amber-500/[0.06] text-sm">
-      <div className="border-b border-amber-500/25 bg-amber-500/10 px-3 py-2.5">
-        <p className="font-medium">Not in {store} yet</p>
-        <p className="text-muted-foreground">
-          Transfer these from {fromStore} into {store}, then create again.
-        </p>
-      </div>
-      {shorts.length ? (
-        <ul className="divide-y divide-amber-500/20">
-          {shorts.map((row) => {
-            const line = byProduct.get(row.productId);
-            return (
-              <li key={row.productId} className="flex items-center gap-3 px-3 py-2">
-                <span className="min-w-0 flex-1">
-                  {line?.sku ? <span className="block text-[11px] font-medium leading-none text-muted-foreground">SKU {line.sku}</span> : null}
-                  <span className={cn("block leading-snug", line?.sku && "mt-1", CAPS_ON_PRODUCT_CLASS)}>{line?.name ?? row.productId}</span>
-                </span>
-                <span className="shrink-0 text-right text-xs tabular-nums text-muted-foreground">
-                  needs {row.neededQty} · has {row.availableQty}
-                </span>
-                <span className="inline-flex h-7 min-w-[4.5rem] shrink-0 items-center justify-center rounded-md bg-amber-500/15 px-2 text-xs font-semibold tabular-nums">
-                  {row.shortQty} {line?.unit ?? ""}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
+    <div className="space-y-2">
+      {items.length ? (
+        <ShortageList
+          title={`Not in ${store} yet`}
+          detail={`Transfer these from ${fromStore} into ${store}, then create again.`}
+          items={items}
+        />
       ) : (
-        <p className="px-3 py-2.5">{problem.message}</p>
+        <div role="alert" className="rounded-lg border border-red-500/40 bg-red-500/[0.06] px-3 py-2.5 text-sm text-red-950 dark:text-red-50">
+          {problem.message}
+        </div>
       )}
-      {shorts.length && (onTransfer || onLeaveOut) ? (
-        <div className="flex flex-wrap items-center gap-3 border-t border-amber-500/25 px-3 py-2.5">
+      {items.length && (onTransfer || (onLeaveOut && shorts.length)) ? (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-red-500/25 bg-red-500/[0.04] px-3 py-2.5 text-sm">
           {onTransfer ? (
             <Button size="sm" disabled={busy || transferBusy} onClick={onTransfer}>
               <ArrowLeftRight className="mr-1.5 size-3.5" aria-hidden />
               {transferBusy ? "Transferring…" : "Transfer these now"}
             </Button>
           ) : null}
-          {onLeaveOut ? (
+          {onLeaveOut && shorts.length ? (
             <>
               <Button size="sm" variant="outline" disabled={busy || transferBusy} onClick={() => setConfirming(true)}>
                 {busy ? "Working…" : "Leave these out and continue"}
@@ -1517,8 +1593,21 @@ function ConfirmedNoteCard({
             confirmLabel="Transfer stock"
             onConfirm={transferStock}
           />
+          {problem?.kind === "dispatch-stock" ? (
+            problem.items?.length ? (
+              <ShortageList
+                title={`Not enough in ${fromStore} to transfer`}
+                detail={`These products are short in ${fromStore}. Top up dispatch, then transfer again.`}
+                items={problem.items}
+              />
+            ) : (
+              <div role="alert" className="rounded-lg border border-red-500/40 bg-red-500/[0.06] px-3 py-2.5 text-sm text-red-950 dark:text-red-50">
+                {problem.message}
+              </div>
+            )
+          ) : null}
         </div>
-        {problem ? (
+        {problem && problem.kind !== "dispatch-stock" ? (
           <RouteStoreProblemPanel
             note={note}
             problem={problem}

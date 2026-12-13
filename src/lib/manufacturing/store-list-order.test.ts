@@ -1,9 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { compareStoresForBatch, findProductionStore, recommendOutputStore } from "./store-list-order";
+import {
+  bakeryReceivesIntoDispatch,
+  compareStoresForBatch,
+  findDispatchStore,
+  findProductionStore,
+  productItemCode,
+  recommendOutputStore,
+} from "./store-list-order";
 
 const route = { id: "c4", code: "C4", name: "C4 FRIDAY" };
 const production = { id: "prd", code: "PRD", name: "PRODUCTION WARE HOUSE", purpose: "STORAGE" };
 const dispatch = { id: "dsp", code: "DSP", name: "Dispatch", purpose: "DISPATCH" };
+const dispatchExact = { id: "dispatch", code: "DISPATCH", name: "DISPATCH WAREHOUSE", purpose: "DISPATCH" };
+const damaged = { id: "dmg", code: "DMG", name: "DAMAGED DISPATCH", purpose: "DISPATCH" };
 const receiving = { id: "rcv", code: "RCV", name: "Receiving bay", purpose: "RECEIVING" };
 const label = (store: { code?: string | null; name?: string | null }) => [store.code, store.name].filter(Boolean).join(" ");
 
@@ -33,5 +42,24 @@ describe("batch store list order", () => {
   it("finds the production warehouse by PRD code or production in the name", () => {
     expect(findProductionStore([route, dispatch, production])?.id).toBe("prd");
     expect(findProductionStore([route, dispatch])?.id).toBeUndefined();
+  });
+
+  it("finds DISPATCH and skips damaged dispatch", () => {
+    expect(findDispatchStore([damaged, dispatchExact, production])?.id).toBe("dispatch");
+    expect(findDispatchStore([damaged, dispatch, production])?.id).toBe("dsp");
+    expect(findDispatchStore([production, route])?.id).toBeUndefined();
+  });
+
+  it("marks Joy bakery finished codes that receive into dispatch", () => {
+    expect(productItemCode("4 — JOY QUEEN CAKES")).toBe("4");
+    expect(bakeryReceivesIntoDispatch("1")).toBe(true);
+    expect(bakeryReceivesIntoDispatch("31")).toBe(true);
+    expect(bakeryReceivesIntoDispatch("32")).toBe(false);
+    expect(bakeryReceivesIntoDispatch("48")).toBe(true);
+    expect(bakeryReceivesIntoDispatch("53")).toBe(true);
+    expect(bakeryReceivesIntoDispatch("54")).toBe(false);
+    expect(bakeryReceivesIntoDispatch("60")).toBe(true);
+    expect(bakeryReceivesIntoDispatch("62")).toBe(true);
+    expect(bakeryReceivesIntoDispatch("63")).toBe(false);
   });
 });

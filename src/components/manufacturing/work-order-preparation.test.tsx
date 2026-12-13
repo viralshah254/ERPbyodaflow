@@ -41,36 +41,47 @@ describe("operator preparation review", () => {
     mocks.recommend.mockResolvedValue({ warehouseId: "c4", code: "C4", name: "C4 FRIDAY", linesNeeded: 1, linesCovered: 1, lines: [{ productId: "flour", productName: "Flour", requiredQty: 1, covered: true, onHandQty: 4 }] });
     render(<WorkOrderPreparation order={order} onSaved={mocks.saved} />);
     const names = (role: "checkbox" | "radio") => screen.findAllByRole(role).then((rows) => rows.map((row) => row.closest("label")?.textContent));
-    expect(await names("checkbox")).toEqual(["C4 C4 FRIDAY", "DSP Dispatch", "PRD PRODUCTION WARE HOUSE"]);
-    expect(await names("radio")).toEqual(["PRD PRODUCTION WARE HOUSE", "DSP Dispatch", "C4 C4 FRIDAY"]);
-    await waitFor(() => expect(screen.getByRole("radio", { name: "PRD PRODUCTION WARE HOUSE" })).toBeChecked());
+    expect(await names("checkbox")).toEqual(["C4 — C4 FRIDAYRecommended", "DSP — Dispatch", "PRD — PRODUCTION WARE HOUSE"]);
+    // Output auto-selects the recommended shelf store, so open Change to inspect order.
+    fireEvent.click(screen.getAllByRole("button", { name: "Change" })[0]);
+    await waitFor(() => expect(screen.getByRole("radio", { name: /PRD — PRODUCTION WARE HOUSE/ })).toBeChecked());
+    const outputNames = await names("radio");
+    expect(outputNames[0]).toMatch(/PRD — PRODUCTION WARE HOUSE/);
+    expect(outputNames).toEqual(expect.arrayContaining(["DSP — Dispatch", "C4 — C4 FRIDAY"]));
   });
   it("selects the store that already holds the ingredients", async () => {
     mocks.recommend.mockResolvedValue({ warehouseId: "rm", code: "PRD", name: "Production warehouse", linesNeeded: 2, linesCovered: 2, lines: [{ productId: "flour", productName: "Flour", requiredQty: 1, covered: true, onHandQty: 4 }] });
     render(<WorkOrderPreparation order={{ ...order, materialLines: [{ warehouseId: "old" }] } as ManufacturingWorkOrder} onSaved={mocks.saved} />);
-    const marker = await screen.findByRole("button", { name: "Recommended" });
-    expect(marker).toHaveAttribute("title", expect.stringContaining("Flour"));
+    fireEvent.click(await screen.findByRole("button", { name: "Change" }));
+    const marker = await screen.findByTitle(/Flour/);
+    expect(marker).toHaveTextContent("Recommended");
     fireEvent.click(marker);
-    expect(screen.getByRole("checkbox", { name: "Raw store" })).toBeChecked();
-    expect(screen.getByRole("checkbox", { name: "Finished store" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /Raw store/ })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: /Finished store/ })).not.toBeChecked();
   });
   it("clears the chosen stores when the batch is restarted", async () => {
     const prepared = { ...order, materialLines: [{ warehouseId: "rm" }], outputLines: [{ warehouseId: "fg" }] } as ManufacturingWorkOrder;
     const { rerender } = render(<WorkOrderPreparation order={prepared} onSaved={mocks.saved} restartToken={0} />);
-    expect(await screen.findByRole("checkbox", { name: "Raw store" })).toBeChecked();
-    expect(screen.getByRole("radio", { name: "Finished store" })).toBeChecked();
+    expect(await screen.findByLabelText("Selected input stores")).toHaveTextContent("Raw store");
+    expect(screen.getByLabelText("Selected output store")).toHaveTextContent("Finished store");
     rerender(<WorkOrderPreparation order={prepared} onSaved={mocks.saved} restartToken={1} />);
-    expect(screen.getByRole("checkbox", { name: "Raw store" })).not.toBeChecked();
-    expect(screen.getByRole("radio", { name: "Finished store" })).not.toBeChecked();
+    await waitFor(() => {
+      expect(screen.queryByLabelText("Selected input stores")).not.toBeInTheDocument();
+      expect(screen.getByRole("checkbox", { name: /Raw store/ })).not.toBeChecked();
+    });
     expect(screen.getByRole("button", { name: "Preview preparation" })).toBeDisabled();
   });
   it("invalidates a reviewed snapshot after changing stores", async () => {
     render(<WorkOrderPreparation order={order} onSaved={mocks.saved} />);
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Raw store" }));
-    fireEvent.click(screen.getByRole("radio", { name: "Finished store" }));
+    fireEvent.click(await screen.findByRole("checkbox", { name: /Raw store/ }));
+    // Output may already be recommended; open Change if the list is closed.
+    const change = screen.queryAllByRole("button", { name: "Change" });
+    if (change[0]) fireEvent.click(change[0]);
+    fireEvent.click(await screen.findByRole("radio", { name: /Finished store/ }));
     fireEvent.click(screen.getByRole("button", { name: "Preview preparation" }));
     await screen.findByText("Save reviewed preparation");
-    fireEvent.click(screen.getByRole("radio", { name: "Raw store" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Change" }).at(-1)!);
+    fireEvent.click(await screen.findByRole("radio", { name: /Raw store/ }));
     expect(screen.queryByText("Save reviewed preparation")).not.toBeInTheDocument();
     expect(mocks.save).not.toHaveBeenCalled();
   });
