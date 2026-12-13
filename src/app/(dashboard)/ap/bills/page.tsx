@@ -14,7 +14,8 @@ import { SkeletonDataTable } from "@/components/ui/skeleton";
 import { TableLinearProgress } from "@/components/ui/table-linear-progress";
 import { TablePagination } from "@/components/ui/table-pagination";
 import { fetchApBillsPageApi } from "@/lib/api/payments";
-import { bulkDocumentActionApi, fetchDocumentListPageApi } from "@/lib/api/documents";
+import { bulkDocumentActionApi, exportDocumentListApi, fetchDocumentListPageApi } from "@/lib/api/documents";
+import { Input } from "@/components/ui/input";
 import {
   CostReceiptAttachments,
   collectBillReceiptAttachments,
@@ -90,6 +91,9 @@ export default function APBillsPage() {
   const [searchInput, setSearchInput] = React.useState("");
   const [debouncedSearch, setDebouncedSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState("");
+  /** Bill date range (YYYY-MM-DD), e.g. one month's bills for every supplier, Sage history included. */
+  const [dateFrom, setDateFrom] = React.useState("");
+  const [dateTo, setDateTo] = React.useState("");
   const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
   const [posting, setPosting] = React.useState(false);
   const [currentViewId, setCurrentViewId] = React.useState<string | null>(null);
@@ -121,6 +125,8 @@ export default function APBillsPage() {
             cursor: String(offset),
             search: debouncedSearch || undefined,
             status: statusFilter || undefined,
+            dateFrom: dateFrom || undefined,
+            dateTo: dateTo || undefined,
           });
           setRows(page.items);
           setPageOffset(page.offset);
@@ -131,6 +137,8 @@ export default function APBillsPage() {
             cursor: String(offset),
             search: debouncedSearch || undefined,
             status: statusFilter || undefined,
+            dateFrom: dateFrom || undefined,
+            dateTo: dateTo || undefined,
           });
           setRows(page.items.map(docToBillRow));
           setPageOffset(page.offset);
@@ -145,7 +153,7 @@ export default function APBillsPage() {
         setFetching(false);
       }
     },
-    [tab, debouncedSearch, statusFilter, pageSize],
+    [tab, debouncedSearch, statusFilter, dateFrom, dateTo, pageSize],
   );
 
   React.useEffect(() => {
@@ -162,9 +170,11 @@ export default function APBillsPage() {
       const opt = statusOptions.find((o) => o.value === statusFilter);
       chips.push({ id: "status", label: "Status", value: opt?.label ?? statusFilter });
     }
+    if (dateFrom) chips.push({ id: "dateFrom", label: "From", value: dateFrom });
+    if (dateTo) chips.push({ id: "dateTo", label: "To", value: dateTo });
     if (searchInput.trim()) chips.push({ id: "q", label: "Search", value: searchInput.trim() });
     return chips;
-  }, [statusFilter, searchInput, statusOptions]);
+  }, [statusFilter, dateFrom, dateTo, searchInput, statusOptions]);
 
   const receiptCell = React.useCallback((r: APBillDisplayRow) => {
     const attachments = collectBillReceiptAttachments(r);
@@ -358,19 +368,23 @@ export default function APBillsPage() {
 
   const handleClearFilters = () => {
     setStatusFilter("");
+    setDateFrom("");
+    setDateTo("");
     setSearchInput("");
     setDebouncedSearch("");
   };
 
   const handleRemoveFilterChip = (id: string) => {
     if (id === "status") setStatusFilter("");
+    if (id === "dateFrom") setDateFrom("");
+    if (id === "dateTo") setDateTo("");
     if (id === "q") setSearchInput("");
   };
 
   const handleSaveView = () => {
     const v = saveView(scope, {
       name: `View ${savedViews.length + 1}`,
-      filters: { q: searchInput, status: statusFilter, tab },
+      filters: { q: searchInput, status: statusFilter, dateFrom, dateTo, tab },
     });
     setSavedViews(getSavedViews(scope));
     setCurrentViewId(v.id);
@@ -381,6 +395,8 @@ export default function APBillsPage() {
     if (v?.filters) {
       setSearchInput((v.filters.q as string) ?? "");
       setStatusFilter((v.filters.status as string) ?? "");
+      setDateFrom((v.filters.dateFrom as string) ?? "");
+      setDateTo((v.filters.dateTo as string) ?? "");
       const nextTab = v.filters.tab as Tab | undefined;
       if (nextTab === "open" || nextTab === "all") setTab(nextTab);
     }
@@ -524,7 +540,41 @@ export default function APBillsPage() {
               onSelectView={handleSelectView}
               onSaveCurrentView={handleSaveView}
               onDeleteView={handleDeleteView}
-              onExport={() =>
+              actions={
+                <>
+                  <label className="flex h-8 items-center gap-1 text-xs text-muted-foreground">
+                    <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">From</span>
+                    <Input
+                      type="date"
+                      aria-label="Bill date from"
+                      value={dateFrom}
+                      onChange={(e) => setDateFrom(e.target.value)}
+                      className="h-8 w-[8.5rem] px-2 text-xs"
+                    />
+                  </label>
+                  <label className="flex h-8 items-center gap-1 text-xs text-muted-foreground">
+                    <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">to</span>
+                    <Input
+                      type="date"
+                      aria-label="Bill date to"
+                      value={dateTo}
+                      onChange={(e) => setDateTo(e.target.value)}
+                      className="h-8 w-[8.5rem] px-2 text-xs"
+                    />
+                  </label>
+                </>
+              }
+              onExport={() => {
+                // All bills with a date range: every bill in the range from the server, not just this page.
+                if (tab === "all" && dateFrom && dateTo) {
+                  exportDocumentListApi("bill", `bills-${dateFrom}-to-${dateTo}.csv`, (msg) => toast.error(msg), {
+                    dateFrom,
+                    dateTo,
+                    status: statusFilter || undefined,
+                  });
+                  return;
+                }
+                if (tab === "all") toast.message("Exporting this page. Set From and To dates to export every bill in a range.");
                 downloadCsv(
                   `ap-bills-${new Date().toISOString().slice(0, 10)}.csv`,
                   displayRows.map((row) => ({
@@ -541,8 +591,8 @@ export default function APBillsPage() {
                     currency: row.currency ?? baseCurrency,
                     status: row.status,
                   })),
-                )
-              }
+                );
+              }}
               bulkActions={
                 tab === "all" && selectedIds.length > 0 ? (
                   <div className="flex items-center gap-2">

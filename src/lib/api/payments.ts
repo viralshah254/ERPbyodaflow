@@ -651,6 +651,9 @@ export type FetchApBillsPageOpts = {
   search?: string;
   status?: string;
   partyId?: string;
+  /** Bill date range, whole days (YYYY-MM-DD). */
+  dateFrom?: string;
+  dateTo?: string;
 };
 
 export type FetchApBillsPageResult = {
@@ -702,6 +705,8 @@ export async function fetchApBillsPageApi(
   if (filters?.search?.trim()) params.set("search", filters.search.trim());
   if (filters?.status?.trim()) params.set("status", filters.status.trim());
   if (filters?.partyId?.trim()) params.set("partyId", filters.partyId.trim());
+  if (filters?.dateFrom?.trim()) params.set("dateFrom", filters.dateFrom.trim());
+  if (filters?.dateTo?.trim()) params.set("dateTo", filters.dateTo.trim());
   const data = await apiRequest<{
     items: BackendApBill[];
     limit?: number;
