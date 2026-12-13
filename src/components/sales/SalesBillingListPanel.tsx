@@ -21,6 +21,7 @@ import { useOperatingProfile } from "@/lib/fmcg/operating-profile";
 import {
   fetchDocumentListPageApi,
   exportDocumentListApi,
+  type DocumentListSource,
 } from "@/lib/api/documents";
 import { fetchSalesOrderListFiltersApi, type SalesOrderListFilterOptions } from "@/lib/api/sales-docs";
 import { isApiConfigured } from "@/lib/api/client";
@@ -35,6 +36,13 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { readListFilters, writeListFilters } from "@/lib/list-filters";
 
 const PAGE_SIZE = 25;
+
+/** Live is the default and is not remembered between visits, so the list always opens on today's work. */
+const SOURCE_OPTIONS: Array<{ label: string; value: string }> = [
+  { label: "Live", value: "" },
+  { label: "Sage history", value: "sage" },
+  { label: "Live + Sage", value: "all" },
+];
 
 const EMPTY_FILTER_OPTIONS: SalesOrderListFilterOptions = {
   routes: [],
@@ -177,6 +185,7 @@ export function SalesBillingListPanel({
   const [salesRepName, setSalesRepName] = React.useState("");
   const [createdFrom, setCreatedFrom] = React.useState("");
   const [createdTo, setCreatedTo] = React.useState("");
+  const [sourceFilter, setSourceFilter] = React.useState<"" | Exclude<DocumentListSource, "live">>("");
   const [filterOptions, setFilterOptions] = React.useState<SalesOrderListFilterOptions>(EMPTY_FILTER_OPTIONS);
   const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
   const [currentViewId, setCurrentViewId] = React.useState<string | null>(null);
@@ -286,6 +295,7 @@ export function SalesBillingListPanel({
           salesRep: routeColumns ? salesRepName || undefined : undefined,
           sortBy: sort?.columnId,
           sortDir: sort?.dir,
+          source: sourceFilter || undefined,
         });
         if (gen !== generation.current) return;
         setRows((current) => {
@@ -314,6 +324,7 @@ export function SalesBillingListPanel({
       statusFilter,
       createdFrom,
       createdTo,
+      sourceFilter,
       routeColumns,
       routeFilter,
       warehouseFilter,
@@ -383,6 +394,9 @@ export function SalesBillingListPanel({
       const opt = statusOptions.find((o) => o.value === statusFilter);
       chips.push({ id: "status", label: "Status", value: opt?.label ?? statusFilter });
     }
+    if (sourceFilter) {
+      chips.push({ id: "source", label: "Showing", value: SOURCE_OPTIONS.find((o) => o.value === sourceFilter)?.label ?? sourceFilter });
+    }
     if (createdFrom) chips.push({ id: "createdFrom", label: "Created from", value: createdFrom });
     if (createdTo) chips.push({ id: "createdTo", label: "Created to", value: createdTo });
     if (routeFilter) {
@@ -409,6 +423,7 @@ export function SalesBillingListPanel({
   }, [
     statusFilter,
     statusOptions,
+    sourceFilter,
     createdFrom,
     createdTo,
     search,
@@ -558,11 +573,13 @@ export function SalesBillingListPanel({
     setSalesRepName("");
     setCreatedFrom("");
     setCreatedTo("");
+    setSourceFilter("");
     setSearch("");
   };
 
   const handleRemoveFilterChip = (id: string) => {
     if (id === "status") setStatusFilter("");
+    if (id === "source") setSourceFilter("");
     if (id === "route") setRouteFilter("");
     if (id === "warehouse") setWarehouseFilter("");
     if (id === "salesRep") {
@@ -646,6 +663,13 @@ export function SalesBillingListPanel({
             options: statusOptions,
             value: statusFilter,
             onChange: setStatusFilter,
+          },
+          {
+            id: "source",
+            label: "Showing",
+            options: SOURCE_OPTIONS,
+            value: sourceFilter,
+            onChange: (value: string) => setSourceFilter(value === "sage" || value === "all" ? value : ""),
           },
           ...(routeColumns
             ? [
@@ -750,6 +774,7 @@ export function SalesBillingListPanel({
               salesRepId: routeColumns ? salesRepId || undefined : undefined,
               salesRep: routeColumns ? salesRepName || undefined : undefined,
               ids: documentIds.length ? documentIds : undefined,
+              source: sourceFilter || undefined,
             },
           );
         }}

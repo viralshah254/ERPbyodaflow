@@ -843,7 +843,12 @@ export type FetchDocumentListOpts = {
   /** Server list sort column (matches table header ids). */
   sortBy?: string;
   sortDir?: "asc" | "desc";
+  /** Sales lists: live ERP documents only (default), imported Sage history only, or both. */
+  source?: DocumentListSource;
 };
+
+/** Which documents a sales list shows. Live hides imported Sage Evolution history. */
+export type DocumentListSource = "live" | "sage" | "all";
 
 export type FetchDocumentListPageResult = {
   items: DocListRow[];
@@ -887,6 +892,7 @@ export async function fetchDocumentListPageApi(
   if (opts?.balance?.trim()) params.set("balance", opts.balance.trim());
   if (opts?.sortBy?.trim()) params.set("sortBy", opts.sortBy.trim());
   if (opts?.sortDir === "asc" || opts?.sortDir === "desc") params.set("sortDir", opts.sortDir);
+  if (opts?.source === "sage" || opts?.source === "all") params.set("source", opts.source);
 
   const payload = await apiRequest<BackendDocumentListResponse>(`/api/documents/${encodeURIComponent(type)}`, {
     params,
@@ -1207,6 +1213,7 @@ export function downloadDocumentExcelApi(
 }
 
 export type DocumentListExportFilters = {
+  source?: DocumentListSource;
   search?: string;
   status?: string;
   createdFrom?: string;
@@ -1246,6 +1253,7 @@ export function exportDocumentListApi(
   if (filters?.sfaIntake?.trim()) params.set("sfaIntake", filters.sfaIntake.trim());
   if (filters?.partyId?.trim()) params.set("partyId", filters.partyId.trim());
   if (filters?.ids?.length) params.set("ids", filters.ids.join(","));
+  if (filters?.source === "sage" || filters?.source === "all") params.set("source", filters.source);
   const qs = params.toString();
   downloadFile(`/api/documents/${type}/export${qs ? `?${qs}` : ""}`, fileName, onNotAvailable);
 }
