@@ -1,5 +1,5 @@
-import { apiRequest, requireLiveApi } from "./client";
-import { printPdfFromApi } from "@/lib/print-pdf";
+import { apiRequest, fetchApiBinary, requireLiveApi } from "./client";
+import { mergePdfBlobs, printPdfBlob, printPdfFromApi } from "@/lib/print-pdf";
 
 export type JoySalesOrder = {
   id: string;
@@ -511,6 +511,82 @@ export function printJoyLoadNotePdf(
     title: note.number,
     onError: (message) => onError(message || "Could not print the pick list."),
     beforeFetch,
+  });
+}
+
+export type JoyPrintableInvoice = { invoiceId: string; invoiceNumber?: string };
+
+/** How many invoice PDFs to build at once: fast, without hammering the API. */
+const INVOICE_PDF_CONCURRENCY = 4;
+
+async function fetchInvoicePdfWithRetry(invoiceId: string): Promise<Blob | null> {
+  const path = `/api/documents/invoice/${encodeURIComponent(invoiceId)}/pdf`;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const blob = await fetchApiBinary(path);
+      if (blob && blob.size > 0) return blob;
+    } catch {
+      // network blip: retry once below
+    }
+    if (attempt === 0) await new Promise((r) => setTimeout(r, 500));
+  }
+  return null;
+}
+
+/**
+ * Download every invoice PDF for a load, in list order, a few at a time.
+ * Throws naming the invoices that still failed after one retry, so nothing is
+ * silently missing from the printed bundle.
+ */
+export async function fetchJoyLoadInvoicePdfs(
+  invoices: JoyPrintableInvoice[],
+  onProgress?: (done: number, total: number) => void,
+): Promise<Blob[]> {
+  requireLiveApi(LOADS);
+  const unique = new Map<string, JoyPrintableInvoice>();
+  for (const row of invoices) {
+    const id = row.invoiceId?.trim();
+    if (id && !unique.has(id)) unique.set(id, { ...row, invoiceId: id });
+  }
+  const list = [...unique.values()];
+  if (!list.length) throw new Error("No posted or signed invoices to print on this pick list.");
+
+  const blobs: Array<Blob | null> = new Array(list.length).fill(null);
+  let next = 0;
+  let done = 0;
+  onProgress?.(0, list.length);
+  const worker = async () => {
+    while (next < list.length) {
+      const index = next++;
+      blobs[index] = await fetchInvoicePdfWithRetry(list[index].invoiceId);
+      done += 1;
+      onProgress?.(done, list.length);
+    }
+  };
+  await Promise.all(
+    Array.from({ length: Math.min(INVOICE_PDF_CONCURRENCY, list.length) }, worker),
+  );
+
+  const failed = list.filter((_, i) => !blobs[i]).map((row) => row.invoiceNumber || row.invoiceId);
+  if (failed.length) {
+    const shown = failed.slice(0, 5).join(", ");
+    const more = failed.length > 5 ? ` and ${failed.length - 5} more` : "";
+    throw new Error(`Could not load ${shown}${more} for printing. Nothing was printed; try again.`);
+  }
+  return blobs as Blob[];
+}
+
+/** Merge already-downloaded invoice PDFs (each repeated `copies` times) and open one print dialog. */
+export async function printJoyLoadInvoiceBlobs(
+  note: { number: string },
+  blobs: Blob[],
+  copies: number,
+  onError: (message: string) => void,
+): Promise<boolean> {
+  const merged = await mergePdfBlobs(blobs, copies);
+  return printPdfBlob(merged, {
+    title: `${note.number} · ${blobs.length} invoice${blobs.length === 1 ? "" : "s"}`,
+    onError,
   });
 }
 

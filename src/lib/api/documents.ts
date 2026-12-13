@@ -10,6 +10,7 @@ import { resolveDocumentCreatedByName } from "@/lib/documents/resolve-created-by
 import type { KraSigningRecord } from "@/lib/kra/kra-signing";
 import { apiRequest, downloadFile, isApiConfigured, requireLiveApi } from "./client";
 import type { DownloadProgressUpdate } from "./client";
+import { printPdfFromApi } from "@/lib/print-pdf";
 
 type BackendDocumentLine = {
   id?: string;
@@ -1200,6 +1201,20 @@ export async function downloadDocumentPdfApi(
 ): Promise<boolean> {
   requireLiveApi("Document PDF export");
   return downloadFile(`/api/documents/${type}/${id}/pdf`, fileName, onNotAvailable, onProgress);
+}
+
+/** Opens the system print dialog for one document PDF (no file download). */
+export function printDocumentPdfApi(
+  type: DocTypeKey,
+  id: string,
+  title: string,
+  onError: (message: string) => void,
+): Promise<boolean> {
+  requireLiveApi("Document PDF export");
+  return printPdfFromApi(`/api/documents/${type}/${id}/pdf`, {
+    title: title.trim() || type,
+    onError: (message) => onError(message || "Could not print."),
+  });
 }
 
 export function downloadDocumentExcelApi(

@@ -31,8 +31,9 @@ import {
   type JoyLoadNotes,
   type JoyWaitingRoute,
 } from "@/lib/api/joy-dispatch";
-import { documentActionApi, downloadDocumentPdfApi } from "@/lib/api/documents";
+import { documentActionApi, printDocumentPdfApi } from "@/lib/api/documents";
 import { DocumentBusinessDateDialog } from "@/components/docs/DocumentBusinessDateDialog";
+import { JoyPrintAllInvoices } from "@/components/warehouse/JoyPrintAllInvoices";
 import { useAccountingOnly } from "@/lib/api/invoice-posting";
 import { todayNairobiYmd } from "@/lib/format/nairobi-datetime";
 import { printTransferPdf } from "@/lib/api/warehouse-transfers";
@@ -310,6 +311,12 @@ function invoiceIsPosted(status?: string) {
 
 function invoiceIsSigned(row?: LoadInvoiceResult) {
   return row?.kraSigning?.status === "signed";
+}
+
+/** Print all only sends finished invoices: posted or ICU signed, never drafts. */
+function invoiceIsPrintable(row?: LoadInvoiceResult) {
+  if (!row?.invoiceId) return false;
+  return invoiceIsSigned(row) || invoiceIsPosted(row.invoiceStatus);
 }
 
 function invoiceNeedsSignPost(row?: LoadInvoiceResult) {
@@ -1412,6 +1419,10 @@ function ConfirmedNoteCard({
     const row = resultByOrder.get(order.id);
     return packed(order.id) && !row?.deliveryNoteId && !row?.invoiceId;
   });
+  const printableInvoices = orders
+    .map((order) => resultByOrder.get(order.id))
+    .filter((row): row is LoadInvoiceResult & { invoiceId: string } => invoiceIsPrintable(row))
+    .map((row) => ({ invoiceId: row.invoiceId, invoiceNumber: row.invoiceNumber }));
   const started = note.results.some((row) => row.invoiceId || row.deliveryNoteId);
   const selectedCount = selectedPending.length;
   const many = selectedCount === 1 ? "" : "s";
@@ -1554,13 +1565,7 @@ function ConfirmedNoteCard({
   };
   const printInvoice = (orderId: string, invoiceId: string, number?: string) =>
     run(`print:${orderId}`, async () => {
-      const ok = await downloadDocumentPdfApi(
-        "invoice",
-        invoiceId,
-        `${number || "invoice"}.pdf`,
-        (message) => toast.error(message),
-      );
-      if (ok) toast.success("Invoice downloaded.");
+      await printDocumentPdfApi("invoice", invoiceId, number || "Invoice", (message) => toast.error(message));
     }, "Could not print the invoice");
   const openSignAll = () => {
     if (!signAllCount) return;
@@ -1896,6 +1901,12 @@ function ConfirmedNoteCard({
               <p className="text-xs text-muted-foreground">Finance creates the invoices.</p>
             </div>
           ) : null}
+          <JoyPrintAllInvoices
+            note={note}
+            invoices={printableInvoices}
+            disabled={busy != null}
+            hint="Asks for copies, then prints every posted or signed invoice on this pick list. Drafts are skipped."
+          />
         </section>
         <DocumentBusinessDateDialog
           open={postTarget != null}
@@ -1966,6 +1977,10 @@ function ReadyToLeaveCard({ note, canLoad, onChanged }: { note: JoyLoadNote; can
   const allSignableSelected = signableIds.length > 0 && signableIds.every((id) => selectedIds.has(id));
   const someSignableSelected = signableIds.some((id) => selectedIds.has(id));
   const showRowSelectors = canFinance && signableIds.length > 0;
+  const printableInvoices = orders
+    .map((order) => resultByOrder.get(order.id))
+    .filter((row): row is LoadInvoiceResult & { invoiceId: string } => invoiceIsPrintable(row))
+    .map((row) => ({ invoiceId: row.invoiceId, invoiceNumber: row.invoiceNumber }));
   const toggleOrder = (orderId: string, on: boolean) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -2015,8 +2030,7 @@ function ReadyToLeaveCard({ note, canLoad, onChanged }: { note: JoyLoadNote; can
   };
   const printInvoice = (orderId: string, invoiceId: string, number?: string) => {
     setBusy(`print:${orderId}`);
-    void downloadDocumentPdfApi("invoice", invoiceId, `${number || "invoice"}.pdf`, (message) => toast.error(message))
-      .then((ok) => { if (ok) toast.success("Invoice downloaded."); })
+    void printDocumentPdfApi("invoice", invoiceId, number || "Invoice", (message) => toast.error(message))
       .catch((error) => toast.error(errorMessage(error, "Could not print the invoice")))
       .finally(() => setBusy(null));
   };
@@ -2147,6 +2161,7 @@ function ReadyToLeaveCard({ note, canLoad, onChanged }: { note: JoyLoadNote; can
           ) : canFinance && signableOrders.length > 0 ? (
             <p className="text-xs text-muted-foreground">Select invoices to sign and post.</p>
           ) : null}
+          <JoyPrintAllInvoices note={note} invoices={printableInvoices} disabled={busy != null} />
           {canLoad ? (
             <Button
               variant={canFinance && signAllCount > 0 ? "outline" : "default"}
