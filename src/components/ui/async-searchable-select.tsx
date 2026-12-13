@@ -98,6 +98,11 @@ interface AsyncSearchableSelectProps {
    * Used by the receipt grid after Enter starts a new line.
    */
   openSignal?: string;
+  /**
+   * When the menu is closed, ArrowDown calls this instead of opening the list
+   * (cashbook grids: go to the next line — never open party search on ↓).
+   */
+  onArrowDownWhenClosed?: () => void;
   /** Associates the trigger with a label via htmlFor. */
   id?: string;
   /** Grip bar to drag the floating panel anywhere on screen (defaults to on when floating). */
@@ -134,6 +139,7 @@ export function AsyncSearchableSelect({
   listHeader,
   reloadToken,
   openSignal,
+  onArrowDownWhenClosed,
   id,
   showDragHandle = floating,
 }: AsyncSearchableSelectProps) {
@@ -781,6 +787,12 @@ export function AsyncSearchableSelect({
         aria-expanded={open}
         aria-haspopup="listbox"
         onKeyDown={(event) => {
+          // Receipt/payout grids: ↓ advances the line — never opens the party list.
+          if (event.key === "ArrowDown" && !open && onArrowDownWhenClosed) {
+            event.preventDefault();
+            onArrowDownWhenClosed();
+            return;
+          }
           if (event.key === "ArrowDown" || event.key === "Enter" || event.key === " ") {
             event.preventDefault();
             setOpen(true);

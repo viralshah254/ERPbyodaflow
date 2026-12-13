@@ -144,11 +144,19 @@ it("defaults each line date to today and keeps it editable", () => {
   expect(date).toHaveValue("2026-01-05");
 });
 
-it("adds a new line with ArrowDown from the last Deposit cell", () => {
+it("starts with one line and adds another with ArrowDown from Deposit", () => {
   render(<ReceiptCollectionGrid />);
-  expect(screen.getAllByLabelText(/^Deposit /)).toHaveLength(8);
-  fireEvent.keyDown(screen.getByLabelText("Deposit 8"), { key: "ArrowDown" });
-  expect(screen.getAllByLabelText(/^Deposit /)).toHaveLength(9);
+  expect(screen.getAllByLabelText(/^Deposit /)).toHaveLength(1);
+  fireEvent.keyDown(screen.getByLabelText("Deposit 1"), { key: "ArrowDown" });
+  expect(screen.getAllByLabelText(/^Deposit /)).toHaveLength(2);
+});
+
+it("adds a new payout line with ArrowDown after a supplier is selected", () => {
+  render(<ReceiptCollectionGrid payout />);
+  expect(screen.getAllByLabelText(/^Payment /)).toHaveLength(1);
+  fireEvent.change(screen.getAllByLabelText("Supplier")[0], { target: { value: "supplier" } });
+  fireEvent.keyDown(screen.getByLabelText("Payment 1"), { key: "ArrowDown" });
+  expect(screen.getAllByLabelText(/^Payment /)).toHaveLength(2);
 });
 
 it("opens the matching hint modal", async () => {

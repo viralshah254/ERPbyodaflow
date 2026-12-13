@@ -98,7 +98,7 @@ function blankRows(count: number): ReceiptRow[] {
 }
 
 function freshRows(): ReceiptRow[] {
-  return blankRows(8);
+  return blankRows(1);
 }
 
 function rowTouched(row: ReceiptRow): boolean {
@@ -185,15 +185,34 @@ function readReceiptDraft(payout: boolean): ReceiptDraft | null {
       rows?: unknown[];
     };
     if ((parsed.v !== 1 && parsed.v !== 2) || !Array.isArray(parsed.rows) || parsed.rows.length === 0) return null;
+    const rows = parsed.rows
+      .slice(0, 200)
+      .map((line) => draftLineFromRow(rowFromDraftLine(line as ReceiptDraftLine)));
+    const anyTyped = rows.some(
+      (row) =>
+        row.customerId || row.deposit.trim() || row.payment.trim() || row.reference.trim() || row.description.trim()
+    );
     return {
       v: 2,
       bankAccountId: typeof parsed.bankAccountId === "string" ? parsed.bankAccountId : "",
       addCount: typeof parsed.addCount === "string" && parsed.addCount.trim() ? parsed.addCount : "5",
-      rows: parsed.rows.slice(0, 200).map((line) => draftLineFromRow(rowFromDraftLine(line as ReceiptDraftLine))),
+      // Old drafts seeded 8 blank lines — collapse empty restores to one starter row.
+      rows: anyTyped ? rows : [blankRow()],
     };
   } catch {
     return null;
   }
+}
+
+function draftIsMeaningful(draft: { bankAccountId: string; rows: Array<Pick<ReceiptRow, "customerId" | "deposit" | "payment" | "reference" | "description">> }): boolean {
+  return (
+    Boolean(draft.bankAccountId) ||
+    draft.rows.length > 1 ||
+    draft.rows.some(
+      (row) =>
+        row.customerId || row.deposit.trim() || row.payment.trim() || row.reference.trim() || row.description.trim()
+    )
+  );
 }
 
 function writeReceiptDraft(
@@ -203,14 +222,7 @@ function writeReceiptDraft(
   if (typeof window === "undefined") return;
   try {
     const rows = draft.rows.map(draftLineFromRow);
-    const meaningful =
-      Boolean(draft.bankAccountId) ||
-      rows.some(
-        (row) =>
-          row.customerId || row.deposit.trim() || row.payment.trim() || row.reference.trim() || row.description.trim()
-      ) ||
-      rows.length !== 8;
-    if (!meaningful) {
+    if (!draftIsMeaningful({ bankAccountId: draft.bankAccountId, rows })) {
       window.localStorage.removeItem(draftStorageKey(payout));
       return;
     }
@@ -272,7 +284,7 @@ function ReceiptLine({
   index,
   onChange,
   onAdvanceLine,
-  openCustomer,
+  focusAmount,
   onRemove,
   payout,
 }: {
@@ -280,15 +292,27 @@ function ReceiptLine({
   index: number;
   onChange: (patch: Partial<ReceiptRow>) => void;
   onAdvanceLine: () => void;
-  openCustomer: boolean;
+  /** When true, move keyboard focus to Deposit/Payment — do not open the party picker. */
+  focusAmount: boolean;
   onRemove: () => void;
   payout: boolean;
 }) {
+  const amountInputRef = React.useRef<HTMLInputElement | null>(null);
   const onMoneyKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key !== "Enter" && event.key !== "ArrowDown") return;
     event.preventDefault();
     onAdvanceLine();
   };
+  const focusAmountCell = React.useCallback(() => {
+    window.requestAnimationFrame(() => {
+      amountInputRef.current?.focus();
+      amountInputRef.current?.select();
+    });
+  }, []);
+  React.useEffect(() => {
+    if (!focusAmount) return;
+    focusAmountCell();
+  }, [focusAmount, focusAmountCell]);
   const onChangeRef = React.useRef(onChange);
   onChangeRef.current = onChange;
   const dirtyRef = React.useRef(row.dirty);
@@ -406,7 +430,10 @@ function ReceiptLine({
         <AsyncSearchableSelect
           value={row.customerId}
           onValueChange={clearCustomerMatch}
-          onOptionSelect={(option) => onChange({ customer: option, customerId: option?.id ?? row.customerId })}
+          onOptionSelect={(option) => {
+            onChange({ customer: option, customerId: option?.id ?? row.customerId });
+            if (option?.id) focusAmountCell();
+          }}
           loadOptions={payout ? searchApSupplierOptionsApi : searchArCustomerOptionsApi}
           selectedOption={row.customer}
           placeholder={payout ? "Supplier" : "Customer"}
@@ -414,7 +441,7 @@ function ReceiptLine({
           emptyMessage={payout ? "No suppliers found." : "No customers found."}
           recentStorageKey={payout ? "lookup:recent-suppliers" : "lookup:recent-customers"}
           triggerClassName="h-7 min-h-7 gap-1 px-1.5 py-0 text-xs"
-          openSignal={openCustomer ? row.id : undefined}
+          onArrowDownWhenClosed={onAdvanceLine}
         />
       </TableCell>
       <TableCell className="w-28">
@@ -459,6 +486,7 @@ function ReceiptLine({
       {!payout ? (
         <TableCell className="w-24">
           <Input
+            ref={amountInputRef}
             aria-label={`Deposit ${index + 1}`}
             type="number"
             min="0"
@@ -485,6 +513,7 @@ function ReceiptLine({
       ) : null}
       <TableCell className="w-24">
         <Input
+          ref={payout ? amountInputRef : undefined}
           aria-label={`Payment ${index + 1}`}
           type="number"
           min="0"
@@ -581,7 +610,7 @@ export function ReceiptCollectionGrid({
     return seed;
   });
   const [posting, setPosting] = React.useState(false);
-  const [focusRowId, setFocusRowId] = React.useState<string | null>(null);
+  const [focusAmountRowId, setFocusAmountRowId] = React.useState<string | null>(null);
   const [matchHintOpen, setMatchHintOpen] = React.useState(false);
   const skipNextDraftSave = React.useRef(Boolean(restored));
 
@@ -592,9 +621,9 @@ export function ReceiptCollectionGrid({
   }, []);
 
   React.useEffect(() => {
-    if (!focusRowId) return;
-    setFocusRowId(null);
-  }, [focusRowId]);
+    if (!focusAmountRowId) return;
+    setFocusAmountRowId(null);
+  }, [focusAmountRowId]);
 
   React.useEffect(() => {
     if (skipNextDraftSave.current) {
@@ -623,13 +652,13 @@ export function ReceiptCollectionGrid({
     const index = rows.findIndex((item) => item.id === row.id);
     const following = index >= 0 ? rows[index + 1] : undefined;
     if (following) {
-      setFocusRowId(following.id);
+      setFocusAmountRowId(following.id);
       return;
     }
     // Last row: ↓ or Enter inserts a new blank line (cashbook-style).
     const next = blankRow();
     setRows((current) => [...current, next]);
-    setFocusRowId(next.id);
+    setFocusAmountRowId(next.id);
   };
 
   const depositTotal = sumAmounts(
@@ -804,7 +833,7 @@ export function ReceiptCollectionGrid({
                 index={index}
                 onChange={(patch) => updateRow(row.id, patch)}
                 onAdvanceLine={() => startNextLine(row)}
-                openCustomer={focusRowId === row.id}
+                focusAmount={focusAmountRowId === row.id}
                 payout={payout}
                 onRemove={() => setRows((current) => (current.length === 1 ? [blankRow()] : current.filter((item) => item.id !== row.id)))}
               />
@@ -815,8 +844,8 @@ export function ReceiptCollectionGrid({
       <div className="flex flex-wrap items-center justify-end gap-2">
         <p className="mr-auto text-[11px] text-muted-foreground">
           {payout
-            ? "↓ or Enter on Payment adds the next line."
-            : "↓ or Enter on Deposit/Payment adds the next line."}
+            ? "↓ after supplier, or ↓ / Enter on Payment, adds the next line."
+            : "↓ after customer, or ↓ / Enter on Deposit/Payment, adds the next line."}
         </p>
         <Button type="button" size="sm" onClick={postBatch} disabled={posting}>
           {posting ? "Posting…" : payout ? "Post payouts" : "Post receipts"}
