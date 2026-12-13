@@ -698,7 +698,7 @@ function WaitingRouteCard({
         />
         {activeNote ? (
           <p className="rounded-md border bg-muted/50 p-3 text-sm">
-            Waiting for {activeNote.number} to clear.{" "}
+            {activeNote.number} is still being packed on this route. Finish that pick list before starting another truck.{" "}
             <Link className="text-primary underline" href={loaderNotePath(activeNote.id)}>
               Open pick list
             </Link>
