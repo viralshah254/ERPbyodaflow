@@ -356,7 +356,17 @@ export function DocumentLineEditor({
   const [categoryChip, setCategoryChip] = React.useState<string | null>(null);
   const [swapLineId, setSwapLineId] = React.useState<string | null>(null);
   const [pendingQtyFocusId, setPendingQtyFocusId] = React.useState<string | null>(null);
+  /** Which line row currently has keyboard focus (qty / price / etc.) so the whole row can highlight. */
+  const [focusedLineId, setFocusedLineId] = React.useState<string | null>(null);
   const [expandedLineIds, setExpandedLineIds] = React.useState<Record<string, boolean>>({});
+  const focusLineRow = React.useCallback((lineId: string) => {
+    setFocusedLineId(lineId);
+  }, []);
+  const blurLineRow = React.useCallback((lineId: string, event: React.FocusEvent<HTMLElement>) => {
+    const next = event.relatedTarget;
+    if (next instanceof Node && event.currentTarget.contains(next)) return;
+    setFocusedLineId((prev) => (prev === lineId ? null : prev));
+  }, []);
   const [remoteMatches, setRemoteMatches] = React.useState<ProductRow[]>([]);
   const [remoteSearchKey, setRemoteSearchKey] = React.useState("");
   const [pickedProducts, setPickedProducts] = React.useState<Map<string, ProductRow>>(() => new Map());
@@ -2094,13 +2104,18 @@ export function DocumentLineEditor({
                 const itemId = (product ? displayItemCode(product) : l.sku) || l.sku;
                 const stockShort = stockShortByProductId?.[l.productId];
                 const productName = l.name || product?.name || l.sku;
+                const rowFocused = focusedLineId === l.id;
                 return (
                   <React.Fragment key={l.id}>
                     <div
                       data-line-row
                       data-stock-short={stockShort ? "" : undefined}
+                      data-focused={rowFocused ? "" : undefined}
+                      onFocus={() => focusLineRow(l.id)}
+                      onBlur={(event) => blurLineRow(l.id, event)}
                       className={cn(
-                        "flex min-w-0 items-center gap-2 border-b border-border px-1 py-0.5 even:bg-muted/40",
+                        "flex min-w-0 items-center gap-2 border-b border-border px-1 py-0.5 transition-colors",
+                        rowFocused ? "bg-primary/10" : "even:bg-muted/40",
                         stockShort && "bg-red-500/10"
                       )}
                     >
@@ -2237,13 +2252,18 @@ export function DocumentLineEditor({
             const itemId = (product ? displayItemCode(product) : l.sku) || l.sku;
             const colSpan = lineColumnLabels ? 8 : 7;
             const stockShort = stockShortByProductId?.[l.productId];
+            const rowFocused = focusedLineId === l.id;
             return (
               <React.Fragment key={l.id}>
               <tr
                 data-line-row
                 data-stock-short={stockShort ? "" : undefined}
+                data-focused={rowFocused ? "" : undefined}
+                onFocus={() => focusLineRow(l.id)}
+                onBlur={(event) => blurLineRow(l.id, event)}
                 className={cn(
-                  "border-b align-middle",
+                  "border-b align-middle transition-colors",
+                  rowFocused && "bg-primary/10",
                   stockShort && "bg-red-500/10 outline outline-1 -outline-offset-1 outline-red-500"
                 )}
               >
