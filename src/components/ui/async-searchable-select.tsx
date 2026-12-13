@@ -99,8 +99,8 @@ interface AsyncSearchableSelectProps {
    */
   openSignal?: string;
   /**
-   * When the menu is closed, ArrowDown calls this instead of opening the list
-   * (cashbook grids: go to the next line — never open party search on ↓).
+   * ArrowDown always calls this and never opens or navigates the list
+   * (cashbook grids: next line even with no party selected).
    */
   onArrowDownWhenClosed?: () => void;
   /** Associates the trigger with a label via htmlFor. */
@@ -463,6 +463,11 @@ export function AsyncSearchableSelect({
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key === "ArrowDown") {
       event.preventDefault();
+      if (onArrowDownWhenClosed) {
+        setOpen(false);
+        onArrowDownWhenClosed();
+        return;
+      }
       setHighlightedIndex((current) => {
         const nextIndex = current < visibleOptions.length - 1 ? current + 1 : 0;
         return visibleOptions.length > 0 ? nextIndex : -1;
@@ -787,9 +792,10 @@ export function AsyncSearchableSelect({
         aria-expanded={open}
         aria-haspopup="listbox"
         onKeyDown={(event) => {
-          // Receipt/payout grids: ↓ advances the line — never opens the party list.
-          if (event.key === "ArrowDown" && !open && onArrowDownWhenClosed) {
+          // Receipt/payout grids: ↓ advances the line whether or not a party is selected.
+          if (event.key === "ArrowDown" && onArrowDownWhenClosed) {
             event.preventDefault();
+            if (open) setOpen(false);
             onArrowDownWhenClosed();
             return;
           }

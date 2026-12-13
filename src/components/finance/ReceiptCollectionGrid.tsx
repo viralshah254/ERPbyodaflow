@@ -270,9 +270,8 @@ function rowProblem(row: ReceiptRow, payout: boolean): string | null {
   const entry = rowEntry(row);
   if (!entry) {
     if (row.deposit.trim() && row.payment.trim()) return "Enter either Deposit or Payment on a line, not both.";
-    return payout ? "Enter the amount paid." : "Enter a Deposit or Payment amount.";
+    return "Enter a Deposit or Payment amount.";
   }
-  if (payout && entry.side !== "payment") return "Enter the amount paid.";
   if (row.method === "CHEQUE" && !row.reference.trim()) {
     return "Enter the cheque number.";
   }
@@ -298,8 +297,10 @@ function ReceiptLine({
   payout: boolean;
 }) {
   const amountInputRef = React.useRef<HTMLInputElement | null>(null);
-  const onMoneyKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+  const onAdvanceKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
     if (event.key !== "Enter" && event.key !== "ArrowDown") return;
+    // Native <select> uses ArrowDown to change the option — only advance on Enter there.
+    if (event.key === "ArrowDown" && event.currentTarget.tagName === "SELECT") return;
     event.preventDefault();
     onAdvanceLine();
   };
@@ -349,13 +350,9 @@ function ReceiptLine({
 
   React.useEffect(() => {
     const entry = rowEntry(row);
-    // Only auto-match deposits (and AP payout amounts). Payment-out restores AR without invoice matching.
+    // Auto-match AR deposits and AP payments. Reverse sides restore balance without bill/invoice match.
     const matchAmount =
-      payout && entry?.side === "payment"
-        ? entry.amount
-        : !payout && entry?.side === "deposit"
-          ? entry.amount
-          : 0;
+      (payout && entry?.side === "payment") || (!payout && entry?.side === "deposit") ? entry.amount : 0;
     if (!row.customerId || row.dirty || matchAmount <= 0) return;
     let cancelled = false;
     const handle = window.setTimeout(() => {
@@ -424,6 +421,7 @@ function ReceiptLine({
           className={cellInput}
           value={row.date}
           onChange={(event) => onChange({ date: event.target.value, error: undefined })}
+          onKeyDown={onAdvanceKeyDown}
         />
       </TableCell>
       <TableCell className="w-36 max-w-[9rem]">
@@ -450,6 +448,7 @@ function ReceiptLine({
           className={cellSelect}
           value={row.method}
           onChange={(event) => onChange({ method: event.target.value as ReceiptMethod, error: undefined })}
+          onKeyDown={onAdvanceKeyDown}
         >
           {METHODS.map((method) => (
             <option key={method.id} value={method.id}>
@@ -468,10 +467,12 @@ function ReceiptLine({
             onChange({
               reference: event.target.value,
               dirty: false,
-              matching: Number(row.deposit) > 0 || (payout && Number(row.payment) > 0),
+              matching:
+                (!payout && Number(row.deposit) > 0) || (payout && Number(row.payment) > 0),
               error: undefined,
             })
           }
+          onKeyDown={onAdvanceKeyDown}
         />
       </TableCell>
       <TableCell className="w-28 max-w-[7rem]">
@@ -481,36 +482,38 @@ function ReceiptLine({
           placeholder="Description"
           value={row.description}
           onChange={(event) => onChange({ description: event.target.value, error: undefined })}
+          onKeyDown={onAdvanceKeyDown}
         />
       </TableCell>
-      {!payout ? (
-        <TableCell className="w-24">
-          <Input
-            ref={amountInputRef}
-            aria-label={`Deposit ${index + 1}`}
-            type="number"
-            min="0"
-            step="0.01"
-            className={cellInput}
-            placeholder="Deposit"
-            value={row.deposit}
-            onChange={(event) => {
-              const next = event.target.value;
-              const amount = Number(next);
-              const cleared = !Number.isFinite(amount) || amount <= 0;
-              onChange({
-                deposit: next,
-                payment: next.trim() ? "" : row.payment,
-                dirty: false,
-                error: undefined,
-                matching: !cleared,
-                ...(cleared ? { invoiceAmounts: {}, creditApplications: [], matchLabels: [], matching: false } : {}),
-              });
-            }}
-            onKeyDown={onMoneyKeyDown}
-          />
-        </TableCell>
-      ) : null}
+      <TableCell className="w-24">
+        <Input
+          ref={!payout ? amountInputRef : undefined}
+          aria-label={`Deposit ${index + 1}`}
+          type="number"
+          min="0"
+          step="0.01"
+          className={cellInput}
+          placeholder="Deposit"
+          value={row.deposit}
+          onChange={(event) => {
+            const next = event.target.value;
+            const amount = Number(next);
+            const cleared = !Number.isFinite(amount) || amount <= 0;
+            onChange({
+              deposit: next,
+              payment: next.trim() ? "" : row.payment,
+              dirty: false,
+              error: undefined,
+              // AR Deposit matches invoices; AP Deposit reverses a payout without bill match.
+              matching: !payout && !cleared,
+              ...(cleared || payout
+                ? { invoiceAmounts: {}, creditApplications: [], matchLabels: [], matching: false, matchReady: false }
+                : {}),
+            });
+          }}
+          onKeyDown={onAdvanceKeyDown}
+        />
+      </TableCell>
       <TableCell className="w-24">
         <Input
           ref={payout ? amountInputRef : undefined}
@@ -527,7 +530,7 @@ function ReceiptLine({
             const cleared = !Number.isFinite(amount) || amount <= 0;
             onChange({
               payment: next,
-              deposit: !payout && next.trim() ? "" : row.deposit,
+              deposit: next.trim() ? "" : row.deposit,
               dirty: false,
               error: undefined,
               matching: payout ? !cleared : false,
@@ -536,7 +539,7 @@ function ReceiptLine({
                 : {}),
             });
           }}
-          onKeyDown={onMoneyKeyDown}
+          onKeyDown={onAdvanceKeyDown}
         />
       </TableCell>
       <TableCell className="w-14">
@@ -555,7 +558,8 @@ function ReceiptLine({
                 onChange({
                   loadRevision: row.loadRevision + 1,
                   dirty: false,
-                  matching: Number(row.deposit) > 0 || (payout && Number(row.payment) > 0),
+                  matching:
+                    (!payout && Number(row.deposit) > 0) || (payout && Number(row.payment) > 0),
                   error: undefined,
                 })
               }
@@ -704,7 +708,7 @@ export function ReceiptCollectionGrid({
       try {
         const reference = row.reference.trim();
         const description = row.description.trim();
-        // Match allocations for AR deposits and AP payouts. AR Payment-out restores balance without invoice match.
+        // Match allocations for AR deposits and AP payments. Reverse sides restore balance without match.
         const useMatchAllocations =
           (payout && entry.side === "payment") || (!payout && entry.side === "deposit");
         const allocations =
@@ -731,7 +735,7 @@ export function ReceiptCollectionGrid({
           date: row.date,
           bankAccountId,
           paymentMethod: row.method,
-          ...(!payout ? { entrySide: entry.side } : {}),
+          entrySide: entry.side,
           chequeNumber: row.method === "CHEQUE" ? reference : undefined,
           chequeDate: row.method === "CHEQUE" ? row.date : undefined,
           mpesaTransactionNo: row.method === "MPESA" ? reference || undefined : undefined,
@@ -770,32 +774,22 @@ export function ReceiptCollectionGrid({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <p className="text-xs text-muted-foreground">
-            {payout ? (
-              <>
-                Batch total <span className="font-medium text-foreground">{formatMoney(paymentTotal, currency)}</span>
-              </>
-            ) : (
-              <>
-                Deposits <span className="font-medium text-foreground">{formatMoney(depositTotal, currency)}</span>
-                <span className="mx-1.5">·</span>
-                Payments <span className="font-medium text-foreground">{formatMoney(paymentTotal, currency)}</span>
-                <span className="mx-1.5">·</span>
-                Net <span className="font-medium text-foreground">{formatMoney(batchTotal, currency)}</span>
-              </>
-            )}
+            Deposits <span className="font-medium text-foreground">{formatMoney(depositTotal, currency)}</span>
+            <span className="mx-1.5">·</span>
+            Payments <span className="font-medium text-foreground">{formatMoney(paymentTotal, currency)}</span>
+            <span className="mx-1.5">·</span>
+            Net <span className="font-medium text-foreground">{formatMoney(batchTotal, currency)}</span>
           </p>
-          {!payout ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="h-7 gap-1 px-1.5 text-xs text-muted-foreground"
-              onClick={() => setMatchHintOpen(true)}
-            >
-              <CircleHelp className="h-3.5 w-3.5" />
-              Matching
-            </Button>
-          ) : null}
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 gap-1 px-1.5 text-xs text-muted-foreground"
+            onClick={() => setMatchHintOpen(true)}
+          >
+            <CircleHelp className="h-3.5 w-3.5" />
+            Matching
+          </Button>
         </div>
         <div className="flex min-w-0 items-center gap-1.5">
           <span className="shrink-0 text-[11px] text-muted-foreground">Bank</span>
@@ -820,7 +814,7 @@ export function ReceiptCollectionGrid({
               <TableHead className="w-28">Method</TableHead>
               <TableHead className="w-32">Reference</TableHead>
               <TableHead className="w-28">Description</TableHead>
-              {!payout ? <TableHead className="w-24">Deposit</TableHead> : null}
+              <TableHead className="w-24">Deposit</TableHead>
               <TableHead className="w-24">Payment</TableHead>
               <TableHead className="w-14" />
             </TableRow>
@@ -843,9 +837,7 @@ export function ReceiptCollectionGrid({
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2">
         <p className="mr-auto text-[11px] text-muted-foreground">
-          {payout
-            ? "↓ after supplier, or ↓ / Enter on Payment, adds the next line."
-            : "↓ after customer, or ↓ / Enter on Deposit/Payment, adds the next line."}
+          ↓ or Enter adds the next line (party not required).
         </p>
         <Button type="button" size="sm" onClick={postBatch} disabled={posting}>
           {posting ? "Posting…" : payout ? "Post payouts" : "Post receipts"}
@@ -864,15 +856,31 @@ export function ReceiptCollectionGrid({
             <Dialog.Title className="text-base font-semibold">Deposit, Payment, and matching</Dialog.Title>
             <Dialog.Description asChild>
               <div className="space-y-2 text-sm text-muted-foreground">
-                <p>
-                  <strong className="font-medium text-foreground">Deposit</strong> puts money in the bank and clears that customer&apos;s open invoices automatically.
-                </p>
-                <p>
-                  <strong className="font-medium text-foreground">Payment</strong> takes money out of the bank for the same customer — use it to cancel a mistaken deposit, then enter a Deposit for the correct customer.
-                </p>
-                <p>
-                  Put Deposit or Payment on a line, not both. Refine invoice splits later from AR payments if needed.
-                </p>
+                {payout ? (
+                  <>
+                    <p>
+                      <strong className="font-medium text-foreground">Payment</strong> pays a supplier from the bank and clears open bills automatically.
+                    </p>
+                    <p>
+                      <strong className="font-medium text-foreground">Deposit</strong> puts money back in the bank for the same supplier — use it to cancel a mistaken payment, then enter a Payment for the correct supplier.
+                    </p>
+                    <p>
+                      Put Deposit or Payment on a line, not both. Refine bill splits later from AP payments if needed.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p>
+                      <strong className="font-medium text-foreground">Deposit</strong> puts money in the bank and clears that customer&apos;s open invoices automatically.
+                    </p>
+                    <p>
+                      <strong className="font-medium text-foreground">Payment</strong> takes money out of the bank for the same customer — use it to cancel a mistaken deposit, then enter a Deposit for the correct customer.
+                    </p>
+                    <p>
+                      Put Deposit or Payment on a line, not both. Refine invoice splits later from AR payments if needed.
+                    </p>
+                  </>
+                )}
               </div>
             </Dialog.Description>
             <div className="flex justify-end pt-1">

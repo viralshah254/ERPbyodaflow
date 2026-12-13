@@ -1049,7 +1049,15 @@ export async function fetchApReceiptItemsApi(partyId: string): Promise<Awaited<R
 export async function createBatchApPaymentApi(body: Parameters<typeof createArPaymentApi>[0] & { payeeName?: string }): Promise<{ id: string; number: string }> {
   requireLiveApi("AP batch payment");
   const { customerId, ...payment } = body;
-  return apiRequest("/api/ap/payments", { method: "POST", body: { ...payment, partyId: customerId } });
+  return apiRequest("/api/ap/payments", {
+    method: "POST",
+    body: {
+      ...payment,
+      partyId: customerId,
+      // payment = pay supplier (default); deposit = reverse a mistaken supplier payment.
+      entrySide: payment.entrySide ?? "payment",
+    },
+  });
 }
 
 export type GeneralPaymentMethod = "BANK_TRANSFER" | "CHEQUE" | "CASH" | "MPESA";

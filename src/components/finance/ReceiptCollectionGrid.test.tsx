@@ -6,7 +6,27 @@ import { createArPaymentApi, fetchArOpenItemsApi, previewArSettlementApi, create
 vi.mock("@/lib/org/useBaseCurrency", () => ({ useBaseCurrency: () => "KES" }));
 vi.mock("@/lib/api/treasury-ops", () => ({ fetchBankAccountsApi: vi.fn().mockResolvedValue([{ id: "bank", name: "Bank" }]) }));
 vi.mock("@/components/ui/searchable-select", () => ({ SearchableSelect: ({ value, onValueChange }: any) => <select aria-label="Bank" value={value} onChange={e => onValueChange(e.target.value)}><option value="" /><option value="bank">Bank</option></select> }));
-vi.mock("@/components/ui/async-searchable-select", () => ({ AsyncSearchableSelect: ({ value, onValueChange, emptyMessage }: any) => <><select aria-label="Supplier" value={value} onChange={e => onValueChange(e.target.value)}><option value="" /><option value="supplier">Supplier</option></select><span>{emptyMessage}</span></> }));
+vi.mock("@/components/ui/async-searchable-select", () => ({
+  AsyncSearchableSelect: ({ value, onValueChange, emptyMessage, onArrowDownWhenClosed }: any) => (
+    <>
+      <select
+        aria-label="Supplier"
+        value={value}
+        onChange={(e) => onValueChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowDown" && onArrowDownWhenClosed) {
+            e.preventDefault();
+            onArrowDownWhenClosed();
+          }
+        }}
+      >
+        <option value="" />
+        <option value="supplier">Supplier</option>
+      </select>
+      <span>{emptyMessage}</span>
+    </>
+  ),
+}));
 vi.mock("@/lib/api/payments", () => ({
   createArPaymentApi: vi.fn(), fetchArOpenItemsApi: vi.fn(), previewArSettlementApi: vi.fn(), searchArCustomerOptionsApi: vi.fn(),
   createBatchApPaymentApi: vi.fn(), fetchApReceiptItemsApi: vi.fn(), previewApSettlementApi: vi.fn(), searchApSupplierOptionsApi: vi.fn(),
@@ -71,8 +91,28 @@ describe("batch payouts", () => {
           customerId: "supplier",
           amount: 100,
           bankAccountId: "bank",
+          entrySide: "payment",
           reference: "UNRELATED-BANK-REF",
           allocations: [{ documentId: "bill", amount: 100 }],
+        })
+      )
+    );
+  });
+
+  it("posts a Deposit line as a bank-in cancel for the same supplier", async () => {
+    render(<ReceiptCollectionGrid payout />);
+    fireEvent.change(screen.getByLabelText("Bank"), { target: { value: "bank" } });
+    fireEvent.change(screen.getAllByLabelText("Supplier")[0], { target: { value: "supplier" } });
+    fireEvent.change(screen.getByLabelText("Method 1"), { target: { value: "CASH" } });
+    fireEvent.change(screen.getByLabelText("Deposit 1"), { target: { value: "250" } });
+    fireEvent.click(screen.getByRole("button", { name: "Post payouts" }));
+    await waitFor(() =>
+      expect(createBatchApPaymentApi).toHaveBeenCalledWith(
+        expect.objectContaining({
+          customerId: "supplier",
+          amount: 250,
+          entrySide: "deposit",
+          allocations: [],
         })
       )
     );
@@ -151,10 +191,9 @@ it("starts with one line and adds another with ArrowDown from Deposit", () => {
   expect(screen.getAllByLabelText(/^Deposit /)).toHaveLength(2);
 });
 
-it("adds a new payout line with ArrowDown after a supplier is selected", () => {
+it("adds a new payout line with ArrowDown without selecting a supplier", () => {
   render(<ReceiptCollectionGrid payout />);
   expect(screen.getAllByLabelText(/^Payment /)).toHaveLength(1);
-  fireEvent.change(screen.getAllByLabelText("Supplier")[0], { target: { value: "supplier" } });
   fireEvent.keyDown(screen.getByLabelText("Payment 1"), { key: "ArrowDown" });
   expect(screen.getAllByLabelText(/^Payment /)).toHaveLength(2);
 });
@@ -164,6 +203,13 @@ it("opens the matching hint modal", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Matching" }));
   expect(await screen.findByText("Deposit, Payment, and matching")).toBeInTheDocument();
   expect(screen.getByText(/cancel a mistaken deposit/i)).toBeInTheDocument();
+});
+
+it("opens the AP matching hint for correcting a wrong supplier payment", async () => {
+  render(<ReceiptCollectionGrid payout />);
+  fireEvent.click(screen.getByRole("button", { name: "Matching" }));
+  expect(await screen.findByText("Deposit, Payment, and matching")).toBeInTheDocument();
+  expect(screen.getByText(/cancel a mistaken payment/i)).toBeInTheDocument();
 });
 
 it("keeps the draft in localStorage across remounts", async () => {
