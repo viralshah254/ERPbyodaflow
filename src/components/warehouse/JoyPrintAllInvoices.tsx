@@ -38,6 +38,7 @@ export function JoyPrintAllInvoices({ note, invoices, disabled, hint }: Props) {
   const [printing, setPrinting] = React.useState(false);
   const [progress, setProgress] = React.useState<{ done: number; total: number } | null>(null);
   const prefetch = React.useRef<Prefetch | null>(null);
+  const latestRun = React.useRef(0);
 
   const count = invoices.length;
   const key = invoices.map((row) => row.invoiceId).join("|");
@@ -46,18 +47,22 @@ export function JoyPrintAllInvoices({ note, invoices, disabled, hint }: Props) {
 
   const startFetch = React.useCallback((): Promise<Blob[]> => {
     if (prefetch.current?.key === key) return prefetch.current.promise;
+    // Identifies this download. The fetch reports "0 of N" before it returns its
+    // promise, so progress cannot be matched against the promise itself.
+    const run = ++latestRun.current;
     const promise = fetchJoyLoadInvoicePdfs(invoices, (done, total) => {
-      if (prefetch.current?.promise === promise) setProgress({ done, total });
+      if (latestRun.current === run) setProgress({ done, total });
     });
     // Forget a failed download so the next attempt starts fresh.
     promise.catch(() => {
-      if (prefetch.current?.promise === promise) prefetch.current = null;
+      if (latestRun.current === run) prefetch.current = null;
     });
     prefetch.current = { key, promise };
     return promise;
   }, [invoices, key]);
 
   const reset = () => {
+    latestRun.current += 1;
     prefetch.current = null;
     setProgress(null);
   };
@@ -96,11 +101,11 @@ export function JoyPrintAllInvoices({ note, invoices, disabled, hint }: Props) {
 
   const loading = progress != null && progress.done < progress.total;
   const many = count === 1 ? "" : "s";
-  const totalPages = copiesOk ? count * parsed : count;
+  const totalCopies = copiesOk ? count * parsed : count;
   const status = loading
     ? `Loading invoices ${progress.done} of ${progress.total}…`
     : progress
-      ? `${count} invoice${many} ready · ${totalPages} will print.`
+      ? `${count} invoice${many} ready · ${totalCopies} will print.`
       : null;
 
   const button = (
@@ -164,7 +169,7 @@ export function JoyPrintAllInvoices({ note, invoices, disabled, hint }: Props) {
                 <p className="min-h-4 text-xs text-muted-foreground" aria-live="polite">
                   {!copiesOk && copies !== ""
                     ? `Enter a number from 1 to ${MAX_PRINT_COPIES}.`
-                    : status ?? `${totalPages} invoice${totalPages === 1 ? "" : "s"} in total.`}
+                    : status ?? `${totalCopies} cop${totalCopies === 1 ? "y" : "ies"} in total.`}
                 </p>
               </div>
               <div className="flex justify-end gap-2 pt-1">
