@@ -411,6 +411,68 @@ function ReceiptLine({
     });
   };
 
+  const depositCell = (
+    <TableCell className="w-24">
+      <Input
+        ref={!payout ? amountInputRef : undefined}
+        aria-label={`Deposit ${index + 1}`}
+        type="number"
+        min="0"
+        step="0.01"
+        className={cellInput}
+        placeholder="Deposit"
+        value={row.deposit}
+        onChange={(event) => {
+          const next = event.target.value;
+          const amount = Number(next);
+          const cleared = !Number.isFinite(amount) || amount <= 0;
+          onChange({
+            deposit: next,
+            payment: next.trim() ? "" : row.payment,
+            dirty: false,
+            error: undefined,
+            // AR Deposit matches invoices; AP Deposit reverses a payout without bill match.
+            matching: !payout && !cleared,
+            ...(cleared || payout
+              ? { invoiceAmounts: {}, creditApplications: [], matchLabels: [], matching: false, matchReady: false }
+              : {}),
+          });
+        }}
+        onKeyDown={onAdvanceKeyDown}
+      />
+    </TableCell>
+  );
+  const paymentCell = (
+    <TableCell className="w-24">
+      <Input
+        ref={payout ? amountInputRef : undefined}
+        aria-label={`Payment ${index + 1}`}
+        type="number"
+        min="0"
+        step="0.01"
+        className={cellInput}
+        placeholder="Payment"
+        value={row.payment}
+        onChange={(event) => {
+          const next = event.target.value;
+          const amount = Number(next);
+          const cleared = !Number.isFinite(amount) || amount <= 0;
+          onChange({
+            payment: next,
+            deposit: next.trim() ? "" : row.deposit,
+            dirty: false,
+            error: undefined,
+            matching: payout ? !cleared : false,
+            ...(cleared || !payout
+              ? { invoiceAmounts: {}, creditApplications: [], matchLabels: [], matching: false, matchReady: false }
+              : {}),
+          });
+        }}
+        onKeyDown={onAdvanceKeyDown}
+      />
+    </TableCell>
+  );
+
   return (
     <TableRow className="[&_td]:py-0.5 [&_td]:px-1.5">
       <TableCell className="w-8 text-muted-foreground">{index + 1}</TableCell>
@@ -485,63 +547,17 @@ function ReceiptLine({
           onKeyDown={onAdvanceKeyDown}
         />
       </TableCell>
-      <TableCell className="w-24">
-        <Input
-          ref={!payout ? amountInputRef : undefined}
-          aria-label={`Deposit ${index + 1}`}
-          type="number"
-          min="0"
-          step="0.01"
-          className={cellInput}
-          placeholder="Deposit"
-          value={row.deposit}
-          onChange={(event) => {
-            const next = event.target.value;
-            const amount = Number(next);
-            const cleared = !Number.isFinite(amount) || amount <= 0;
-            onChange({
-              deposit: next,
-              payment: next.trim() ? "" : row.payment,
-              dirty: false,
-              error: undefined,
-              // AR Deposit matches invoices; AP Deposit reverses a payout without bill match.
-              matching: !payout && !cleared,
-              ...(cleared || payout
-                ? { invoiceAmounts: {}, creditApplications: [], matchLabels: [], matching: false, matchReady: false }
-                : {}),
-            });
-          }}
-          onKeyDown={onAdvanceKeyDown}
-        />
-      </TableCell>
-      <TableCell className="w-24">
-        <Input
-          ref={payout ? amountInputRef : undefined}
-          aria-label={`Payment ${index + 1}`}
-          type="number"
-          min="0"
-          step="0.01"
-          className={cellInput}
-          placeholder="Payment"
-          value={row.payment}
-          onChange={(event) => {
-            const next = event.target.value;
-            const amount = Number(next);
-            const cleared = !Number.isFinite(amount) || amount <= 0;
-            onChange({
-              payment: next,
-              deposit: next.trim() ? "" : row.deposit,
-              dirty: false,
-              error: undefined,
-              matching: payout ? !cleared : false,
-              ...(cleared || !payout
-                ? { invoiceAmounts: {}, creditApplications: [], matchLabels: [], matching: false, matchReady: false }
-                : {}),
-            });
-          }}
-          onKeyDown={onAdvanceKeyDown}
-        />
-      </TableCell>
+      {payout ? (
+        <>
+          {paymentCell}
+          {depositCell}
+        </>
+      ) : (
+        <>
+          {depositCell}
+          {paymentCell}
+        </>
+      )}
       <TableCell className="w-14">
         <Button type="button" variant="ghost" size="sm" className="h-7 px-1.5 text-xs" aria-label={`Remove line ${index + 1}`} onClick={onRemove}>
           Remove
@@ -774,9 +790,19 @@ export function ReceiptCollectionGrid({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <p className="text-xs text-muted-foreground">
-            Deposits <span className="font-medium text-foreground">{formatMoney(depositTotal, currency)}</span>
-            <span className="mx-1.5">·</span>
-            Payments <span className="font-medium text-foreground">{formatMoney(paymentTotal, currency)}</span>
+            {payout ? (
+              <>
+                Payments <span className="font-medium text-foreground">{formatMoney(paymentTotal, currency)}</span>
+                <span className="mx-1.5">·</span>
+                Deposits <span className="font-medium text-foreground">{formatMoney(depositTotal, currency)}</span>
+              </>
+            ) : (
+              <>
+                Deposits <span className="font-medium text-foreground">{formatMoney(depositTotal, currency)}</span>
+                <span className="mx-1.5">·</span>
+                Payments <span className="font-medium text-foreground">{formatMoney(paymentTotal, currency)}</span>
+              </>
+            )}
             <span className="mx-1.5">·</span>
             Net <span className="font-medium text-foreground">{formatMoney(batchTotal, currency)}</span>
           </p>
@@ -814,8 +840,17 @@ export function ReceiptCollectionGrid({
               <TableHead className="w-28">Method</TableHead>
               <TableHead className="w-32">Reference</TableHead>
               <TableHead className="w-28">Description</TableHead>
-              <TableHead className="w-24">Deposit</TableHead>
-              <TableHead className="w-24">Payment</TableHead>
+              {payout ? (
+                <>
+                  <TableHead className="w-24">Payment</TableHead>
+                  <TableHead className="w-24">Deposit</TableHead>
+                </>
+              ) : (
+                <>
+                  <TableHead className="w-24">Deposit</TableHead>
+                  <TableHead className="w-24">Payment</TableHead>
+                </>
+              )}
               <TableHead className="w-14" />
             </TableRow>
           </TableHeader>
