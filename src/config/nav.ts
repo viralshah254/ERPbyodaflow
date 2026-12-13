@@ -250,7 +250,7 @@ export const NAV_SECTIONS: NavSection[] = [
       },
       {
         id: "ar-receipts",
-        label: "Collect receipts",
+        label: "Collect receipts AR",
         href: "/ar/receipts",
         icon: "Receipt",
         moduleId: "finance",

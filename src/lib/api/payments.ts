@@ -555,6 +555,7 @@ export async function createArPaymentApi(body: {
   paymentMethod?: "BANK_TRANSFER" | "CHEQUE" | "CASH" | "MPESA";
   mpesaTransactionNo?: string;
   reference?: string;
+  memo?: string;
   chequeNumber?: string;
   chequeDate?: string;
   allocations?: { documentId: string; amount: number }[];
@@ -572,6 +573,7 @@ export async function createArPaymentApi(body: {
       paymentMethod: body.paymentMethod,
       mpesaTransactionNo: body.mpesaTransactionNo,
       reference: body.reference,
+      memo: body.memo,
       chequeNumber: body.chequeNumber,
       chequeDate: body.chequeDate,
       allocations: body.allocations,

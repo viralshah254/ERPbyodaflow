@@ -24,6 +24,7 @@ interface SearchableSelectProps {
   allowClear?: boolean;
   wrapLabels?: boolean;
   className?: string;
+  triggerClassName?: string;
 }
 
 export function SearchableSelect({
@@ -37,6 +38,7 @@ export function SearchableSelect({
   allowClear = false,
   wrapLabels = false,
   className,
+  triggerClassName,
 }: SearchableSelectProps) {
   const [open, setOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
@@ -76,7 +78,7 @@ export function SearchableSelect({
       <Button
         type="button"
         variant="outline"
-        className={cn("w-full justify-between font-normal", wrapLabels && "h-auto min-h-10 gap-1 px-2 text-left")}
+        className={cn("w-full justify-between font-normal", wrapLabels && "h-auto min-h-10 gap-1 px-2 text-left", triggerClassName)}
         disabled={disabled}
         onClick={() => setOpen((current) => !current)}
       >

@@ -1,6 +1,6 @@
 import * as React from "react";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ReceiptCollectionGrid } from "./ReceiptCollectionGrid";
 import { createArPaymentApi, fetchArOpenItemsApi, previewArSettlementApi, createBatchApPaymentApi, fetchApReceiptItemsApi, previewApSettlementApi } from "@/lib/api/payments";
 vi.mock("@/lib/org/useBaseCurrency", () => ({ useBaseCurrency: () => "KES" }));
@@ -13,20 +13,49 @@ vi.mock("@/lib/api/payments", () => ({
 }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 const item = { id: "bill", number: "BILL-1", outstanding: 100, date: "2026-01-01", customerId: "supplier", customerName: "Supplier", total: 100, allocated: 0, status: "OPEN", sourceType: "invoice" as const };
+const preview = {
+  invoiceLines: [{ invoiceId: "bill", invoiceNumber: "BILL-1", amount: 100, confidence: 0.4, reason: "Oldest invoice" }],
+  creditNoteApplications: [],
+  cashApplied: 100,
+  creditsApplied: 0,
+  unapplied: 0,
+  flags: [],
+};
+
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.mocked(fetchApReceiptItemsApi).mockResolvedValue({ invoices: [item], creditNotes: [] });
-  vi.mocked(previewApSettlementApi).mockResolvedValue({ invoiceLines: [{ invoiceId: "bill", invoiceNumber: "BILL-1", amount: 100, confidence: 0.4, reason: "Oldest invoice" }], creditNoteApplications: [], cashApplied: 100, creditsApplied: 0, unapplied: 0, flags: [] });
+  vi.mocked(fetchArOpenItemsApi).mockResolvedValue({ invoices: [item], creditNotes: [] });
+  vi.mocked(previewApSettlementApi).mockResolvedValue(preview);
+  vi.mocked(previewArSettlementApi).mockResolvedValue(preview);
   vi.mocked(createBatchApPaymentApi).mockResolvedValue({ id: "payment", number: "AP-1" });
+  vi.mocked(createArPaymentApi).mockResolvedValue({ id: "receipt", number: "AR-1" });
 });
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+async function settleSilentMatch(previewApi: typeof previewApSettlementApi | typeof previewArSettlementApi) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(450);
+  });
+  await waitFor(() => expect(previewApi).toHaveBeenCalled());
+  await act(async () => {
+    await Promise.resolve();
+  });
+}
+
 async function fillLine() {
   fireEvent.change(screen.getByLabelText("Bank"), { target: { value: "bank" } });
   fireEvent.change(screen.getAllByLabelText("Supplier")[0], { target: { value: "supplier" } });
   fireEvent.change(screen.getByLabelText("Method 1"), { target: { value: "BANK_TRANSFER" } });
   fireEvent.change(screen.getByLabelText("Reference 1"), { target: { value: "UNRELATED-BANK-REF" } });
   fireEvent.change(screen.getByLabelText("Amount 1"), { target: { value: "100" } });
-  await screen.findByText("BILL-1");
+  await settleSilentMatch(previewApSettlementApi);
 }
+
 describe("batch payouts", () => {
   it("posts an unrelated reference with the reviewed invoice allocation", async () => {
     render(<ReceiptCollectionGrid payout />);
@@ -34,8 +63,19 @@ describe("batch payouts", () => {
     expect(screen.queryByText("No customers found.")).not.toBeInTheDocument();
     await fillLine();
     fireEvent.click(screen.getByRole("button", { name: "Post payouts" }));
-    await waitFor(() => expect(createBatchApPaymentApi).toHaveBeenCalledWith(expect.objectContaining({ customerId: "supplier", amount: 100, bankAccountId: "bank", reference: "UNRELATED-BANK-REF", allocations: [{ documentId: "bill", amount: 100 }] })));
+    await waitFor(() =>
+      expect(createBatchApPaymentApi).toHaveBeenCalledWith(
+        expect.objectContaining({
+          customerId: "supplier",
+          amount: 100,
+          bankAccountId: "bank",
+          reference: "UNRELATED-BANK-REF",
+          allocations: [{ documentId: "bill", amount: 100 }],
+        })
+      )
+    );
   });
+
   it("retains failed rows for correction and retry", async () => {
     vi.mocked(createBatchApPaymentApi).mockRejectedValueOnce(new Error("Bill balance changed"));
     render(<ReceiptCollectionGrid payout />);
@@ -51,26 +91,49 @@ describe("batch payouts", () => {
   });
 });
 
-it.each([false, true])("allows an explicit on-account entry in payout=%s without inventing allocations", async (payout) => {
-  vi.mocked(fetchArOpenItemsApi).mockResolvedValue({ invoices: [], creditNotes: [] });
-  vi.mocked(fetchApReceiptItemsApi).mockResolvedValue({ invoices: [], creditNotes: [] });
-  const emptyPreview = { invoiceLines: [], creditNoteApplications: [], cashApplied: 0, creditsApplied: 0, unapplied: 100, flags: [] };
-  vi.mocked(previewArSettlementApi).mockResolvedValue(emptyPreview); vi.mocked(previewApSettlementApi).mockResolvedValue(emptyPreview);
-  vi.mocked(createArPaymentApi).mockResolvedValue({ id: "receipt", number: "AR-1" });
-  render(<ReceiptCollectionGrid payout={payout} />);
+it("posts M-Pesa without a code and still auto-clears balances", async () => {
+  render(<ReceiptCollectionGrid />);
   fireEvent.change(screen.getByLabelText("Bank"), { target: { value: "bank" } });
   fireEvent.change(screen.getAllByLabelText("Supplier")[0], { target: { value: "supplier" } });
-  fireEvent.change(screen.getByLabelText("Method 1"), { target: { value: "BANK_TRANSFER" } });
+  fireEvent.change(screen.getByLabelText("Method 1"), { target: { value: "MPESA" } });
+  fireEvent.change(screen.getByLabelText("Description 1"), { target: { value: "Till receipt" } });
   fireEvent.change(screen.getByLabelText("Amount 1"), { target: { value: "100" } });
-  const onAccount = await screen.findByRole("checkbox", { name: "Record line 1 on account" });
-  const post = screen.getByRole("button", { name: payout ? "Post payouts" : "Post receipts" });
-  fireEvent.click(post);
-  await screen.findByText(/Choose invoices or select Record on account/);
-  const create = payout ? createBatchApPaymentApi : createArPaymentApi;
-  expect(create).not.toHaveBeenCalled();
-  fireEvent.click(onAccount);
-  fireEvent.change(screen.getByLabelText("Method 1"), { target: { value: "CASH" } });
-  expect(onAccount).not.toBeChecked();
-  fireEvent.click(onAccount); fireEvent.click(post);
-  await waitFor(() => expect(create).toHaveBeenCalledWith(expect.objectContaining({ amount: 100, allocations: [], bankAccountId: "bank" })));
+  await settleSilentMatch(previewArSettlementApi);
+  fireEvent.click(screen.getByRole("button", { name: "Post receipts" }));
+  await waitFor(() =>
+    expect(createArPaymentApi).toHaveBeenCalledWith(
+      expect.objectContaining({
+        customerId: "supplier",
+        amount: 100,
+        paymentMethod: "MPESA",
+        memo: "Till receipt",
+        allocations: [{ documentId: "bill", amount: 100 }],
+      })
+    )
+  );
+  expect(vi.mocked(createArPaymentApi).mock.calls[0][0].mpesaTransactionNo).toBeUndefined();
+});
+
+it("defaults each line date to today and keeps it editable", () => {
+  render(<ReceiptCollectionGrid />);
+  const date = screen.getByLabelText("Date 1") as HTMLInputElement;
+  expect(date.value).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  fireEvent.change(date, { target: { value: "2026-01-05" } });
+  expect(date).toHaveValue("2026-01-05");
+});
+
+it("adds one blank line per Add line click", () => {
+  render(<ReceiptCollectionGrid />);
+  expect(screen.getAllByLabelText(/^Amount /)).toHaveLength(4);
+  fireEvent.click(screen.getByRole("button", { name: "Add line" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add line" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add line" }));
+  expect(screen.getAllByLabelText(/^Amount /)).toHaveLength(7);
+});
+
+it("opens the matching hint modal", async () => {
+  render(<ReceiptCollectionGrid />);
+  fireEvent.click(screen.getByRole("button", { name: "Matching" }));
+  expect(await screen.findByText("How invoice matching works")).toBeInTheDocument();
+  expect(screen.getByText(/match manually there/i)).toBeInTheDocument();
 });

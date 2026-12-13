@@ -300,7 +300,7 @@ export default function ARPaymentsPage() {
             ) : null}
             {canRecord && <Button variant="outline" onClick={() => { setBatchPayment(undefined); setBatchOpen(true); }}>Reconcile cheques</Button>}
             <Button variant="outline" asChild>
-              <Link href="/ar/receipts">Collect receipts</Link>
+              <Link href="/ar/receipts">Collect receipts AR</Link>
             </Button>
             {canRecord && <Button asChild>
               <Link href="/ar/payments/receive">

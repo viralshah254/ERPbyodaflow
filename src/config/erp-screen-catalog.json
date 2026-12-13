@@ -326,7 +326,7 @@
   },
   {
     "route": "/ar/receipts",
-    "title": "Collect receipts",
+    "title": "Collect receipts AR",
     "description": "Post cheques and other customer payments against open invoices.",
     "sections": [],
     "fields": [],

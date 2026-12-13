@@ -112,7 +112,7 @@ export default function CollectionsPage() {
             <Button size="sm" variant="outline" asChild>
               <Link href="/ar/receipts">
                 <Icons.Receipt className="mr-2 h-4 w-4" />
-                Collect receipts
+                Collect receipts AR
               </Link>
             </Button>
             <Button size="sm" asChild>

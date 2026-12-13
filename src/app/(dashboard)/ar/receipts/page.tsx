@@ -10,12 +10,13 @@ export default function CollectReceiptsPage() {
   return (
     <PageShell className={LIST_PAGE_SHELL_CLASS}>
       <PageHeader
-        title="Collect receipts"
-        description="Post cheques and other customer payments against open invoices."
+        title="Collect receipts AR"
+        dense
+        titleClassName="text-base sm:text-lg"
         breadcrumbs={[
           { label: "Finance", href: "/finance" },
           { label: "AR Payments", href: "/ar/payments" },
-          { label: "Collect receipts" },
+          { label: "Collect receipts AR" },
         ]}
         sticky
         showCommandHint

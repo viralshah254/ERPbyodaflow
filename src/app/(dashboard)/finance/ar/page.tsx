@@ -98,7 +98,7 @@ export default function AccountsReceivablePage() {
           <Button asChild>
             <Link href="/ar/receipts">
               <Icons.Receipt className="mr-2 h-4 w-4" />
-              Collect receipts
+              Collect receipts AR
             </Link>
           </Button>
         </div>
