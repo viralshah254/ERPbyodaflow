@@ -88,12 +88,122 @@ function blankRow(): ReceiptRow {
   };
 }
 
+function blankRows(count: number): ReceiptRow[] {
+  const n = Math.max(1, Math.min(50, Math.floor(count) || 1));
+  return Array.from({ length: n }, () => blankRow());
+}
+
 function freshRows(): ReceiptRow[] {
-  return [blankRow(), blankRow(), blankRow(), blankRow()];
+  return blankRows(8);
 }
 
 function rowTouched(row: ReceiptRow): boolean {
   return Boolean(row.customerId || row.amount.trim() || row.reference.trim() || row.description.trim());
+}
+
+type ReceiptDraftLine = {
+  id: string;
+  date: string;
+  customerId: string;
+  customer: PartyLookupOption | null;
+  method: ReceiptMethod;
+  reference: string;
+  description: string;
+  amount: string;
+};
+
+type ReceiptDraft = {
+  v: 1;
+  bankAccountId: string;
+  addCount: string;
+  rows: ReceiptDraftLine[];
+};
+
+function draftStorageKey(payout: boolean): string {
+  return payout ? "erp.collect-receipts.draft.ap" : "erp.collect-receipts.draft.ar";
+}
+
+function draftLineFromRow(row: ReceiptRow): ReceiptDraftLine {
+  return {
+    id: row.id,
+    date: row.date || today(),
+    customerId: row.customerId,
+    customer: row.customer,
+    method: row.method,
+    reference: row.reference,
+    description: row.description,
+    amount: row.amount,
+  };
+}
+
+function rowFromDraftLine(line: ReceiptDraftLine): ReceiptRow {
+  const base = blankRow();
+  const method = METHODS.some((item) => item.id === line.method) ? line.method : base.method;
+  return {
+    ...base,
+    id: line.id || newId(),
+    date: /^\d{4}-\d{2}-\d{2}$/.test(line.date) ? line.date : today(),
+    customerId: typeof line.customerId === "string" ? line.customerId : "",
+    customer: line.customer && typeof line.customer === "object" ? line.customer : null,
+    method,
+    reference: typeof line.reference === "string" ? line.reference : "",
+    description: typeof line.description === "string" ? line.description : "",
+    amount: typeof line.amount === "string" ? line.amount : "",
+  };
+}
+
+function readReceiptDraft(payout: boolean): ReceiptDraft | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(draftStorageKey(payout));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<ReceiptDraft>;
+    if (parsed?.v !== 1 || !Array.isArray(parsed.rows) || parsed.rows.length === 0) return null;
+    return {
+      v: 1,
+      bankAccountId: typeof parsed.bankAccountId === "string" ? parsed.bankAccountId : "",
+      addCount: typeof parsed.addCount === "string" && parsed.addCount.trim() ? parsed.addCount : "5",
+      rows: parsed.rows.slice(0, 200).map((line) => draftLineFromRow(rowFromDraftLine(line as ReceiptDraftLine))),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeReceiptDraft(
+  payout: boolean,
+  draft: { bankAccountId: string; addCount: string; rows: ReceiptRow[] }
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    const rows = draft.rows.map(draftLineFromRow);
+    const meaningful =
+      Boolean(draft.bankAccountId) ||
+      rows.some((row) => row.customerId || row.amount.trim() || row.reference.trim() || row.description.trim()) ||
+      rows.length !== 8;
+    if (!meaningful) {
+      window.localStorage.removeItem(draftStorageKey(payout));
+      return;
+    }
+    const payload: ReceiptDraft = {
+      v: 1,
+      bankAccountId: draft.bankAccountId,
+      addCount: draft.addCount,
+      rows,
+    };
+    window.localStorage.setItem(draftStorageKey(payout), JSON.stringify(payload));
+  } catch {
+    // Ignore quota / private-mode failures; posting still works.
+  }
+}
+
+function clearReceiptDraft(payout: boolean): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(draftStorageKey(payout));
+  } catch {
+    // ignore
+  }
 }
 
 function referenceTokens(reference: string): string[] {
@@ -347,12 +457,17 @@ function ReceiptLine({
 
 export function ReceiptCollectionGrid({ payout = false }: { payout?: boolean }) {
   const currency = useBaseCurrency();
+  const restored = React.useMemo(() => readReceiptDraft(payout), [payout]);
   const [bankAccounts, setBankAccounts] = React.useState<Array<{ id: string; name: string }>>([]);
-  const [bankAccountId, setBankAccountId] = React.useState("");
-  const [rows, setRows] = React.useState<ReceiptRow[]>(() => freshRows());
+  const [bankAccountId, setBankAccountId] = React.useState(() => restored?.bankAccountId ?? "");
+  const [rows, setRows] = React.useState<ReceiptRow[]>(() =>
+    restored?.rows?.length ? restored.rows.map(rowFromDraftLine) : freshRows()
+  );
   const [posting, setPosting] = React.useState(false);
   const [focusRowId, setFocusRowId] = React.useState<string | null>(null);
   const [matchHintOpen, setMatchHintOpen] = React.useState(false);
+  const [addCount, setAddCount] = React.useState(() => restored?.addCount ?? "5");
+  const skipNextDraftSave = React.useRef(Boolean(restored));
 
   React.useEffect(() => {
     fetchBankAccountsApi()
@@ -364,6 +479,17 @@ export function ReceiptCollectionGrid({ payout = false }: { payout?: boolean }) 
     if (!focusRowId) return;
     setFocusRowId(null);
   }, [focusRowId]);
+
+  React.useEffect(() => {
+    if (skipNextDraftSave.current) {
+      skipNextDraftSave.current = false;
+      return;
+    }
+    const handle = window.setTimeout(() => {
+      writeReceiptDraft(payout, { bankAccountId, addCount, rows });
+    }, 250);
+    return () => window.clearTimeout(handle);
+  }, [payout, bankAccountId, addCount, rows]);
 
   const updateRow = (id: string, patch: Partial<ReceiptRow>) => {
     setRows((current) => current.map((row) => {
@@ -484,11 +610,13 @@ export function ReceiptCollectionGrid({ payout = false }: { payout?: boolean }) 
       setRows(blanks);
       return;
     }
+    clearReceiptDraft(payout);
     setRows(freshRows());
   };
 
-  const addLine = () => {
-    setRows((current) => [...current, blankRow()]);
+  const addLines = () => {
+    const count = Math.max(1, Math.min(50, Number(addCount) || 1));
+    setRows((current) => [...current, ...blankRows(count)]);
   };
 
   return (
@@ -553,9 +681,25 @@ export function ReceiptCollectionGrid({ payout = false }: { payout?: boolean }) 
         </Table>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <Button type="button" variant="outline" size="sm" onClick={addLine}>
-          Add line
-        </Button>
+        <div className="flex items-center gap-1.5">
+          <Input
+            aria-label="Lines to add"
+            type="number"
+            min={1}
+            max={50}
+            className="h-8 w-14 px-1.5 text-xs"
+            value={addCount}
+            onChange={(event) => setAddCount(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              addLines();
+            }}
+          />
+          <Button type="button" variant="outline" size="sm" onClick={addLines}>
+            Add lines
+          </Button>
+        </div>
         <Button type="button" size="sm" onClick={postBatch} disabled={posting}>
           {posting ? "Posting…" : payout ? "Post payouts" : "Post receipts"}
         </Button>

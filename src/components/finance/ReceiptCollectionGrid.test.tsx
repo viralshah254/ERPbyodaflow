@@ -24,6 +24,7 @@ const preview = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.localStorage.clear();
   vi.useFakeTimers({ shouldAdvanceTime: true });
   vi.mocked(fetchApReceiptItemsApi).mockResolvedValue({ invoices: [item], creditNotes: [] });
   vi.mocked(fetchArOpenItemsApi).mockResolvedValue({ invoices: [item], creditNotes: [] });
@@ -35,6 +36,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  window.localStorage.clear();
 });
 
 async function settleSilentMatch(previewApi: typeof previewApSettlementApi | typeof previewArSettlementApi) {
@@ -122,13 +124,12 @@ it("defaults each line date to today and keeps it editable", () => {
   expect(date).toHaveValue("2026-01-05");
 });
 
-it("adds one blank line per Add line click", () => {
+it("adds several blank lines in one click", () => {
   render(<ReceiptCollectionGrid />);
-  expect(screen.getAllByLabelText(/^Amount /)).toHaveLength(4);
-  fireEvent.click(screen.getByRole("button", { name: "Add line" }));
-  fireEvent.click(screen.getByRole("button", { name: "Add line" }));
-  fireEvent.click(screen.getByRole("button", { name: "Add line" }));
-  expect(screen.getAllByLabelText(/^Amount /)).toHaveLength(7);
+  expect(screen.getAllByLabelText(/^Amount /)).toHaveLength(8);
+  fireEvent.change(screen.getByLabelText("Lines to add"), { target: { value: "3" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add lines" }));
+  expect(screen.getAllByLabelText(/^Amount /)).toHaveLength(11);
 });
 
 it("opens the matching hint modal", async () => {
@@ -136,4 +137,20 @@ it("opens the matching hint modal", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Matching" }));
   expect(await screen.findByText("How invoice matching works")).toBeInTheDocument();
   expect(screen.getByText(/match manually there/i)).toBeInTheDocument();
+});
+
+it("keeps the draft in localStorage across remounts", async () => {
+  const { unmount } = render(<ReceiptCollectionGrid />);
+  fireEvent.change(screen.getByLabelText("Bank"), { target: { value: "bank" } });
+  fireEvent.change(screen.getByLabelText("Reference 1"), { target: { value: "CHQ-99" } });
+  fireEvent.change(screen.getByLabelText("Amount 1"), { target: { value: "250" } });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(300);
+  });
+  expect(window.localStorage.getItem("erp.collect-receipts.draft.ar")).toBeTruthy();
+  unmount();
+  render(<ReceiptCollectionGrid />);
+  expect(screen.getByLabelText("Bank")).toHaveValue("bank");
+  expect(screen.getByLabelText("Reference 1")).toHaveValue("CHQ-99");
+  expect(screen.getByLabelText("Amount 1")).toHaveValue(250);
 });
