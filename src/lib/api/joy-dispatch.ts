@@ -281,7 +281,7 @@ export type JoyLoadNote = {
     sources: Array<{ salesOrderId: string; salesOrderNumber?: string; deliveryNoteId: string; deliveryNoteNumber?: string; deliveryNoteQty: number; orderQty: number }>;
   }>;
 };
-export type JoyLoadSurplusOutcome = "RETURNED" | "DAMAGED" | "REP_BILLED";
+export type JoyLoadSurplusOutcome = "RETURNED" | "DAMAGED" | "REP_BILLED" | "REINVOICED";
 export type JoyLoadSurplusLine = {
   productId: string;
   name: string;

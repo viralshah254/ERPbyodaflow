@@ -1103,6 +1103,44 @@ export async function fetchDeliveryNoteRevisionsApi(
   return res.items ?? [];
 }
 
+/** The invoice a corrected invoice replaces, the credit notes that cancelled it, and its order. */
+export type InvoiceCorrectionLink = {
+  invoiceId: string;
+  invoiceNumber: string;
+  creditNoteIds: string[];
+  creditNoteNumbers: string[];
+  deliveryNoteId?: string;
+  deliveryNoteNumber?: string;
+  salesOrderId?: string;
+  salesOrderNumber?: string;
+};
+
+export type InvoiceCorrectionView = {
+  invoiceId: string;
+  invoiceNumber: string;
+  invoiceTotal: number;
+  creditedTotal: number;
+  creditNotes: Array<{ id: string; number: string; total: number; returnReason?: string; adjustmentEffect?: string }>;
+  corrected?: { id: string; number: string; status: string };
+  canCreate: boolean;
+  reason?: string;
+};
+
+/** Invoices on a sales order, delivery note or invoice, with their credit notes and corrected invoices. */
+export async function fetchInvoiceCorrectionsApi(
+  type: "invoice" | "sales-order" | "delivery-note",
+  id: string,
+): Promise<{ items: InvoiceCorrectionView[]; correctionOf?: InvoiceCorrectionLink }> {
+  requireLiveApi("Corrected invoices");
+  return apiRequest(`/api/documents/${type}/${id}/invoice-corrections`);
+}
+
+/** Raise a fully credited invoice again as a draft on the same delivery note, route and customer. */
+export async function createCorrectedInvoiceApi(invoiceId: string): Promise<{ id: string; number: string; status: string }> {
+  requireLiveApi("Corrected invoice");
+  return apiRequest(`/api/documents/invoice/${invoiceId}/corrected-invoice`, { method: "POST", body: {} });
+}
+
 export async function confirmDeliveryPodApi(
   deliveryNoteId: string,
   payload: {

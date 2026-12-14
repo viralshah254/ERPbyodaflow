@@ -68,6 +68,7 @@ import {
   type InvoicePaymentMethod,
 } from "@/lib/docs/invoice-payment-method";
 import { DeliveryNoteEditHistory } from "@/components/docs/DeliveryNoteEditHistory";
+import { InvoiceCorrectionsPanel } from "@/components/docs/InvoiceCorrectionsPanel";
 import { CustomerLpoField } from "@/components/docs/CustomerLpoField";
 import { InvoiceNumberField } from "@/components/docs/InvoiceNumberField";
 import {
@@ -3352,6 +3353,14 @@ export default function DocViewPage() {
               document.notes,
               ...(document.lines ?? []).map((line) => `${line.id}:${line.productId}:${line.qty}`),
             ].join("|")}
+          />
+        ) : null}
+        {(type === "invoice" || type === "sales-order" || type === "delivery-note") && document?.id ? (
+          <InvoiceCorrectionsPanel
+            documentType={type}
+            documentId={document.id}
+            currency={document.currency}
+            refreshKey={`${document.status}|${document.total}`}
           />
         ) : null}
         {type === "purchase-order" ? <PurchaseOrderEmailPanel id={id} status={document.status} onChanged={() => refreshDocument(true)} /> : null}

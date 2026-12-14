@@ -31,6 +31,7 @@ function num(raw: string) {
 function entryText(entry: JoyLoadSurplusEntry) {
   if (entry.outcome === "RETURNED") return `Returned in good condition to ${entry.warehouseName ?? "a store"}`;
   if (entry.outcome === "DAMAGED") return `Damaged, moved to ${entry.warehouseName ?? "the damaged store"}`;
+  if (entry.outcome === "REINVOICED") return `Invoiced again to the customer on ${entry.invoiceNumber ?? "a corrected invoice"}`;
   return `Not accounted for, billed to ${entry.salesRepName ?? "the sales rep"}`;
 }
 
