@@ -38,6 +38,7 @@ import { documentActionApi, printDocumentPdfApi } from "@/lib/api/documents";
 import { DocumentBusinessDateDialog } from "@/components/docs/DocumentBusinessDateDialog";
 import { JoyPrintAllInvoices } from "@/components/warehouse/JoyPrintAllInvoices";
 import { JoyTruckSurplusPanel } from "@/components/warehouse/JoyTruckSurplusPanel";
+import { JoyGoodsReceivedNotes } from "@/components/warehouse/JoyGoodsReceivedNotes";
 import { JoyRouteLoadList } from "@/components/warehouse/JoyRouteLoadList";
 import { useAccountingOnly } from "@/lib/api/invoice-posting";
 import { todayNairobiYmd } from "@/lib/format/nairobi-datetime";
@@ -1848,6 +1849,15 @@ function ConfirmedNoteCard({
                         </Button>
                       ) : null}
                     </span>
+                  ) : null}
+                  {row?.deliveryNoteId && (row.deliveryNoteFirst || note.documentPlan === "delivery_note") ? (
+                    <JoyGoodsReceivedNotes
+                      noteId={note.id}
+                      salesOrderId={order.id}
+                      files={note.goodsReceivedNotes ?? []}
+                      canUpload={canLoad || canFinance || canEditOrders}
+                      onUploaded={onChanged}
+                    />
                   ) : null}
                   {row?.creditNoteId ? (
                     <Link className="text-primary hover:underline" href={`/docs/credit-note/${row.creditNoteId}`} target="_blank" rel="noopener noreferrer">

@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { JoyGoodsReceivedNotes } from "@/components/warehouse/JoyGoodsReceivedNotes";
 import {
   fetchJoyDeliveryNoteDelivery,
   markJoyDeliveryNoteDelivered,
@@ -25,6 +26,9 @@ export function DeliveryNoteDeliveryBanner({ deliveryNoteId }: { deliveryNoteId:
       .catch(() => { if (!cancelled) setState(null); });
     return () => { cancelled = true; };
   }, [deliveryNoteId]);
+  const reload = React.useCallback(async () => {
+    setState(await fetchJoyDeliveryNoteDelivery(deliveryNoteId).catch(() => null));
+  }, [deliveryNoteId]);
 
   if (!state?.onRoute || !state.deliveryNoteFirst) return null;
   const pickList = (
@@ -43,6 +47,16 @@ export function DeliveryNoteDeliveryBanner({ deliveryNoteId }: { deliveryNoteId:
           Enter what the goods received note shows. What it did not take stays on the truck of pick list {pickList} and must be
           accounted for under Route loads. This edit is kept in the history as the goods received note change.
         </p>
+        <div className="mt-2">
+          <JoyGoodsReceivedNotes
+            noteId={state.noteId}
+            salesOrderId={state.salesOrderId}
+            files={state.goodsReceivedNotes ?? []}
+            canUpload
+            onUploaded={reload}
+            uploadLabel="Upload the goods received note (optional)"
+          />
+        </div>
       </div>
     );
   }
@@ -71,6 +85,16 @@ export function DeliveryNoteDeliveryBanner({ deliveryNoteId }: { deliveryNoteId:
       >
         {busy ? "Working…" : "Goods received note back: mark delivered"}
       </Button>
+      <div className="basis-full text-xs text-muted-foreground">
+        Or upload it: that also marks it delivered.{" "}
+        <JoyGoodsReceivedNotes
+          noteId={state.noteId}
+          salesOrderId={state.salesOrderId}
+          files={state.goodsReceivedNotes ?? []}
+          canUpload
+          onUploaded={reload}
+        />
+      </div>
     </div>
   );
 }

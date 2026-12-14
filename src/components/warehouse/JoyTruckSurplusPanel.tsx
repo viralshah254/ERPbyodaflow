@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { JoyGoodsReceivedNotes } from "@/components/warehouse/JoyGoodsReceivedNotes";
 import {
   accountForJoyLoadSurplus,
   fetchJoySurplusStores,
@@ -371,6 +372,17 @@ export function JoyTruckSurplusPanel({ note, canEdit, onChanged }: { note: JoyLo
                       </>
                     ) : null}
                   </p>
+                  {entry.outcome === "CUSTOMER_BILLED" && entry.invoiceId && entry.salesOrderId ? (
+                    <JoyGoodsReceivedNotes
+                      noteId={note.id}
+                      salesOrderId={entry.salesOrderId}
+                      invoiceId={entry.invoiceId}
+                      files={note.goodsReceivedNotes ?? []}
+                      canUpload={canEdit}
+                      onUploaded={onChanged}
+                      uploadLabel="Upload the goods received note for this invoice"
+                    />
+                  ) : null}
                   <p className="text-xs text-muted-foreground">
                     {[entry.recordedByName, when(entry.recordedAt), entry.reason].filter(Boolean).join(" · ")}
                   </p>

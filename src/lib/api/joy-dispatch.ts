@@ -1,5 +1,6 @@
 import { apiRequest, fetchApiBinary, requireLiveApi } from "./client";
 import { mergePdfBlobs, printPdfBlob, printPdfFromApi } from "@/lib/print-pdf";
+import { fileToBase64 } from "./documents";
 
 export type JoySalesOrder = {
   id: string;
@@ -280,6 +281,8 @@ export type JoyLoadNote = {
   surplusLines?: JoyLoadSurplusLine[];
   /** What was done with that extra stock. */
   surplus?: JoyLoadSurplusEntry[];
+  /** Goods received notes kept for delivery-note-first customers (Naivas). */
+  goodsReceivedNotes?: JoyGoodsReceivedNote[];
   /**
    * Extra stock is accounted for only once every order has its signed invoice (or its delivery note, on a load
    * that sends delivery notes first). Until then it shows, but cannot be recorded.
@@ -878,6 +881,44 @@ export type JoyRouteOrderEditState = {
   invoiceNumber?: string;
 };
 
+/** A goods received note file kept on the delivery note (first invoice) or on a second invoice. */
+export type JoyGoodsReceivedNote = {
+  id: string;
+  salesOrderId: string;
+  salesOrderNumber?: string;
+  customerName?: string;
+  docType: "delivery-note" | "invoice";
+  docId: string;
+  docNumber?: string;
+  purpose: "FIRST" | "SECOND";
+  reference?: string;
+  fileName: string;
+  contentType?: string;
+  sizeBytes?: number;
+  uploadedByName?: string;
+  uploadedAt: string;
+};
+
+/** Upload the customer's goods received note. With invoiceId it goes with that second invoice. */
+export async function uploadJoyGoodsReceivedNote(
+  noteId: string,
+  input: { salesOrderId: string; invoiceId?: string; reference?: string; file: File },
+): Promise<void> {
+  requireLiveApi(LOADS);
+  const content = await fileToBase64(input.file);
+  await apiRequest(`/api/joy-dispatch/load-notes/${encodeURIComponent(noteId)}/goods-received-notes`, {
+    method: "POST",
+    body: {
+      salesOrderId: input.salesOrderId,
+      ...(input.invoiceId ? { invoiceId: input.invoiceId } : {}),
+      ...(input.reference?.trim() ? { reference: input.reference.trim() } : {}),
+      fileName: input.file.name,
+      contentType: input.file.type || "application/octet-stream",
+      content,
+    },
+  });
+}
+
 /** Whether a route delivery note is for a customer who takes it first (Naivas), and whether it went out. */
 export type JoyDeliveryNoteDeliveryState =
   | { onRoute: false }
@@ -890,6 +931,7 @@ export type JoyDeliveryNoteDeliveryState =
       deliveredAt?: string;
       deliveredByName?: string;
       invoiceNumber?: string;
+      goodsReceivedNotes?: JoyGoodsReceivedNote[];
     };
 
 export async function fetchJoyDeliveryNoteDelivery(deliveryNoteId: string): Promise<JoyDeliveryNoteDeliveryState> {
