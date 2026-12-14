@@ -28,6 +28,17 @@ const SECTIONS: Array<{ key: JoyLoadSection; label: string }> = [
   { key: "trucks", label: "Not cancelled" },
 ];
 const PAGE_SIZES = [25, 50, 100];
+/** Rows per page the user last chose, kept in this browser across refreshes. */
+const PAGE_SIZE_KEY = "route-loads.page-size";
+
+function savedPageSize(): number | null {
+  try {
+    const size = Number(window.localStorage.getItem(PAGE_SIZE_KEY));
+    return PAGE_SIZES.includes(size) ? size : null;
+  } catch {
+    return null;
+  }
+}
 const SELECT = "h-9 rounded-md border bg-background px-2 text-sm";
 
 /** Filter choices from the list's facets, keeping the chosen one even when this page no longer has it. */
@@ -223,6 +234,15 @@ export function JoyRouteLoadList({ defaultSection = "all", title }: { defaultSec
   const [data, setData] = React.useState<JoyLoadListPage<JoyLoadNoteRow> | JoyLoadListPage<JoyLoadOrderRow> | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
+  // Before the first load, take the rows per page saved in this browser (unless the address sets one).
+  const [ready, setReady] = React.useState(false);
+  React.useEffect(() => {
+    const saved = params.has("size") ? null : savedPageSize();
+    if (saved && saved !== query.pageSize) setQuery((current) => ({ ...current, pageSize: saved }));
+    setReady(true);
+    // Only once, on the first render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const update = React.useCallback((patch: Partial<JoyLoadListQuery>, keepPage = false) => {
     setQuery((current) => ({ ...current, ...patch, ...(keepPage ? {} : { page: 1 }) }));
@@ -236,6 +256,7 @@ export function JoyRouteLoadList({ defaultSection = "all", title }: { defaultSec
   }, [search, query.q, update]);
 
   React.useEffect(() => {
+    if (!ready) return;
     writeQuery(query);
     let live = true;
     setLoading(true);
@@ -256,7 +277,7 @@ export function JoyRouteLoadList({ defaultSection = "all", title }: { defaultSec
     return () => {
       live = false;
     };
-  }, [query]);
+  }, [query, ready]);
 
   const view: JoyLoadListView = query.view;
   const columns = (view === "orders" ? orderColumns() : noteColumns()) as Array<Column<JoyLoadNoteRow | JoyLoadOrderRow>>;
@@ -437,7 +458,15 @@ export function JoyRouteLoadList({ defaultSection = "all", title }: { defaultSec
           {data?.truncated ? " · showing the newest 2000 loads, narrow the dates to see older ones" : ""}
         </span>
         <div className="flex items-center gap-2">
-          <select aria-label="Rows per page" className={cn(SELECT, "h-8")} value={query.pageSize} onChange={(event) => update({ pageSize: Number(event.target.value) })}>
+          <select aria-label="Rows per page" className={cn(SELECT, "h-8")} value={query.pageSize} onChange={(event) => {
+            const size = Number(event.target.value);
+            try {
+              window.localStorage.setItem(PAGE_SIZE_KEY, String(size));
+            } catch {
+              // Private mode: the choice lasts for this visit only.
+            }
+            update({ pageSize: size });
+          }}>
             {PAGE_SIZES.map((size) => <option key={size} value={size}>{size} per page</option>)}
           </select>
           <Button size="sm" variant="outline" disabled={!data || data.page <= 1 || loading} onClick={() => update({ page: (data?.page ?? 1) - 1 }, true)}>

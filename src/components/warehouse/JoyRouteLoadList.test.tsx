@@ -76,3 +76,21 @@ it("starts finance on any date", async () => {
   render(<JoyRouteLoadList title="Loads awaiting finance" defaultSection="finance" />);
   await waitFor(() => expect(search).toHaveBeenCalledWith(expect.objectContaining({ section: "finance", from: "", to: "" })));
 });
+
+it("remembers the rows per page in this browser", async () => {
+  search.mockResolvedValue(page([row]));
+  render(<JoyRouteLoadList title="Route loads" />);
+  await screen.findByRole("link", { name: "LDN-0066" });
+  await userEvent.selectOptions(screen.getByRole("combobox", { name: "Rows per page" }), "100");
+  await waitFor(() => expect(search).toHaveBeenLastCalledWith(expect.objectContaining({ pageSize: 100 })));
+  expect(window.localStorage.getItem("route-loads.page-size")).toBe("100");
+
+  cleanup();
+  search.mockClear();
+  window.history.replaceState(null, "", "/warehouse/route-pick-lists");
+  render(<JoyRouteLoadList title="Route loads" />);
+  await screen.findByRole("link", { name: "LDN-0066" });
+  expect(search).toHaveBeenCalledTimes(1);
+  expect(search).toHaveBeenCalledWith(expect.objectContaining({ pageSize: 100 }));
+  window.localStorage.removeItem("route-loads.page-size");
+});
