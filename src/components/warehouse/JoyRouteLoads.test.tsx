@@ -48,6 +48,28 @@ vi.mock("@/lib/api/joy-dispatch", () => ({
     dispatchWarehouseId: "dispatch-1",
     stores: [{ id: "dispatch-1", name: "DISPATCH - DISPATCH WAREHOUSE" }],
   }),
+  fetchJoyLoadNoteDetail: async (id: string) => {
+    const note = api.notes.find((row) => row.id === id);
+    if (!note) throw new Error("Loading note not found.");
+    return { note, dispatchWarehouseName: "DISPATCH - DISPATCH WAREHOUSE", dispatchWarehouseId: "dispatch-1" };
+  },
+  searchJoyLoadNotes: async (query: { section: string }) => {
+    const stage = (note: Record<string, unknown>) =>
+      note.departedAt ? "Left" : note.status === "AWAITING_FINANCE" || note.status === "INVOICING" ? "Finance review" : "Invoices & delivery notes";
+    const inSection = (note: Record<string, unknown>) =>
+      query.section === "all" ||
+      (query.section === "finance" ? note.status === "AWAITING_FINANCE" || note.status === "INVOICING"
+        : query.section === "left" ? Boolean(note.departedAt) : query.section === "extra" ? false : !note.departedAt);
+    const items = api.notes.filter(inSection).map((note) => ({
+      id: note.id, number: note.number, date: note.date, createdAt: note.createdAt, truck: note.truck,
+      routeName: note.routeWarehouseName, stage: stage(note), status: note.status, orderCount: 1, customers: [],
+      salesReps: [], invoiceCount: 0, deliveryNoteCount: 0, extraQty: 0,
+    }));
+    return {
+      view: "notes", section: query.section, sort: "date", dir: "desc", items, page: 1, pageSize: 25, pages: 1, total: items.length,
+      counts: { trucks: 0, left: 0, finance: 0, extra: 0, all: items.length }, facets: { salesReps: [], routes: [] }, truncated: false,
+    };
+  },
   setJoyRouteSourceStore: vi.fn().mockResolvedValue({ moved: 1 }),
   allocateJoyLoad: (...args: unknown[]) => api.allocate(...args),
   createJoyLoadNote: (...args: unknown[]) => api.create(...args),

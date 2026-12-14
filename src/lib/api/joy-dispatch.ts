@@ -191,6 +191,10 @@ export type JoyLoadAllocation = {
   invoiceQty: number;
   /** Left off this order's documents because the pick store had none. */
   outOfStockQty?: number;
+  /** How much this order gave up after the truck was loaded. It stays on the truck as extra stock. */
+  truckCutQty?: number;
+  /** The delivery note that showed the larger quantity, when the cut was found from one. */
+  truckCutFrom?: { deliveryNoteId: string; deliveryNoteNumber?: string; deliveryNoteQty: number };
 };
 /** Unique sales orders on a pick list, customers A–Z from the API. */
 export type JoyLoadNoteOrder = {
@@ -347,6 +351,93 @@ export type JoyProductOrderRow = {
 };
 
 /** Customer rows for one product. Sorted on the server (customer / ship-to / sales order). */
+/** One pick list for its page, whatever its age. */
+export async function fetchJoyLoadNoteDetail(
+  id: string,
+): Promise<{ note: JoyLoadNote; dispatchWarehouseName: string; dispatchWarehouseId?: string }> {
+  requireLiveApi(LOADS);
+  return apiRequest(`/api/joy-dispatch/load-notes/${encodeURIComponent(id)}`);
+}
+
+export type JoyLoadSection = "trucks" | "left" | "finance" | "extra" | "all";
+export type JoyLoadListView = "notes" | "orders";
+export type JoyLoadListQuery = {
+  view: JoyLoadListView;
+  section: JoyLoadSection;
+  from?: string;
+  to?: string;
+  q?: string;
+  salesRep?: string;
+  route?: string;
+  sort?: string;
+  dir?: "asc" | "desc";
+  page?: number;
+  pageSize?: number;
+};
+export type JoyLoadNoteRow = {
+  id: string;
+  number: string;
+  date?: string;
+  createdAt?: string;
+  truck: string;
+  routeName: string;
+  stage: string;
+  status: string;
+  departedAt?: string;
+  orderCount: number;
+  customers: string[];
+  salesReps: string[];
+  invoiceCount: number;
+  deliveryNoteCount: number;
+  extraQty: number;
+  routeCloseStatus?: string;
+};
+export type JoyLoadOrderRow = {
+  noteId: string;
+  noteNumber: string;
+  date?: string;
+  truck: string;
+  routeName: string;
+  stage: string;
+  salesOrderId: string;
+  salesOrderNumber: string;
+  customerName: string;
+  shipTo?: string;
+  salesRep?: string;
+  invoiceId?: string;
+  invoiceNumber?: string;
+  deliveryNoteId?: string;
+  deliveryNoteNumber?: string;
+  creditNoteNumber?: string;
+  extraQty: number;
+};
+export type JoyLoadListPage<T> = {
+  view: JoyLoadListView;
+  section: JoyLoadSection;
+  sort: string;
+  dir: "asc" | "desc";
+  items: T[];
+  page: number;
+  pageSize: number;
+  pages: number;
+  total: number;
+  counts: Record<JoyLoadSection, number>;
+  facets: { salesReps: string[]; routes: string[] };
+  truncated: boolean;
+};
+
+/** Route loads by date: searched, filtered, sorted and paged on the server. */
+export async function searchJoyLoadNotes(
+  query: JoyLoadListQuery,
+): Promise<JoyLoadListPage<JoyLoadNoteRow> | JoyLoadListPage<JoyLoadOrderRow>> {
+  requireLiveApi(LOADS);
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value !== undefined && value !== "") params.set(key, String(value));
+  }
+  return apiRequest(`/api/joy-dispatch/load-notes-search?${params.toString()}`);
+}
+
 export async function fetchJoyProductOrders(input: {
   productId: string;
   noteId?: string;

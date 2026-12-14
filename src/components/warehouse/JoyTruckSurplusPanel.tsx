@@ -39,6 +39,42 @@ function when(value: string) {
   return Number.isNaN(date.getTime()) ? "" : date.toLocaleString("en-KE", { dateStyle: "medium", timeStyle: "short" });
 }
 
+function skuOf(note: JoyLoadNote, productId: string) {
+  return note.lines.find((line) => line.productId === productId)?.sku;
+}
+
+/** Which customers' orders were cut after loading, so the extra stock can be traced. */
+function CutSources({ note, productId }: { note: JoyLoadNote; productId: string }) {
+  const rows = (note.lines.find((line) => line.productId === productId)?.allocations ?? []).filter((row) => (row.truckCutQty ?? 0) > 0);
+  if (!rows.length) {
+    return <p className="text-xs text-muted-foreground">Which order it came from is not known: no delivery note shows the larger quantity.</p>;
+  }
+  return (
+    <ul className="space-y-1 text-xs text-muted-foreground">
+      {rows.map((row) => (
+        <li key={`${row.salesOrderId}-${row.lineId}`}>
+          <span className="font-medium text-foreground">{row.customerName}</span>
+          {row.shipTo ? <> · ship to {row.shipTo}</> : null}
+          {" · "}
+          <Link className="text-primary hover:underline" href={`/docs/sales-order/${encodeURIComponent(row.salesOrderId)}`}>
+            {row.salesOrderNumber}
+          </Link>
+          {` · order now ${qty(row.orderedQty)}, ${qty(row.truckCutQty ?? 0)} taken off after loading`}
+          {row.truckCutFrom ? (
+            <>
+              {" (found from "}
+              <Link className="text-primary hover:underline" href={`/docs/delivery-note/${encodeURIComponent(row.truckCutFrom.deliveryNoteId)}`}>
+                {row.truckCutFrom.deliveryNoteNumber ?? "a delivery note"}
+              </Link>
+              {`, which had ${qty(row.truckCutFrom.deliveryNoteQty)})`}
+            </>
+          ) : null}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** One product: how many came back good, damaged, or go on the rep's bill. */
 function AccountForm({
   note,
@@ -213,6 +249,7 @@ export function JoyTruckSurplusPanel({ note, canEdit, onChanged }: { note: JoyLo
           <div key={line.productId} className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-sm">
+                {skuOf(note, line.productId) ? <span className="mr-2 font-mono text-xs text-muted-foreground">{skuOf(note, line.productId)}</span> : null}
                 <span className="font-medium">{line.name}</span>
                 <span className="text-muted-foreground">
                   {" "}· {qty(line.loadedQty)} loaded, {qty(line.onDocumentsQty)} on documents
@@ -226,16 +263,7 @@ export function JoyTruckSurplusPanel({ note, canEdit, onChanged }: { note: JoyLo
                 <Button size="sm" variant="outline" onClick={() => void start(line.productId)}>Account for it</Button>
               ) : null}
             </div>
-            {(note.truckRestored ?? []).filter((row) => row.productId === line.productId).flatMap((row) => row.sources).map((source) => (
-              <p key={`${source.salesOrderId}-${source.deliveryNoteId}`} className="text-xs text-muted-foreground">
-                Found from{" "}
-                <Link className="text-primary hover:underline" href={`/docs/delivery-note/${encodeURIComponent(source.deliveryNoteId)}`}>
-                  {source.deliveryNoteNumber ?? "a delivery note"}
-                </Link>
-                : it had {qty(source.deliveryNoteQty)} for {source.salesOrderNumber ?? "the order"}, which is now {qty(source.orderQty)}.
-                The order was cut after loading, so the difference is on the truck.
-              </p>
-            ))}
+            <CutSources note={note} productId={line.productId} />
             {open === line.productId && stores ? (
               <AccountForm
                 note={note}
@@ -257,7 +285,11 @@ export function JoyTruckSurplusPanel({ note, canEdit, onChanged }: { note: JoyLo
               {history.map((entry) => (
                 <li key={entry.id} className="space-y-0.5 px-3 py-2">
                   <p>
-                    <span className="font-medium">{qty(entry.quantity)} {entry.unit ?? ""} {entry.name}</span>
+                    <span className="font-medium">
+                      {qty(entry.quantity)} {entry.unit ?? ""}{" "}
+                      {skuOf(note, entry.productId) ? <span className="font-mono text-xs text-muted-foreground">{skuOf(note, entry.productId)} </span> : null}
+                      {entry.name}
+                    </span>
                     <span className="text-muted-foreground"> · {entryText(entry)}</span>
                     {entry.transferNumber ? <span className="text-muted-foreground"> · {entry.transferNumber}</span> : null}
                     {entry.invoiceId ? (

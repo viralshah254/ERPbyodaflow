@@ -19,6 +19,7 @@ import {
   createJoyRouteDocuments,
   printJoyLoadNotePdf,
   fetchJoyLoadNotes,
+  fetchJoyLoadNoteDetail,
   leaveOutJoyShortStock,
   markJoyLoadDeparted,
   saveJoyCrateSizes,
@@ -35,6 +36,7 @@ import { documentActionApi, printDocumentPdfApi } from "@/lib/api/documents";
 import { DocumentBusinessDateDialog } from "@/components/docs/DocumentBusinessDateDialog";
 import { JoyPrintAllInvoices } from "@/components/warehouse/JoyPrintAllInvoices";
 import { JoyTruckSurplusPanel } from "@/components/warehouse/JoyTruckSurplusPanel";
+import { JoyRouteLoadList } from "@/components/warehouse/JoyRouteLoadList";
 import { useAccountingOnly } from "@/lib/api/invoice-posting";
 import { todayNairobiYmd } from "@/lib/format/nairobi-datetime";
 import { printTransferPdf } from "@/lib/api/warehouse-transfers";
@@ -2279,44 +2281,6 @@ function Section({
   );
 }
 
-function TruckLoadTable({ notes }: { notes: JoyLoadNote[] }) {
-  return (
-    <div className="overflow-x-auto rounded-lg border">
-      <table className="w-full min-w-[40rem] text-sm">
-        <thead className="text-left text-xs text-muted-foreground">
-          <tr>
-            <th className="px-3 py-2 font-medium">Pick list</th>
-            <th className="px-3 py-2 font-medium">Truck</th>
-            <th className="px-3 py-2 font-medium">Route</th>
-            <th className="px-3 py-2 font-medium">Created</th>
-            <th className="px-3 py-2 font-medium">Stage</th>
-            <th className="px-3 py-2" />
-          </tr>
-        </thead>
-        <tbody>
-          {notes.map((note) => {
-            const created = formatWhenParts(note.createdAt || note.date);
-            return (
-              <tr key={note.id} className="border-t">
-                <td className="px-3 py-2.5 font-medium">{note.number}</td>
-                <td className="px-3 py-2.5 font-mono tracking-wide">{note.truck}</td>
-                <td className="px-3 py-2.5">{placeLabel(note.routeWarehouseName)}</td>
-                <td className="px-3 py-2.5 tabular-nums text-muted-foreground">{created?.compact ?? ""}</td>
-                <td className="px-3 py-2.5 text-muted-foreground">{truckStage(note)}</td>
-                <td className="px-3 py-2.5 text-right">
-                  <Link className="font-medium text-primary hover:underline" href={loaderNotePath(note.id)}>
-                    Open pick list
-                  </Link>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
 function JoyRouteLoadsInner() {
   const router = useRouter();
   const params = useSearchParams();
@@ -2364,8 +2328,6 @@ function JoyRouteLoadsInner() {
     : data.waiting;
   const openedRoute = focusWarehouse ? waiting.find((route) => route.warehouseId === focusWarehouse) : undefined;
   const finance = data.notes.filter((note) => note.status === "AWAITING_FINANCE" || note.status === "INVOICING");
-  const onTheRoad = data.notes.filter((note) => !note.departedAt);
-  const left = data.notes.filter((note) => note.status === "INVOICED" && note.departedAt);
 
   const loadBlocks =
     !financeView
@@ -2386,27 +2348,14 @@ function JoyRouteLoadsInner() {
               />
             ))}
           </Section>,
-          <Section key="trucks" id="step-trucks" title="Trucks" empty="No truck is on a pick list.">
-            {onTheRoad.length ? <TruckLoadTable notes={onTheRoad} /> : null}
-          </Section>,
         ]
       : [];
-  const financeBlock =
-    financeView
-      ? [
-          <Section key="finance" id="step-finance" title="Loads awaiting finance" empty="No loads need finance review.">
-            {finance.length ? <TruckLoadTable notes={finance} /> : null}
-          </Section>,
-        ]
-      : [];
-  const leaveBlocks =
-    !financeView
-      ? [
-          <Section key="left" id="step-left" title="Left today" empty="No trucks have left yet today.">
-            {left.length ? <TruckLoadTable notes={left} /> : null}
-          </Section>,
-        ]
-      : [];
+  const financeBlock = financeView
+    ? [<JoyRouteLoadList key="finance" title="Loads awaiting finance" defaultSection="finance" />]
+    : [];
+  const leaveBlocks = !financeView
+    ? [<JoyRouteLoadList key="loads" title="Route loads" defaultSection={step === "leave" ? "left" : "trucks"} />]
+    : [];
 
   return (
     <div className="min-w-0 space-y-4 p-3 sm:px-5">
@@ -2425,7 +2374,7 @@ function JoyRouteLoadsInner() {
             : `Choose a route and a truck, then create the pick list for dispatch. Transfer the stock to the route store, then create the invoices and delivery notes.`}
         </p>
       )}
-      {financeView ? financeBlock : step === "leave" ? [...leaveBlocks, ...loadBlocks] : [...loadBlocks, ...leaveBlocks]}
+      {financeView ? financeBlock : [...loadBlocks, ...leaveBlocks]}
     </div>
   );
 }
@@ -2489,21 +2438,25 @@ export function JoyLoaderNote({ noteId }: { noteId: string }) {
   const canTransfer = useHasPermission("inventory.write", "inventory.transfer");
   const canFinance = useHasPermission("finance.write");
   const canSell = useHasPermission("sales.write");
-  const [data, setData] = React.useState<JoyLoadNotes | null>(null);
+  const [data, setData] = React.useState<{ note: JoyLoadNote | null; dispatchWarehouseName: string } | null>(null);
 
+  // Only this pick list is fetched, so a load of any age opens.
   const reload = React.useCallback(async () => {
     try {
-      setData(await fetchJoyLoadNotes());
+      const detail = await fetchJoyLoadNoteDetail(noteId);
+      setData({ note: detail.note, dispatchWarehouseName: detail.dispatchWarehouseName });
     } catch (error) {
-      toast.error(errorMessage(error, "Could not load the pick list"));
+      const message = errorMessage(error, "Could not load the pick list");
+      if (/not found/i.test(message)) setData({ note: null, dispatchWarehouseName: "DISPATCH" });
+      else toast.error(message);
     }
-  }, []);
+  }, [noteId]);
 
   React.useEffect(() => {
     void reload();
   }, [reload]);
 
-  const note = data?.notes.find((item) => item.id === noteId);
+  const note = data?.note ?? undefined;
   const back = (
     <Link className="text-sm text-muted-foreground hover:text-foreground hover:underline" href="/warehouse/route-pick-lists">
       Route loads
@@ -2515,7 +2468,7 @@ export function JoyLoaderNote({ noteId }: { noteId: string }) {
     return (
       <div className="space-y-3 p-3 sm:px-5">
         {back}
-        <p className="text-sm text-muted-foreground">This pick list is no longer on the board.</p>
+        <p className="text-sm text-muted-foreground">This pick list was not found.</p>
       </div>
     );
   }
@@ -2532,6 +2485,12 @@ export function JoyLoaderNote({ noteId }: { noteId: string }) {
               {note.number}
               <span aria-hidden> · </span>
               {placeLabel(note.routeWarehouseName)}
+              {note.date ? (
+                <>
+                  <span aria-hidden> · </span>
+                  Route date {new Date(note.date).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short", year: "numeric" })}
+                </>
+              ) : null}
               {created ? (
                 <>
                   <span aria-hidden> · </span>
