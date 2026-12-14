@@ -191,7 +191,9 @@ export type JoyLoadAllocation = {
   invoiceQty: number;
   /** Left off this order's documents because the pick store had none. */
   outOfStockQty?: number;
-  /** How much this order gave up after the truck was loaded. It stays on the truck as extra stock. */
+  /** What went out to the customer on the delivered delivery note (Naivas). Set when it was marked delivered. */
+  deliveredQty?: number;
+  /** Delivered minus what the goods received note kept: it stays on the truck as extra stock to account for. */
   truckCutQty?: number;
   /** The delivery note that showed the larger quantity, when the cut was found from one. */
   truckCutFrom?: { deliveryNoteId: string; deliveryNoteNumber?: string; deliveryNoteQty: number };
@@ -254,6 +256,9 @@ export type JoyLoadNote = {
     stockIssued?: boolean;
     /** The customer takes the delivery note first (Naivas): the invoice waits for their goods received note. */
     deliveryNoteFirst?: boolean;
+    /** When the delivery note went out with the goods. Later edits from the goods received note count as extra. */
+    deliveredAt?: string;
+    deliveredByName?: string;
   }>;
   documentPlan?: JoyLoadDocumentPlan;
   mappingIssues?: Array<{
@@ -872,6 +877,40 @@ export type JoyRouteOrderEditState = {
   invoiceId?: string;
   invoiceNumber?: string;
 };
+
+/** Whether a route delivery note is for a customer who takes it first (Naivas), and whether it went out. */
+export type JoyDeliveryNoteDeliveryState =
+  | { onRoute: false }
+  | {
+      onRoute: true;
+      noteId: string;
+      pickListNumber: string;
+      salesOrderId: string;
+      deliveryNoteFirst: boolean;
+      deliveredAt?: string;
+      deliveredByName?: string;
+      invoiceNumber?: string;
+    };
+
+export async function fetchJoyDeliveryNoteDelivery(deliveryNoteId: string): Promise<JoyDeliveryNoteDeliveryState> {
+  requireLiveApi("Route orders");
+  return apiRequest<JoyDeliveryNoteDeliveryState>(`/api/joy-dispatch/delivery-notes/${encodeURIComponent(deliveryNoteId)}/delivery`);
+}
+
+/** The delivery note went out as it is now. Changes after this (from the goods received note) count as extra on the truck. */
+export async function markJoyDeliveryNoteDelivered(deliveryNoteId: string): Promise<JoyDeliveryNoteDeliveryState> {
+  requireLiveApi("Route orders");
+  return apiRequest<JoyDeliveryNoteDeliveryState>(`/api/joy-dispatch/delivery-notes/${encodeURIComponent(deliveryNoteId)}/delivered`, { method: "POST", body: {} });
+}
+
+/** Mark delivered from the pick list, for one order or every delivery-note-first order on it. */
+export async function markJoyLoadOrderDelivered(id: string, salesOrderId?: string): Promise<void> {
+  requireLiveApi(LOADS);
+  await apiRequest(`/api/joy-dispatch/load-notes/${encodeURIComponent(id)}/delivered`, {
+    method: "POST",
+    body: salesOrderId ? { salesOrderId } : {},
+  });
+}
 
 export async function fetchJoyRouteOrderEditState(salesOrderId: string): Promise<JoyRouteOrderEditState> {
   requireLiveApi("Route orders");

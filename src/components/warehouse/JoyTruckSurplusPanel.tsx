@@ -48,12 +48,14 @@ function skuOf(note: JoyLoadNote, productId: string) {
   return note.lines.find((line) => line.productId === productId)?.sku;
 }
 
-/** Which customers' orders were cut after loading, so the extra stock can be traced. */
+/** Which delivered delivery notes were cut by the goods received note, so the extra stock can be traced. */
 function CutSources({ note, productId }: { note: JoyLoadNote; productId: string }) {
-  const rows = (note.lines.find((line) => line.productId === productId)?.allocations ?? []).filter((row) => (row.truckCutQty ?? 0) > 0);
+  const rows = (note.lines.find((line) => line.productId === productId)?.allocations ?? [])
+    .filter((row) => row.deliveredQty != null && (row.truckCutQty ?? 0) > 0);
   if (!rows.length) {
-    return <p className="text-xs text-muted-foreground">Which order it came from is not known: no delivery note shows the larger quantity.</p>;
+    return <p className="text-xs text-muted-foreground">It came from a credit note against a signed invoice.</p>;
   }
+  const dnOf = (salesOrderId: string) => note.results.find((row) => row.salesOrderId === salesOrderId);
   return (
     <ul className="space-y-1 text-xs text-muted-foreground">
       {rows.map((row) => (
@@ -64,16 +66,13 @@ function CutSources({ note, productId }: { note: JoyLoadNote; productId: string 
           <Link className="text-primary hover:underline" href={`/docs/sales-order/${encodeURIComponent(row.salesOrderId)}`}>
             {row.salesOrderNumber}
           </Link>
-          {` · order now ${qty(row.orderedQty)}, ${qty(row.truckCutQty ?? 0)} taken off after loading`}
-          {row.truckCutFrom ? (
-            <>
-              {" (found from "}
-              <Link className="text-primary hover:underline" href={`/docs/delivery-note/${encodeURIComponent(row.truckCutFrom.deliveryNoteId)}`}>
-                {row.truckCutFrom.deliveryNoteNumber ?? "a delivery note"}
-              </Link>
-              {`, which had ${qty(row.truckCutFrom.deliveryNoteQty)})`}
-            </>
-          ) : null}
+          {" · "}
+          {dnOf(row.salesOrderId)?.deliveryNoteId ? (
+            <Link className="text-primary hover:underline" href={`/docs/delivery-note/${encodeURIComponent(dnOf(row.salesOrderId)!.deliveryNoteId!)}`}>
+              {dnOf(row.salesOrderId)?.deliveryNoteNumber ?? "delivery note"}
+            </Link>
+          ) : "delivery note"}
+          {` went out with ${qty(row.deliveredQty ?? 0)}, goods received note ${qty(row.invoiceQty)}: ${qty(row.truckCutQty ?? 0)} to account for`}
         </li>
       ))}
     </ul>
@@ -310,7 +309,7 @@ export function JoyTruckSurplusPanel({ note, canEdit, onChanged }: { note: JoyLo
                 {skuOf(note, line.productId) ? <span className="mr-2 font-mono text-xs text-muted-foreground">{skuOf(note, line.productId)}</span> : null}
                 <span className="font-medium">{line.name}</span>
                 <span className="text-muted-foreground">
-                  {" "}· {qty(line.loadedQty)} loaded, {qty(line.onDocumentsQty)} on documents
+                  {" "}· {qty(line.loadedQty)} sent, {qty(line.onDocumentsQty)} on documents
                   {(line.creditedQty ?? 0) > 0 ? `, ${qty(line.creditedQty!)} credited back` : ""}
                   {line.accountedQty > 0 ? `, ${qty(line.accountedQty)} accounted for` : ""}
                 </span>{" "}

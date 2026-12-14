@@ -16,6 +16,7 @@ import {
   cancelJoyLoadNote,
   createJoyDeliveryNotes,
   generateJoyInvoices,
+  markJoyLoadOrderDelivered,
   createJoyLoadNote,
   createJoyRouteDocuments,
   printJoyLoadNotePdf,
@@ -1807,8 +1808,30 @@ function ConfirmedNoteCard({
                     <span className="text-xs text-muted-foreground">No delivery note</span>
                   ) : null}
                   {afterGrn ? (
-                    <span className="flex items-center gap-1.5">
-                      <span className="text-xs text-muted-foreground">Invoice after goods received note</span>
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      {row?.deliveredAt ? (
+                        <span className="text-xs text-muted-foreground">
+                          {`Delivered ${new Date(row.deliveredAt).toLocaleDateString()}${row.deliveredByName ? ` by ${row.deliveredByName}` : ""}. Edit the delivery note to the goods received note, then invoice.`}
+                        </span>
+                      ) : (
+                        <>
+                          <span className="text-xs text-muted-foreground">Invoice after goods received note</span>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2"
+                            disabled={busy != null}
+                            title="The delivery note went out as it is now. Changes after this count as extra on the truck."
+                            onClick={() => run(`grn:${order.id}`, async () => {
+                              await markJoyLoadOrderDelivered(note.id, order.id);
+                              toast.success(`${row?.deliveryNoteNumber ?? "Delivery note"} marked delivered.`);
+                              await onChanged();
+                            }, "Could not mark it delivered")}
+                          >
+                            {busy === `grn:${order.id}` ? "Working…" : "Goods received note back"}
+                          </Button>
+                        </>
+                      )}
                       {canFinance ? (
                         <Button
                           size="sm"

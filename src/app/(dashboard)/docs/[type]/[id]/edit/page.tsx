@@ -14,6 +14,7 @@ import { t } from "@/lib/terminology";
 import { useTerminology } from "@/stores/orgContextStore";
 import type { DocumentDetailRecord } from "@/lib/types/documents";
 import { DeliveryNoteWarehousePanel } from "@/components/docs/DeliveryNoteWarehousePanel";
+import { DeliveryNoteDeliveryBanner } from "@/components/docs/DeliveryNoteDeliveryBanner";
 import { OdaflowSourceCard } from "@/components/integrations/OdaflowSourceCard";
 import { odaflowSourceFromDetail } from "@/lib/odaflow/sales-order-source";
 import { useCanWriteDocType, useSessionReady } from "@/lib/rbac/use-write-guard";
@@ -140,7 +141,7 @@ export default function DocEditPage() {
           routeEdit
             ? `This order is on pick list ${routeEdit.pickListNumber}. Saving also updates delivery note ${routeEdit.deliveryNoteNumber}` +
               `${routeEdit.invoiceNumber ? ` and draft invoice ${routeEdit.invoiceNumber}` : ""}, and each keeps the change in its edit history. ` +
-              "A cut goes back to the route store as extra stock on the truck to account for. More can only come from extra stock on the truck."
+              "A change before delivery is a correction: a cut goes back to the route store and is not extra to account for. After a delivery note is marked delivered (goods received note), a cut stays on the truck to account for. More can only come from extra stock on the truck."
             : explicitSheetEdit
             ? "Update quantities in the full product sheet, review totals, then choose Save changes."
             : type === "delivery-note"
@@ -171,6 +172,7 @@ export default function DocEditPage() {
                 pdfPreviewDefaultExpanded={false}
               />
             ) : null}
+            {type === "delivery-note" ? <DeliveryNoteDeliveryBanner deliveryNoteId={document.id} /> : null}
             {type === "delivery-note" && document.status === "DRAFT" ? (
               <DeliveryNoteWarehousePanel
                 documentId={document.id}
