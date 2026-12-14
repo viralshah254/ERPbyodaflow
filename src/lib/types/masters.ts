@@ -100,6 +100,8 @@ export type PartyRow = {
   sageDcLink?: number;
   arApGroup?: ArApGroup;
   onHold?: boolean;
+  /** Route loads: delivery note first, invoice after the customer's goods received note (Naivas). */
+  deliveryNoteFirst?: boolean;
   notes?: string;
   address?: {
     line1?: string;

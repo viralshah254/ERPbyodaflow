@@ -38,6 +38,8 @@ type BackendParty = {
   sageDcLink?: number;
   arApGroup?: ArApGroup;
   onHold?: boolean;
+  /** Route loads: delivery note first, invoice after the customer's goods received note (Naivas). */
+  deliveryNoteFirst?: boolean;
   notes?: string;
   creditLimit?: number;
   creditLimitAmount?: number;
@@ -102,6 +104,8 @@ export type PartyPayload = {
   sageDcLink?: number;
   arApGroup?: ArApGroup;
   onHold?: boolean;
+  /** Route loads: delivery note first, invoice after the customer's goods received note (Naivas). */
+  deliveryNoteFirst?: boolean;
   notes?: string;
   creditLimit?: number | null;
   creditLimitAmount?: number | null;
@@ -330,6 +334,7 @@ function mapParty(item: BackendParty): PartyRow {
     sageDcLink: item.sageDcLink,
     arApGroup: item.arApGroup,
     onHold: item.onHold,
+    deliveryNoteFirst: item.deliveryNoteFirst,
     notes: item.notes,
     paymentTermsId: item.paymentTermsId,
     salesRepId: item.salesRepId,

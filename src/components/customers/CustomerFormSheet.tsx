@@ -104,6 +104,7 @@ type FormState = {
   sageDcLink: string;
   arApGroup: "" | ArApGroup;
   onHold: boolean;
+  deliveryNoteFirst: boolean;
   notes: string;
   addressLine1: string;
   city: string;
@@ -242,6 +243,7 @@ const emptyForm = (kindId: CustomerKindId = "general-trade"): FormState => ({
   sageDcLink: "",
   arApGroup: "",
   onHold: false,
+  deliveryNoteFirst: false,
   notes: "",
   addressLine1: "",
   city: "",
@@ -725,6 +727,7 @@ export function CustomerFormSheet({
             sageDcLink: party.sageDcLink != null ? String(party.sageDcLink) : "",
             arApGroup: party.arApGroup ?? "",
             onHold: Boolean(party.onHold),
+            deliveryNoteFirst: Boolean(party.deliveryNoteFirst),
             notes: party.notes ?? "",
             addressLine1: party.address?.line1 ?? "",
             city: party.address?.city ?? "",
@@ -936,6 +939,7 @@ export function CustomerFormSheet({
       sageDcLink: form.sageDcLink.trim() ? Number(form.sageDcLink) : undefined,
       arApGroup: form.arApGroup || undefined,
       onHold: form.onHold,
+      deliveryNoteFirst: form.deliveryNoteFirst,
       notes: form.notes.trim() || undefined,
       address: {
         line1: form.addressLine1.trim() || undefined,
@@ -1832,6 +1836,21 @@ function SageAccountFields({
           <SelectContent>
             <SelectItem value="no">No — can invoice</SelectItem>
             <SelectItem value="yes">Yes — block new invoices</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="space-y-2">
+        <FieldLabel>Route documents</FieldLabel>
+        <Select
+          value={form.deliveryNoteFirst ? "note-first" : "both"}
+          onValueChange={(v) => setField("deliveryNoteFirst", v === "note-first")}
+        >
+          <SelectTrigger aria-label="Route documents">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="both">Invoice with the delivery note</SelectItem>
+            <SelectItem value="note-first">Delivery note first, invoice after their goods received note (e.g. Naivas)</SelectItem>
           </SelectContent>
         </Select>
       </div>

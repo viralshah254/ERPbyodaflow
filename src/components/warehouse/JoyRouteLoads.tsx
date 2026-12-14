@@ -15,6 +15,7 @@ import {
   allocateJoyLoad,
   cancelJoyLoadNote,
   createJoyDeliveryNotes,
+  generateJoyInvoices,
   createJoyLoadNote,
   createJoyRouteDocuments,
   printJoyLoadNotePdf,
@@ -308,6 +309,11 @@ function ordersOnNote(note: JoyLoadNote): LoadOrder[] {
 
 type LoadInvoiceResult = JoyLoadNote["results"][number];
 
+/** A customer who takes the delivery note first (Naivas) has it; the invoice waits for their goods received note. */
+function awaitingGoodsReceived(row?: LoadInvoiceResult): boolean {
+  return Boolean(row?.deliveryNoteFirst && row.deliveryNoteId && !row.invoiceId);
+}
+
 function invoiceIsPosted(status?: string) {
   return status === "POSTED" || status === "PARTIALLY_PAID" || status === "PAID";
 }
@@ -515,9 +521,9 @@ function loadProgress(note: JoyLoadNote): ProgressStep[] {
   const packedOrders = [...new Set(note.lines.flatMap((line) =>
     line.allocations.filter((row) => row.invoiceQty > EPS).map((row) => row.salesOrderId)))];
   const notesDone = packedOrders.length > 0 && packedOrders.every((id) => results.get(id)?.deliveryNoteId);
-  const invoicesDone = packedOrders.length > 0 && packedOrders.every((id) => results.get(id)?.invoiceId);
+  const invoicesDone = packedOrders.length > 0 && packedOrders.every((id) => results.get(id)?.invoiceId || awaitingGoodsReceived(results.get(id)));
   const notesMade = packedOrders.filter((id) => results.get(id)?.deliveryNoteId).length;
-  const invoicesMade = packedOrders.filter((id) => results.get(id)?.invoiceId).length;
+  const invoicesMade = packedOrders.filter((id) => results.get(id)?.invoiceId || awaitingGoodsReceived(results.get(id))).length;
   const orderCount = note.salesOrderIds.length;
   return [
     { key: "orders", label: "Orders", done: true, hint: `${orderCount} order${orderCount === 1 ? "" : "s"}` },
@@ -1392,7 +1398,8 @@ function ConfirmedNoteCard({
   const resultByOrder = new Map(note.results.map((row) => [row.salesOrderId, row]));
   const packed = (orderId: string) =>
     note.lines.some((line) => line.allocations.some((row) => row.salesOrderId === orderId && row.invoiceQty > EPS));
-  const pending = orders.filter((order) => packed(order.id) && !resultByOrder.get(order.id)?.invoiceId);
+  const pending = orders.filter((order) =>
+    packed(order.id) && !resultByOrder.get(order.id)?.invoiceId && !awaitingGoodsReceived(resultByOrder.get(order.id)));
   const pendingIds = pending.map((order) => order.id);
   const pendingKey = pendingIds.join("\0");
   /** Created invoices still open for Post & Sign (KRA / Incotex). Not orders waiting to be created. */
@@ -1746,7 +1753,8 @@ function ConfirmedNoteCard({
             )}
             {orders.map((order) => {
               const row = resultByOrder.get(order.id);
-              const waiting = packed(order.id) && !row?.invoiceId;
+              const afterGrn = awaitingGoodsReceived(row);
+              const waiting = packed(order.id) && !row?.invoiceId && !afterGrn;
               const selectable = showRowSelectors && (
                 selectingCreate ? waiting : invoiceNeedsSignPost(row)
               );
@@ -1797,6 +1805,26 @@ function ConfirmedNoteCard({
                     </Link>
                   ) : row?.invoiceId ? (
                     <span className="text-xs text-muted-foreground">No delivery note</span>
+                  ) : null}
+                  {afterGrn ? (
+                    <span className="flex items-center gap-1.5">
+                      <span className="text-xs text-muted-foreground">Invoice after goods received note</span>
+                      {canFinance ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-7 px-2"
+                          disabled={busy != null}
+                          onClick={() => run(`inv:${order.id}`, async () => {
+                            await generateJoyInvoices(note.id, order.id, { date: documentDate });
+                            toast.success(`Invoice created for ${order.number}.`);
+                            await onChanged();
+                          }, "Could not create the invoice")}
+                        >
+                          {busy === `inv:${order.id}` ? "Working…" : "Create invoice"}
+                        </Button>
+                      ) : null}
+                    </span>
                   ) : null}
                   {row?.creditNoteId ? (
                     <Link className="text-primary hover:underline" href={`/docs/credit-note/${row.creditNoteId}`} target="_blank" rel="noopener noreferrer">

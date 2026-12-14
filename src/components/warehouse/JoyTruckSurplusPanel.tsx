@@ -285,7 +285,7 @@ export function JoyTruckSurplusPanel({ note, canEdit, onChanged }: { note: JoyLo
         {outstanding.length && blocked ? (
           <div className="rounded-md border bg-muted/40 px-3 py-2 text-sm" role="status">
             <p className="font-medium">
-              Accounting starts when every order has its signed invoice{note.documentPlan === "delivery_note" ? " or delivery note" : ""}.
+              Accounting starts when every order has its signed invoice (or delivery note, for customers who take the delivery note first).
               {" "}Waiting for {waiting.length} {waiting.length === 1 ? "order" : "orders"}:
             </p>
             <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">

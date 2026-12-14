@@ -252,6 +252,8 @@ export type JoyLoadNote = {
     creditNoteId?: string;
     creditNoteNumber?: string;
     stockIssued?: boolean;
+    /** The customer takes the delivery note first (Naivas): the invoice waits for their goods received note. */
+    deliveryNoteFirst?: boolean;
   }>;
   documentPlan?: JoyLoadDocumentPlan;
   mappingIssues?: Array<{
