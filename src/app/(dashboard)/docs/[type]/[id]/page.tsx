@@ -137,7 +137,7 @@ import { formatDocumentCreatedLabel, todayNairobiYmd } from "@/lib/format/nairob
 import { ODAFLOW_SALES_REP_ROLE, odaflowBuyerTypeLabel } from "@/lib/odaflow/channel-labels";
 import { useOperatingProfile } from "@/lib/fmcg/operating-profile";
 import { isRouteDispatchMode } from "@/lib/api/sales-document-flow";
-import { fetchJoyLoadNoteForDeliveryNote, fetchJoyLoadNoteForOrder } from "@/lib/api/joy-dispatch";
+import { fetchJoyLoadNoteForDeliveryNote, fetchJoyLoadNoteForOrder, fetchJoyRouteOrderEditState, type JoyRouteOrderEditState } from "@/lib/api/joy-dispatch";
 import { setJoyOrderSalesRep, type JoyOrderAssignment } from "@/lib/api/joy-route-orders";
 import { JoyOrderRouteField, JoyOrderShipToField } from "@/components/docs/JoyOrderAssignmentFields";
 import { EditableSalesRep } from "@/components/sales/SfaSalesRepPicker";
@@ -826,6 +826,20 @@ export default function DocViewPage() {
   const accountingOnly = useAccountingOnly();
   const signAndPost = isIncotexSignableDocType(type) && !accountingOnly;
   const fiscallySigned = ["invoice", "credit-note", "debit-note"].includes(type) && document?.kraSigning?.status === "signed";
+  /** A route order whose delivery note exists stays editable until its invoice is signed. */
+  const [routeOrderEdit, setRouteOrderEdit] = React.useState<JoyRouteOrderEditState | null>(null);
+  const salesOrderStatus = type === "sales-order" ? document?.status : undefined;
+  React.useEffect(() => {
+    if (!salesOrderStatus || !["FULFILLED", "PARTIALLY_FULFILLED", "APPROVED"].includes(salesOrderStatus)) {
+      setRouteOrderEdit(null);
+      return;
+    }
+    let cancelled = false;
+    fetchJoyRouteOrderEditState(id)
+      .then((state) => { if (!cancelled) setRouteOrderEdit(state); })
+      .catch(() => { if (!cancelled) setRouteOrderEdit(null); });
+    return () => { cancelled = true; };
+  }, [id, salesOrderStatus, document?.total]);
   const canCancel = availableActions.includes("cancel") && !fiscallySigned && !fiscalUnresolved;
   const canReverse = availableActions.includes("reverse");
   const odaflowSalesOrder = type === "sales-order" && isOdaflowSalesOrder(document);
@@ -1860,7 +1874,8 @@ export default function DocViewPage() {
       : undefined;
   const showDocumentEdit = canWrite && !fiscallySigned && !fiscalUnresolved && (
     document.status === "DRAFT" ||
-    (type === "sales-order" && ["PENDING_APPROVAL", "APPROVED"].includes(document.status))
+    (type === "sales-order" && ["PENDING_APPROVAL", "APPROVED"].includes(document.status)) ||
+    (type === "sales-order" && routeOrderEdit?.editable === true)
   );
   const applyJoyAssignment = (patch: JoyOrderAssignment) => {
     setDocument((prev) => prev ? {
@@ -3324,9 +3339,10 @@ export default function DocViewPage() {
             </Card>
           }
         />
-        {type === "delivery-note" && document?.id ? (
+        {(type === "delivery-note" || type === "sales-order") && document?.id ? (
           <DeliveryNoteEditHistory
             deliveryNoteId={document.id}
+            documentType={type === "sales-order" ? "sales-order" : "delivery-note"}
             currency={document.currency}
             refreshKey={[
               document.status,

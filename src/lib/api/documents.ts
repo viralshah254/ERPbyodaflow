@@ -1092,10 +1092,13 @@ export type DeliveryNoteRevision = {
   changes: Array<{ field: string; from?: string; to?: string }>;
 };
 
-export async function fetchDeliveryNoteRevisionsApi(deliveryNoteId: string): Promise<DeliveryNoteRevision[]> {
-  requireLiveApi("Delivery note history");
+export async function fetchDeliveryNoteRevisionsApi(
+  deliveryNoteId: string,
+  type: "delivery-note" | "sales-order" = "delivery-note",
+): Promise<DeliveryNoteRevision[]> {
+  requireLiveApi(type === "sales-order" ? "Sales order history" : "Delivery note history");
   const res = await apiRequest<{ items: DeliveryNoteRevision[] }>(
-    `/api/documents/delivery-note/${deliveryNoteId}/revisions`
+    `/api/documents/${type}/${deliveryNoteId}/revisions`
   );
   return res.items ?? [];
 }

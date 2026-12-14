@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { DocumentCreateWizard } from "@/components/docs/DocumentCreateWizard";
 import { DocumentEditWizardSkeleton } from "@/components/docs/DocumentEditWizardSkeleton";
 import { fetchDocumentDetailApi } from "@/lib/api/documents";
+import { fetchJoyRouteOrderEditState, type JoyRouteOrderEditState } from "@/lib/api/joy-dispatch";
 import { getDocTypeConfig } from "@/config/documents";
 import { t } from "@/lib/terminology";
 import { useTerminology } from "@/stores/orgContextStore";
@@ -46,6 +47,7 @@ export default function DocEditPage() {
   const [loading, setLoading] = React.useState(true);
   const [document, setDocument] = React.useState<DocumentDetailRecord | null>(null);
   const [error, setError] = React.useState<string | null>(null);
+  const [routeEdit, setRouteEdit] = React.useState<JoyRouteOrderEditState | null>(null);
 
   React.useEffect(() => {
     let cancelled = false;
@@ -53,7 +55,7 @@ export default function DocEditPage() {
     fetchDocumentDetailApi(type as import("@/config/documents/types").DocTypeKey, id, {
       include: ["core"],
     })
-      .then((doc) => {
+      .then(async (doc) => {
         if (cancelled) return;
         if (!doc) {
           setError("Document not found.");
@@ -65,7 +67,20 @@ export default function DocEditPage() {
           return;
         }
         const submittedSalesOrder = type === "sales-order" && ["PENDING_APPROVAL", "APPROVED"].includes(doc.status);
-        if (doc.status !== "DRAFT" && !submittedSalesOrder) {
+        // A route order with a delivery note stays editable until its invoice is signed. The save updates
+        // the delivery note, pick list and draft invoice with it.
+        let routeState: JoyRouteOrderEditState | null = null;
+        if (type === "sales-order" && ["FULFILLED", "PARTIALLY_FULFILLED", "APPROVED"].includes(doc.status)) {
+          routeState = await fetchJoyRouteOrderEditState(id).catch(() => null);
+          if (cancelled) return;
+          if (routeState?.onRoute && !routeState.editable) {
+            toast.error(routeState.reason ?? "This order can no longer be edited.");
+            router.replace(`/docs/${type}/${id}`);
+            return;
+          }
+        }
+        setRouteEdit(routeState?.onRoute && routeState.editable ? routeState : null);
+        if (doc.status !== "DRAFT" && !submittedSalesOrder && !(routeState?.onRoute && routeState.editable)) {
           toast.error(type === "sales-order"
             ? "This sales order is already being fulfilled and can no longer be edited."
             : "Only draft documents can be edited.");
@@ -122,7 +137,11 @@ export default function DocEditPage() {
       <PageHeader
         title={document ? `Edit ${label} ${document.number}` : `Edit ${label}`}
         description={
-          explicitSheetEdit
+          routeEdit
+            ? `This order is on pick list ${routeEdit.pickListNumber}. Saving also updates delivery note ${routeEdit.deliveryNoteNumber}` +
+              `${routeEdit.invoiceNumber ? ` and draft invoice ${routeEdit.invoiceNumber}` : ""}, and each keeps the change in its edit history. ` +
+              "A cut goes back to the route store as extra stock on the truck to account for. More can only come from extra stock on the truck."
+            : explicitSheetEdit
             ? "Update quantities in the full product sheet, review totals, then choose Save changes."
             : type === "delivery-note"
               ? "Modify header and line items, then choose Save changes. A reason is optional. Each saved edit is kept in the delivery note history."

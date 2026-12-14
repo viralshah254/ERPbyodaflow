@@ -240,7 +240,7 @@ export function JoyTruckSurplusPanel({ note, canEdit, onChanged }: { note: JoyLo
         <CardTitle className="text-base">Extra stock on the truck</CardTitle>
         <p className="text-sm text-muted-foreground">
           {outstanding.length
-            ? "More went on the truck than its delivery notes and invoices take out. Record what happened to it."
+            ? "More is on the truck than its delivery notes and invoices take out (an order cut, or a credit note sending goods back). Record what happened to it."
             : "Everything that went on the truck is on a document or accounted for."}
         </p>
       </CardHeader>
@@ -253,6 +253,7 @@ export function JoyTruckSurplusPanel({ note, canEdit, onChanged }: { note: JoyLo
                 <span className="font-medium">{line.name}</span>
                 <span className="text-muted-foreground">
                   {" "}· {qty(line.loadedQty)} loaded, {qty(line.onDocumentsQty)} on documents
+                  {(line.creditedQty ?? 0) > 0 ? `, ${qty(line.creditedQty!)} credited back` : ""}
                   {line.accountedQty > 0 ? `, ${qty(line.accountedQty)} accounted for` : ""}
                 </span>{" "}
                 <span className="font-medium text-amber-700 dark:text-amber-400">
@@ -264,6 +265,17 @@ export function JoyTruckSurplusPanel({ note, canEdit, onChanged }: { note: JoyLo
               ) : null}
             </div>
             <CutSources note={note} productId={line.productId} />
+            {line.credits?.length ? (
+              <ul className="space-y-0.5 text-xs text-muted-foreground">
+                {line.credits.map((credit) => (
+                  <li key={credit.creditNoteId}>
+                    {qty(credit.quantity)} credited back on {credit.creditNoteNumber}
+                    {credit.customerName ? ` · ${credit.customerName}` : ""}
+                    {credit.invoiceNumber ? ` · invoice ${credit.invoiceNumber}` : ""}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
             {open === line.productId && stores ? (
               <AccountForm
                 note={note}

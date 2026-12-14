@@ -289,6 +289,9 @@ export type JoyLoadSurplusLine = {
   loadedQty: number;
   onDocumentsQty: number;
   accountedQty: number;
+  /** Credited back into the route store from customers on this load. */
+  creditedQty?: number;
+  credits?: Array<{ creditNoteId: string; creditNoteNumber: string; customerName?: string; invoiceNumber?: string; quantity: number }>;
   outstandingQty: number;
 };
 export type JoyLoadSurplusEntry = {
@@ -762,4 +765,37 @@ export async function reviewJoyMovementSummary(input: {
 }) {
   requireLiveApi("Warehouse movement summary");
   return apiRequest("/api/joy-dispatch/movement-summary/review", { method: "POST", body: input });
+}
+
+/** Whether a route order can still change on its delivery note, pick list and draft invoice. */
+export type JoyRouteOrderEditState = {
+  onRoute: boolean;
+  editable?: boolean;
+  reason?: string;
+  pickListNumber?: string;
+  deliveryNoteId?: string;
+  deliveryNoteNumber?: string;
+  invoiceId?: string;
+  invoiceNumber?: string;
+};
+
+export async function fetchJoyRouteOrderEditState(salesOrderId: string): Promise<JoyRouteOrderEditState> {
+  requireLiveApi("Route orders");
+  return apiRequest<JoyRouteOrderEditState>(`/api/joy-dispatch/sales-orders/${encodeURIComponent(salesOrderId)}/route-edit`);
+}
+
+/** The pick list a credit note's stock goes back to, when its invoice was made on a route load. */
+export type JoyRouteCreditTarget = {
+  loadNoteId: string;
+  number: string;
+  truck?: string;
+  routeWarehouseId: string;
+  routeWarehouseName: string;
+  closed: boolean;
+};
+
+export async function fetchJoyRouteCreditTarget(creditNoteId: string): Promise<JoyRouteCreditTarget | null> {
+  requireLiveApi("Route credit notes");
+  const payload = await apiRequest<{ target: JoyRouteCreditTarget | null }>(`/api/joy-dispatch/credit-notes/${encodeURIComponent(creditNoteId)}/route`);
+  return payload.target ?? null;
 }

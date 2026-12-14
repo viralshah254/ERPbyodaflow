@@ -9,13 +9,15 @@ import { formatMoney } from "@/lib/money";
 
 type Props = {
   deliveryNoteId: string;
+  /** Sales orders keep their saved versions in the same history. */
+  documentType?: "delivery-note" | "sales-order";
   currency?: string;
   /** Changes whenever the delivery note is saved, so the history reloads. */
   refreshKey?: string;
 };
 
-function revisionTitle(row: DeliveryNoteRevision): string {
-  if (row.kind === "ORIGINAL") return "Original delivery note";
+function revisionTitle(row: DeliveryNoteRevision, documentType: "delivery-note" | "sales-order"): string {
+  if (row.kind === "ORIGINAL") return documentType === "sales-order" ? "Original sales order" : "Original delivery note";
   if (row.kind === "DISPATCH_AMEND") return `Edit ${row.revision} · dispatch amended`;
   return `Edit ${row.revision}`;
 }
@@ -30,7 +32,7 @@ function formatQty(qty: number, unit?: string): string {
   return unit ? `${qty} ${unit}` : String(qty);
 }
 
-export function DeliveryNoteEditHistory({ deliveryNoteId, currency = "KES", refreshKey }: Props) {
+export function DeliveryNoteEditHistory({ deliveryNoteId, documentType = "delivery-note", currency = "KES", refreshKey }: Props) {
   const [rows, setRows] = React.useState<DeliveryNoteRevision[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [openLines, setOpenLines] = React.useState<Record<string, boolean>>({});
@@ -38,7 +40,7 @@ export function DeliveryNoteEditHistory({ deliveryNoteId, currency = "KES", refr
   React.useEffect(() => {
     let cancelled = false;
     setError(null);
-    fetchDeliveryNoteRevisionsApi(deliveryNoteId)
+    fetchDeliveryNoteRevisionsApi(deliveryNoteId, documentType)
       .then((items) => {
         if (!cancelled) setRows(items);
       })
@@ -48,7 +50,7 @@ export function DeliveryNoteEditHistory({ deliveryNoteId, currency = "KES", refr
     return () => {
       cancelled = true;
     };
-  }, [deliveryNoteId, refreshKey]);
+  }, [deliveryNoteId, documentType, refreshKey]);
 
   const newestFirst = React.useMemo(() => (rows ? [...rows].reverse() : []), [rows]);
 
@@ -65,7 +67,7 @@ export function DeliveryNoteEditHistory({ deliveryNoteId, currency = "KES", refr
         {!error && rows === null ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
         {!error && rows?.length === 0 ? (
           <p className="text-sm text-muted-foreground">
-            This delivery note has not been edited. The first edit also keeps the original version here.
+            This {documentType === "sales-order" ? "sales order" : "delivery note"} has not been edited. The first edit also keeps the original version here.
           </p>
         ) : null}
         {newestFirst.length ? (
@@ -75,7 +77,7 @@ export function DeliveryNoteEditHistory({ deliveryNoteId, currency = "KES", refr
               return (
                 <li key={row.id} className="rounded-md border p-3 text-sm">
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <span className="font-medium">{revisionTitle(row)}</span>
+                    <span className="font-medium">{revisionTitle(row, documentType)}</span>
                     <span className="text-xs text-muted-foreground">
                       {formatWhen(row.editedAt)}
                       {row.editedByName ? ` · ${row.editedByName}` : ""}
