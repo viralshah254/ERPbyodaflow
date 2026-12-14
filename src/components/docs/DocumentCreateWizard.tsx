@@ -2497,7 +2497,7 @@ export function DocumentCreateWizard({
       const payload = {
         ...buildDraftPayload(),
         ...(corrections ? { odaflowMappingCorrections: corrections } : {}),
-        ...(deliveryNoteEdit ? { editReason: editReason.trim() } : {}),
+        ...(deliveryNoteEdit && editReason.trim() ? { editReason: editReason.trim() } : {}),
       };
       const patched = await patchDocumentApi(type as DocTypeKey, existingDocument.id, payload);
       toast.success(`${label} updated.`);
@@ -2586,10 +2586,6 @@ export function DocumentCreateWizard({
       }
     }
     if (isEditMode && existingDocument) {
-      if (deliveryNoteEdit && !editReason.trim()) {
-        toast.error("Give a reason for this edit. It is kept in the delivery note history.");
-        return;
-      }
       const mappingChanges = buildOdaflowChangePreview();
       if (mappingChanges) {
         const unconfirmed = filterUnconfirmedOdaflowChanges(mappingChanges, odaflowConfirmedCorrections);
@@ -3082,7 +3078,7 @@ export function DocumentCreateWizard({
       )}
       {explicitSheetEdit && !deliveryNoteEdit ? <p role="status" className="rounded border p-3 text-sm">Changes stay in this form until you choose Save changes. Customer defaults are not changed.</p> : null}
       {submittedSalesOrderEdit && !explicitSheetEdit ? <p role="status" className="rounded border p-3 text-sm">This order is already submitted. Lines, route warehouse, and ship to stay in this form until you choose Save changes.</p> : null}
-      {deliveryNoteEdit ? <p role="status" className="rounded border p-3 text-sm">Changes stay in this form until you choose Save changes. You give a reason when you save, and the delivery note keeps each saved version in its edit history.</p> : null}
+      {deliveryNoteEdit ? <p role="status" className="rounded border p-3 text-sm">Changes stay in this form until you choose Save changes. You can add a reason when you save. The delivery note keeps each saved version in its edit history.</p> : null}
       <DocumentStepper
         step={step}
         maxStepReached={maxStepReached}
@@ -3973,7 +3969,7 @@ export function DocumentCreateWizard({
       {deliveryNoteEdit && step === 3 ? (
         <Card>
           <CardContent className="space-y-2 pt-4">
-            <Label htmlFor="delivery-note-edit-reason">Reason for this edit</Label>
+            <Label htmlFor="delivery-note-edit-reason">Reason for this edit (optional)</Label>
             <Textarea
               id="delivery-note-edit-reason"
               value={editReason}
@@ -3982,7 +3978,7 @@ export function DocumentCreateWizard({
               rows={2}
               className="max-w-3xl"
             />
-            <p className="text-xs text-muted-foreground">Required. Shown in the delivery note edit history with your name and the time.</p>
+            <p className="text-xs text-muted-foreground">Optional. If given, it shows in the delivery note edit history with your name and the time.</p>
           </CardContent>
         </Card>
       ) : null}
@@ -4040,7 +4036,7 @@ export function DocumentCreateWizard({
             <Button
               className="shrink-0"
               onClick={() => void onSubmit()}
-              disabled={submitting || (deliveryNoteEdit && !editReason.trim()) || Boolean(stockBlockReason) || bakeryCoverBlocked}
+              disabled={submitting || Boolean(stockBlockReason) || bakeryCoverBlocked}
               aria-busy={submitting}
               title={stockBlockReason}
             >

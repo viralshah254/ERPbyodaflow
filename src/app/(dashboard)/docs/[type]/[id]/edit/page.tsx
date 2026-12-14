@@ -125,7 +125,7 @@ export default function DocEditPage() {
           explicitSheetEdit
             ? "Update quantities in the full product sheet, review totals, then choose Save changes."
             : type === "delivery-note"
-              ? "Modify header and line items, then give a reason and choose Save changes. Each saved edit is kept in the delivery note history."
+              ? "Modify header and line items, then choose Save changes. A reason is optional. Each saved edit is kept in the delivery note history."
               : type === "sales-order" && document && document.status !== "DRAFT"
                 ? "This order is already submitted. Change the lines, route warehouse, or ship to, then choose Save changes."
                 : "Modify header and line items. Use the numbered steps to go back; changes autosave as you work."
