@@ -1804,6 +1804,20 @@ function ConfirmedNoteCard({
                   ) : row?.invoiceId ? (
                     <span className="text-xs text-muted-foreground">No delivery note</span>
                   ) : null}
+                  {!row?.deliveryNoteId && !row?.invoiceId
+                    ? (note.outsideDeliveryNotes ?? []).filter((doc) => doc.salesOrderId === order.id).map((doc) => (
+                      <span key={doc.deliveryNoteId} className="flex flex-wrap items-center gap-1.5">
+                        <Link className="text-primary hover:underline" href={`/docs/delivery-note/${doc.deliveryNoteId}`} target="_blank" rel="noopener noreferrer">
+                          {doc.deliveryNoteNumber ?? "Delivery note"}
+                        </Link>
+                        <span className="text-xs text-amber-700 dark:text-amber-400">
+                          {doc.status === "DRAFT"
+                            ? "Made from the sales order. Create will use it and match it to the pick list."
+                            : `Made from the sales order and already ${doc.status.toLowerCase().replace(/_/g, " ")}. Review it before creating.`}
+                        </span>
+                      </span>
+                    ))
+                    : null}
                   {afterGrn ? (
                     <span className="flex flex-wrap items-center gap-1.5">
                       {row?.deliveredAt ? (

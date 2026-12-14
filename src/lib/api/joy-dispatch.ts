@@ -281,6 +281,8 @@ export type JoyLoadNote = {
   surplusLines?: JoyLoadSurplusLine[];
   /** What was done with that extra stock. */
   surplus?: JoyLoadSurplusEntry[];
+  /** Delivery notes made from the sales order screen, for orders this pick list has no documents for. */
+  outsideDeliveryNotes?: Array<{ salesOrderId: string; deliveryNoteId: string; deliveryNoteNumber?: string; status: string }>;
   /** Goods received notes kept for delivery-note-first customers (Naivas). */
   goodsReceivedNotes?: JoyGoodsReceivedNote[];
   /**
