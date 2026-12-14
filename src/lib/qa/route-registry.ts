@@ -91,6 +91,7 @@ export const ROUTE_REGISTRY: RouteInfo[] = [
   { path: "/ap/statements", module: "finance", description: "Supplier statements", inNav: true },
   { path: "/ap/bills", module: "finance", description: "AP Bills", inNav: true },
   { path: "/ap/payments", module: "finance", description: "AP Payments", inNav: true },
+  { path: "/ap/payments/pay/allocate", module: "finance", description: "Allocate AP payout batch", inNav: false },
   { path: "/ap/general-payments", module: "finance", description: "General Payments", inNav: true },
   { path: "/ap/three-way-match", module: "finance", description: "3-way match", inNav: true },
 
@@ -101,6 +102,7 @@ export const ROUTE_REGISTRY: RouteInfo[] = [
   { path: "/ar/aging", module: "finance", description: "AR aging", inNav: true },
   { path: "/ar/payments", module: "finance", description: "AR Payments", inNav: true },
   { path: "/ar/receipts", module: "finance", description: "Collect receipts AR", inNav: true },
+  { path: "/ar/receipts/allocate", module: "finance", description: "Allocate AR receipt batch", inNav: false },
 
   // Finance
   { path: "/pricing/overview", module: "pricing", description: "Pricing overview", inNav: true },

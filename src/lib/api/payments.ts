@@ -556,6 +556,8 @@ export async function createArPaymentApi(body: {
   amount: number;
   date?: string;
   bankAccountId?: string;
+  /** Receipt batch keyed on the grid; the batch allocation board loads lines by it. */
+  batchNumber?: string;
   paymentMethod?: "BANK_TRANSFER" | "CHEQUE" | "CASH" | "MPESA";
   /** deposit = bank in (default); payment = bank out to cancel a mistaken deposit. */
   entrySide?: "deposit" | "payment";
@@ -576,6 +578,7 @@ export async function createArPaymentApi(body: {
       amount: body.amount,
       date: body.date ?? todayNairobiYmd(),
       bankAccountId: body.bankAccountId,
+      batchNumber: body.batchNumber?.trim() || undefined,
       paymentMethod: body.paymentMethod,
       entrySide: body.entrySide ?? "deposit",
       mpesaTransactionNo: body.mpesaTransactionNo,
@@ -1058,6 +1061,62 @@ export async function createBatchApPaymentApi(body: Parameters<typeof createArPa
       entrySide: payment.entrySide ?? "payment",
     },
   });
+}
+
+/** One posted line of a receipt (AR) or payout (AP) batch, with what is still unallocated. */
+export type BatchPaymentLine = {
+  id: string;
+  number: string;
+  type: string;
+  date: string;
+  partyId: string;
+  partyName: string;
+  amount: number;
+  openAmount: number;
+  currency?: string;
+  paymentMethod?: string;
+  chequeNumber?: string;
+  reference?: string;
+  mpesaTransactionNo?: string;
+  allocations: Array<{ documentId: string; documentNumber?: string; amount: number }>;
+};
+
+/** Every line posted under one batch number (AR receipts or AP payouts), oldest first. */
+export async function fetchBatchPaymentsApi(side: "AR" | "AP", batchNumber: string): Promise<BatchPaymentLine[]> {
+  requireLiveApi("Batch payments");
+  const lines: BatchPaymentLine[] = [];
+  const pageSize = 100;
+  for (let offset = 0; offset < 2000; offset += pageSize) {
+    const payload = await apiRequest<{ items: Array<BackendPayment & { type?: string }> }>(
+      side === "AR" ? "/api/ar/payments" : "/api/ap/payments",
+      { params: { batchNumber, limit: String(pageSize), offset: String(offset) } }
+    );
+    const items = payload.items ?? [];
+    for (const item of items) {
+      lines.push({
+        id: item.id,
+        number: item.number,
+        type: item.type ?? (side === "AR" ? "AR_RECEIPT" : "AP_PAYMENT"),
+        date: typeof item.date === "string" ? item.date.slice(0, 10) : String(item.date ?? ""),
+        partyId: item.partyId,
+        partyName: item.partyName || item.payeeName || item.partyId,
+        amount: item.amount,
+        openAmount: item.openAmount ?? item.amount,
+        currency: item.currency,
+        paymentMethod: item.paymentMethod,
+        chequeNumber: item.chequeNumber,
+        reference: item.reference,
+        mpesaTransactionNo: item.mpesaTransactionNo,
+        allocations: (item.allocations ?? []).map((allocation) => ({
+          documentId: allocation.documentId,
+          documentNumber: allocation.documentNumber,
+          amount: allocation.amount,
+        })),
+      });
+    }
+    if (items.length < pageSize) break;
+  }
+  return lines.sort((a, b) => a.date.localeCompare(b.date) || a.number.localeCompare(b.number));
 }
 
 export type GeneralPaymentMethod = "BANK_TRANSFER" | "CHEQUE" | "CASH" | "MPESA";

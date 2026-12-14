@@ -2,24 +2,25 @@
 
 import { todayNairobiYmd } from "@/lib/format/nairobi-datetime";
 import * as React from "react";
+import { useRouter } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
 import { CircleHelp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AsyncSearchableSelect } from "@/components/ui/async-searchable-select";
 import { SearchableSelect } from "@/components/ui/searchable-select";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { createArPaymentApi, fetchArOpenItemsApi, previewArSettlementApi, searchArCustomerOptionsApi, createBatchApPaymentApi, fetchApReceiptItemsApi, previewApSettlementApi, searchApSupplierOptionsApi } from "@/lib/api/payments";
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import {
+  createArPaymentApi,
+  searchArCustomerOptionsApi,
+  createBatchApPaymentApi,
+  searchApSupplierOptionsApi,
+} from "@/lib/api/payments";
 import { fetchBankAccountsApi } from "@/lib/api/treasury-ops";
 import type { PartyLookupOption } from "@/lib/api/parties";
-import {
-  applyPreview,
-  roundMoney,
-  sumAmounts,
-} from "@/lib/ar/settlement-edit";
+import { roundMoney, sumAmounts } from "@/lib/ar/settlement-edit";
 import { formatMoney } from "@/lib/money";
 import { useBaseCurrency } from "@/lib/org/useBaseCurrency";
-import type { ArOpenItem, CreditNoteApplicationLine } from "@/lib/types/ar";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
@@ -33,23 +34,15 @@ type ReceiptRow = {
   method: ReceiptMethod;
   reference: string;
   description: string;
-  /** Bank in (normal receipt). Mutually exclusive with payment on AR rows. */
+  /** Bank in (normal receipt). Mutually exclusive with payment on a line. */
   deposit: string;
   /** Bank out (cancel a mistaken deposit for the same customer). */
   payment: string;
-  invoices: ArOpenItem[];
-  creditNotes: ArOpenItem[];
-  invoiceAmounts: Record<string, number>;
-  creditApplications: CreditNoteApplicationLine[];
-  matchLabels: string[];
-  openLoading: boolean;
-  openReady: boolean;
-  loadRevision: number;
-  matching: boolean;
-  matchReady: boolean;
-  dirty: boolean;
   error?: string;
 };
+
+/** Grid columns that keep keyboard focus when ↑ / ↓ / Enter moves between lines. */
+type GridColumn = "date" | "party" | "method" | "reference" | "description" | "deposit" | "payment";
 
 const METHODS: Array<{ id: ReceiptMethod; label: string }> = [
   { id: "CHEQUE", label: "Cheque" },
@@ -63,8 +56,21 @@ const today = () => todayNairobiYmd();
 const cellInput = "h-7 min-h-7 rounded-sm px-1.5 text-xs";
 const cellSelect = "flex h-7 w-full rounded-sm border border-input bg-background px-1.5 text-xs";
 
+/** Where the allocation board for a posted batch lives. */
+export function batchAllocationHref(payout: boolean, batchNumber: string): string {
+  const base = payout ? "/ap/payments/pay/allocate" : "/ar/receipts/allocate";
+  return `${base}?batch=${encodeURIComponent(batchNumber)}`;
+}
+
 function newId(): string {
   return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/** RB-20261214-K7Q2 (receipts) / PB-… (payouts) when the cashier leaves Batch no. blank. */
+export function generateBatchNumber(payout: boolean): string {
+  const day = today().replace(/-/g, "");
+  const suffix = Math.random().toString(36).slice(2, 6).toUpperCase().padEnd(4, "0");
+  return `${payout ? "PB" : "RB"}-${day}-${suffix}`;
 }
 
 function blankRow(): ReceiptRow {
@@ -78,27 +84,11 @@ function blankRow(): ReceiptRow {
     description: "",
     deposit: "",
     payment: "",
-    invoices: [],
-    creditNotes: [],
-    invoiceAmounts: {},
-    creditApplications: [],
-    matchLabels: [],
-    openLoading: false,
-    openReady: false,
-    loadRevision: 0,
-    matching: false,
-    matchReady: false,
-    dirty: false,
   };
 }
 
-function blankRows(count: number): ReceiptRow[] {
-  const n = Math.max(1, Math.min(50, Math.floor(count) || 1));
-  return Array.from({ length: n }, () => blankRow());
-}
-
 function freshRows(): ReceiptRow[] {
-  return blankRows(1);
+  return [blankRow()];
 }
 
 function rowTouched(row: ReceiptRow): boolean {
@@ -118,22 +108,12 @@ function rowEntry(row: ReceiptRow): { side: "deposit" | "payment"; amount: numbe
   return null;
 }
 
-type ReceiptDraftLine = {
-  id: string;
-  date: string;
-  customerId: string;
-  customer: PartyLookupOption | null;
-  method: ReceiptMethod;
-  reference: string;
-  description: string;
-  deposit: string;
-  payment: string;
-};
+type ReceiptDraftLine = Omit<ReceiptRow, "error">;
 
 type ReceiptDraft = {
-  v: 2;
+  v: 3;
   bankAccountId: string;
-  addCount: string;
+  batchNumber: string;
   rows: ReceiptDraftLine[];
 };
 
@@ -173,7 +153,7 @@ function rowFromDraftLine(line: ReceiptDraftLine & { amount?: string }): Receipt
   };
 }
 
-function readReceiptDraft(payout: boolean): ReceiptDraft | null {
+function readReceiptDraft(payout: boolean): { bankAccountId: string; batchNumber: string; rows: ReceiptRow[] } | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = window.localStorage.getItem(draftStorageKey(payout));
@@ -181,56 +161,42 @@ function readReceiptDraft(payout: boolean): ReceiptDraft | null {
     const parsed = JSON.parse(raw) as {
       v?: number;
       bankAccountId?: string;
-      addCount?: string;
+      batchNumber?: string;
       rows?: unknown[];
     };
-    if ((parsed.v !== 1 && parsed.v !== 2) || !Array.isArray(parsed.rows) || parsed.rows.length === 0) return null;
-    const rows = parsed.rows
-      .slice(0, 200)
-      .map((line) => draftLineFromRow(rowFromDraftLine(line as ReceiptDraftLine)));
-    const anyTyped = rows.some(
-      (row) =>
-        row.customerId || row.deposit.trim() || row.payment.trim() || row.reference.trim() || row.description.trim()
-    );
+    if (![1, 2, 3].includes(parsed.v ?? 0) || !Array.isArray(parsed.rows) || parsed.rows.length === 0) return null;
+    const rows = parsed.rows.slice(0, 200).map((line) => rowFromDraftLine(line as ReceiptDraftLine));
     return {
-      v: 2,
       bankAccountId: typeof parsed.bankAccountId === "string" ? parsed.bankAccountId : "",
-      addCount: typeof parsed.addCount === "string" && parsed.addCount.trim() ? parsed.addCount : "5",
+      batchNumber: typeof parsed.batchNumber === "string" ? parsed.batchNumber : "",
       // Old drafts seeded 8 blank lines — collapse empty restores to one starter row.
-      rows: anyTyped ? rows : [blankRow()],
+      rows: rows.some(rowTouched) ? rows : [blankRow()],
     };
   } catch {
     return null;
   }
 }
 
-function draftIsMeaningful(draft: { bankAccountId: string; rows: Array<Pick<ReceiptRow, "customerId" | "deposit" | "payment" | "reference" | "description">> }): boolean {
-  return (
-    Boolean(draft.bankAccountId) ||
-    draft.rows.length > 1 ||
-    draft.rows.some(
-      (row) =>
-        row.customerId || row.deposit.trim() || row.payment.trim() || row.reference.trim() || row.description.trim()
-    )
-  );
-}
-
 function writeReceiptDraft(
   payout: boolean,
-  draft: { bankAccountId: string; addCount: string; rows: ReceiptRow[] }
+  draft: { bankAccountId: string; batchNumber: string; rows: ReceiptRow[] }
 ): void {
   if (typeof window === "undefined") return;
   try {
-    const rows = draft.rows.map(draftLineFromRow);
-    if (!draftIsMeaningful({ bankAccountId: draft.bankAccountId, rows })) {
+    const meaningful =
+      Boolean(draft.bankAccountId) ||
+      Boolean(draft.batchNumber.trim()) ||
+      draft.rows.length > 1 ||
+      draft.rows.some(rowTouched);
+    if (!meaningful) {
       window.localStorage.removeItem(draftStorageKey(payout));
       return;
     }
     const payload: ReceiptDraft = {
-      v: 2,
+      v: 3,
       bankAccountId: draft.bankAccountId,
-      addCount: draft.addCount,
-      rows,
+      batchNumber: draft.batchNumber,
+      rows: draft.rows.map(draftLineFromRow),
     };
     window.localStorage.setItem(draftStorageKey(payout), JSON.stringify(payload));
   } catch {
@@ -245,17 +211,6 @@ function clearReceiptDraft(payout: boolean): void {
   } catch {
     // ignore
   }
-}
-
-function referenceTokens(reference: string): string[] {
-  return [
-    ...new Set(
-      reference
-        .split(/[\s,;]+/)
-        .map((part) => part.trim())
-        .filter((part) => part.length >= 3)
-    ),
-  ];
 }
 
 function referencePlaceholder(method: ReceiptMethod): string {
@@ -278,314 +233,192 @@ function rowProblem(row: ReceiptRow, payout: boolean): string | null {
   return null;
 }
 
+/** Focus the control inside one grid cell (input, select, or the party picker trigger). */
+function focusGridCell(container: HTMLElement | null, rowId: string, column: GridColumn): boolean {
+  if (!container) return false;
+  const row = Array.from(container.querySelectorAll<HTMLElement>("[data-row-id]")).find(
+    (element) => element.dataset.rowId === rowId
+  );
+  const control = row?.querySelector<HTMLElement>(`[data-col="${column}"] :is(input, select, button)`);
+  if (!control) return false;
+  control.focus();
+  if (control instanceof HTMLInputElement && control.type !== "date") {
+    try {
+      control.select();
+    } catch {
+      // number inputs in some browsers refuse select(); focus is enough.
+    }
+  }
+  control.scrollIntoView?.({ block: "nearest" });
+  return true;
+}
+
 function ReceiptLine({
   row,
   index,
   onChange,
-  onAdvanceLine,
-  focusAmount,
+  onMove,
+  onPartyPicked,
   onRemove,
   payout,
 }: {
   row: ReceiptRow;
   index: number;
   onChange: (patch: Partial<ReceiptRow>) => void;
-  onAdvanceLine: () => void;
-  /** When true, move keyboard focus to Deposit/Payment — do not open the party picker. */
-  focusAmount: boolean;
+  /** ↓ / Enter → next line (added when this is the last); ↑ → previous line. Focus stays in `column`. */
+  onMove: (direction: 1 | -1, column: GridColumn) => void;
+  onPartyPicked: () => void;
   onRemove: () => void;
   payout: boolean;
 }) {
-  const amountInputRef = React.useRef<HTMLInputElement | null>(null);
-  const onAdvanceKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
-    if (event.key !== "Enter" && event.key !== "ArrowDown") return;
-    // Native <select> uses ArrowDown to change the option — only advance on Enter there.
-    if (event.key === "ArrowDown" && event.currentTarget.tagName === "SELECT") return;
-    event.preventDefault();
-    onAdvanceLine();
-  };
-  const focusAmountCell = React.useCallback(() => {
-    window.requestAnimationFrame(() => {
-      amountInputRef.current?.focus();
-      amountInputRef.current?.select();
-    });
-  }, []);
-  React.useEffect(() => {
-    if (!focusAmount) return;
-    focusAmountCell();
-  }, [focusAmount, focusAmountCell]);
-  const onChangeRef = React.useRef(onChange);
-  onChangeRef.current = onChange;
-  const dirtyRef = React.useRef(row.dirty);
-  dirtyRef.current = row.dirty;
-
-  // Silent open-invoice load + settlement preview — balances clear on post without a match UI.
-  React.useEffect(() => {
-    if (!row.customerId) return;
-    let cancelled = false;
-    onChangeRef.current({ openLoading: true, openReady: false, error: undefined });
-    (payout ? fetchApReceiptItemsApi : fetchArOpenItemsApi)(row.customerId)
-      .then((items) => {
-        if (cancelled) return;
-        onChangeRef.current({
-          openReady: true,
-          invoices: items.invoices,
-          creditNotes: items.creditNotes,
-          openLoading: false,
-        });
-      })
-      .catch((error) => {
-        if (!cancelled) {
-          onChangeRef.current({
-            openLoading: false,
-            openReady: false,
-            error: (error as Error).message || "Could not load open invoices.",
-          });
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [row.customerId, row.id, row.loadRevision, payout]);
-
-  React.useEffect(() => {
-    const entry = rowEntry(row);
-    // Auto-match AR deposits and AP payments. Reverse sides restore balance without bill/invoice match.
-    const matchAmount =
-      (payout && entry?.side === "payment") || (!payout && entry?.side === "deposit") ? entry.amount : 0;
-    if (!row.customerId || row.dirty || matchAmount <= 0) return;
-    let cancelled = false;
-    const handle = window.setTimeout(() => {
-      const references = referenceTokens(row.reference);
-      onChangeRef.current({ matching: true, matchReady: false });
-      (payout ? previewApSettlementApi : previewArSettlementApi)({
-        partyId: row.customerId,
-        amount: matchAmount,
-        ...(references.length ? { reference: row.reference.trim(), references } : {}),
-      })
-        .then((preview) => {
-          if (cancelled || dirtyRef.current) {
-            if (!cancelled) onChangeRef.current({ matching: false });
-            return;
-          }
-          const applied = applyPreview(preview);
-          onChangeRef.current({
-            invoiceAmounts: applied.invoiceAmounts,
-            creditApplications: applied.creditApplications,
-            matchLabels: [...new Set(preview.invoiceLines.map((line) => line.invoiceNumber).filter(Boolean))],
-            matching: false,
-            matchReady: true,
-            error: undefined,
-          });
-        })
-        .catch((error) => {
-          if (!cancelled) {
-            onChangeRef.current({
-              matching: false,
-              matchReady: false,
-              error: (error as Error).message || "Could not match this receipt.",
-            });
-          }
-        });
-    }, 400);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(handle);
-    };
-  }, [row.customerId, row.deposit, row.payment, row.reference, row.dirty, row.id, row.loadRevision, payout]);
-
-  const clearCustomerMatch = (customerId: string) => {
-    if (customerId === row.customerId) return;
-    onChange({
-      customerId,
-      customer: customerId ? row.customer : null,
-      dirty: false,
-      invoiceAmounts: {},
-      creditApplications: [],
-      invoices: [],
-      creditNotes: [],
-      matchLabels: [],
-      matching: false,
-      openLoading: Boolean(customerId),
-      error: undefined,
-    });
+  const navKeyDown = (column: GridColumn) => (event: React.KeyboardEvent<HTMLElement>) => {
+    const isSelect = event.currentTarget.tagName === "SELECT";
+    if (event.key === "Enter") {
+      event.preventDefault();
+      onMove(1, column);
+      return;
+    }
+    // Native <select> uses the arrows to change its option — only Enter moves lines there.
+    if (isSelect) return;
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      onMove(1, column);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      onMove(-1, column);
+    }
   };
 
-  const depositCell = (
-    <TableCell className="w-24">
-      <Input
-        ref={!payout ? amountInputRef : undefined}
-        aria-label={`Deposit ${index + 1}`}
-        type="number"
-        min="0"
-        step="0.01"
-        className={cellInput}
-        placeholder="Deposit"
-        value={row.deposit}
-        onChange={(event) => {
-          const next = event.target.value;
-          const amount = Number(next);
-          const cleared = !Number.isFinite(amount) || amount <= 0;
-          onChange({
-            deposit: next,
-            payment: next.trim() ? "" : row.payment,
-            dirty: false,
-            error: undefined,
-            // AR Deposit matches invoices; AP Deposit reverses a payout without bill match.
-            matching: !payout && !cleared,
-            ...(cleared || payout
-              ? { invoiceAmounts: {}, creditApplications: [], matchLabels: [], matching: false, matchReady: false }
-              : {}),
-          });
-        }}
-        onKeyDown={onAdvanceKeyDown}
-      />
-    </TableCell>
-  );
-  const paymentCell = (
-    <TableCell className="w-24">
-      <Input
-        ref={payout ? amountInputRef : undefined}
-        aria-label={`Payment ${index + 1}`}
-        type="number"
-        min="0"
-        step="0.01"
-        className={cellInput}
-        placeholder="Payment"
-        value={row.payment}
-        onChange={(event) => {
-          const next = event.target.value;
-          const amount = Number(next);
-          const cleared = !Number.isFinite(amount) || amount <= 0;
-          onChange({
-            payment: next,
-            deposit: next.trim() ? "" : row.deposit,
-            dirty: false,
-            error: undefined,
-            matching: payout ? !cleared : false,
-            ...(cleared || !payout
-              ? { invoiceAmounts: {}, creditApplications: [], matchLabels: [], matching: false, matchReady: false }
-              : {}),
-          });
-        }}
-        onKeyDown={onAdvanceKeyDown}
-      />
-    </TableCell>
-  );
+  const amountCell = (side: "deposit" | "payment") => {
+    const label = side === "deposit" ? "Deposit" : "Payment";
+    return (
+      <TableCell className="w-28" data-col={side}>
+        <Input
+          aria-label={`${label} ${index + 1}`}
+          type="number"
+          min="0"
+          step="0.01"
+          inputMode="decimal"
+          className={cn(cellInput, "text-right tabular-nums")}
+          placeholder={label}
+          value={row[side]}
+          onChange={(event) => {
+            const next = event.target.value;
+            const other = side === "deposit" ? "payment" : "deposit";
+            onChange({ [side]: next, [other]: next.trim() ? "" : row[other], error: undefined });
+          }}
+          onKeyDown={navKeyDown(side)}
+        />
+      </TableCell>
+    );
+  };
 
   return (
-    <TableRow className="[&_td]:py-0.5 [&_td]:px-1.5">
-      <TableCell className="w-8 text-muted-foreground">{index + 1}</TableCell>
-      <TableCell className="w-[7.5rem]">
-        <Input
-          aria-label={`Date ${index + 1}`}
-          type="date"
-          className={cellInput}
-          value={row.date}
-          onChange={(event) => onChange({ date: event.target.value, error: undefined })}
-          onKeyDown={onAdvanceKeyDown}
-        />
-      </TableCell>
-      <TableCell className="w-36 max-w-[9rem]">
-        <AsyncSearchableSelect
-          value={row.customerId}
-          onValueChange={clearCustomerMatch}
-          onOptionSelect={(option) => {
-            onChange({ customer: option, customerId: option?.id ?? row.customerId });
-            if (option?.id) focusAmountCell();
-          }}
-          loadOptions={payout ? searchApSupplierOptionsApi : searchArCustomerOptionsApi}
-          selectedOption={row.customer}
-          placeholder={payout ? "Supplier" : "Customer"}
-          searchPlaceholder="Type name, code, phone, or email"
-          emptyMessage={payout ? "No suppliers found." : "No customers found."}
-          recentStorageKey={payout ? "lookup:recent-suppliers" : "lookup:recent-customers"}
-          triggerClassName="h-7 min-h-7 gap-1 px-1.5 py-0 text-xs"
-          onArrowDownWhenClosed={onAdvanceLine}
-        />
-      </TableCell>
-      <TableCell className="w-28">
-        <select
-          aria-label={`Method ${index + 1}`}
-          className={cellSelect}
-          value={row.method}
-          onChange={(event) => onChange({ method: event.target.value as ReceiptMethod, error: undefined })}
-          onKeyDown={onAdvanceKeyDown}
-        >
-          {METHODS.map((method) => (
-            <option key={method.id} value={method.id}>
-              {method.label}
-            </option>
-          ))}
-        </select>
-      </TableCell>
-      <TableCell className="w-32">
-        <Input
-          aria-label={`Reference ${index + 1}`}
-          className={cellInput}
-          placeholder={referencePlaceholder(row.method)}
-          value={row.reference}
-          onChange={(event) =>
-            onChange({
-              reference: event.target.value,
-              dirty: false,
-              matching:
-                (!payout && Number(row.deposit) > 0) || (payout && Number(row.payment) > 0),
-              error: undefined,
-            })
-          }
-          onKeyDown={onAdvanceKeyDown}
-        />
-      </TableCell>
-      <TableCell className="w-28 max-w-[7rem]">
-        <Input
-          aria-label={`Description ${index + 1}`}
-          className={cellInput}
-          placeholder="Description"
-          value={row.description}
-          onChange={(event) => onChange({ description: event.target.value, error: undefined })}
-          onKeyDown={onAdvanceKeyDown}
-        />
-      </TableCell>
-      {payout ? (
-        <>
-          {paymentCell}
-          {depositCell}
-        </>
-      ) : (
-        <>
-          {depositCell}
-          {paymentCell}
-        </>
-      )}
-      <TableCell className="w-14">
-        <Button type="button" variant="ghost" size="sm" className="h-7 px-1.5 text-xs" aria-label={`Remove line ${index + 1}`} onClick={onRemove}>
-          Remove
-        </Button>
-        {row.error ? (
-          <div className="mt-0.5 text-[11px] leading-tight text-destructive">
-            <p>{row.error}</p>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              className="h-6 px-1 text-[11px]"
-              onClick={() =>
-                onChange({
-                  loadRevision: row.loadRevision + 1,
-                  dirty: false,
-                  matching:
-                    (!payout && Number(row.deposit) > 0) || (payout && Number(row.payment) > 0),
-                  error: undefined,
-                })
-              }
-            >
-              Retry
-            </Button>
-          </div>
-        ) : null}
-      </TableCell>
-    </TableRow>
+    <>
+      <TableRow
+        data-row-id={row.id}
+        className={cn("[&_td]:px-1.5 [&_td]:py-0.5", row.error && "bg-destructive/5 hover:bg-destructive/10")}
+      >
+        <TableCell className="w-8 text-muted-foreground tabular-nums">{index + 1}</TableCell>
+        <TableCell className="w-[8.5rem]" data-col="date">
+          <Input
+            aria-label={`Date ${index + 1}`}
+            type="date"
+            className={cellInput}
+            value={row.date}
+            onChange={(event) => onChange({ date: event.target.value, error: undefined })}
+            onKeyDown={navKeyDown("date")}
+          />
+        </TableCell>
+        <TableCell className="min-w-[16rem]" data-col="party" title={row.customer?.label ?? undefined}>
+          <AsyncSearchableSelect
+            value={row.customerId}
+            onValueChange={(customerId) => {
+              if (customerId === row.customerId) return;
+              onChange({ customerId, customer: customerId ? row.customer : null, error: undefined });
+            }}
+            onOptionSelect={(option) => {
+              onChange({ customer: option, customerId: option?.id ?? row.customerId });
+              if (option?.id) onPartyPicked();
+            }}
+            loadOptions={payout ? searchApSupplierOptionsApi : searchArCustomerOptionsApi}
+            selectedOption={row.customer}
+            placeholder={payout ? "Supplier" : "Customer"}
+            searchPlaceholder="Type name, code, phone, or email"
+            emptyMessage={payout ? "No suppliers found." : "No customers found."}
+            recentStorageKey={payout ? "lookup:recent-suppliers" : "lookup:recent-customers"}
+            triggerClassName="h-7 min-h-7 gap-1 px-1.5 py-0 text-xs"
+            onArrowDownWhenClosed={() => onMove(1, "party")}
+          />
+        </TableCell>
+        <TableCell className="w-24" data-col="method">
+          <select
+            aria-label={`Method ${index + 1}`}
+            className={cellSelect}
+            value={row.method}
+            onChange={(event) => onChange({ method: event.target.value as ReceiptMethod, error: undefined })}
+            onKeyDown={navKeyDown("method")}
+          >
+            {METHODS.map((method) => (
+              <option key={method.id} value={method.id}>
+                {method.label}
+              </option>
+            ))}
+          </select>
+        </TableCell>
+        <TableCell className="w-32" data-col="reference">
+          <Input
+            aria-label={`Reference ${index + 1}`}
+            className={cellInput}
+            placeholder={referencePlaceholder(row.method)}
+            value={row.reference}
+            onChange={(event) => onChange({ reference: event.target.value, error: undefined })}
+            onKeyDown={navKeyDown("reference")}
+          />
+        </TableCell>
+        <TableCell className="w-40" data-col="description">
+          <Input
+            aria-label={`Description ${index + 1}`}
+            className={cellInput}
+            placeholder="Description"
+            value={row.description}
+            onChange={(event) => onChange({ description: event.target.value, error: undefined })}
+            onKeyDown={navKeyDown("description")}
+          />
+        </TableCell>
+        {payout ? (
+          <>
+            {amountCell("payment")}
+            {amountCell("deposit")}
+          </>
+        ) : (
+          <>
+            {amountCell("deposit")}
+            {amountCell("payment")}
+          </>
+        )}
+        <TableCell className="w-16 text-right">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 px-1.5 text-xs"
+            aria-label={`Remove line ${index + 1}`}
+            onClick={onRemove}
+          >
+            Remove
+          </Button>
+        </TableCell>
+      </TableRow>
+      {row.error ? (
+        <TableRow className="border-b bg-destructive/5 hover:bg-destructive/5">
+          <TableCell />
+          <TableCell colSpan={9} className="px-1.5 pb-1 pt-0 text-[11px] leading-tight text-destructive" role="alert">
+            {row.error}
+          </TableCell>
+        </TableRow>
+      ) : null}
+    </>
   );
 }
 
@@ -604,35 +437,39 @@ export function ReceiptCollectionGrid({
   /** Seeds the first blank line once (e.g. Pay suppliers from an open bill). */
   prefill?: ReceiptCollectionPrefill | null;
 }) {
+  const router = useRouter();
   const currency = useBaseCurrency();
   const restored = React.useMemo(() => readReceiptDraft(payout), [payout]);
   const [bankAccounts, setBankAccounts] = React.useState<Array<{ id: string; name: string }>>([]);
   const [bankAccountId, setBankAccountId] = React.useState(() => restored?.bankAccountId ?? "");
+  const [batchNumber, setBatchNumber] = React.useState(() => restored?.batchNumber ?? "");
   const [rows, setRows] = React.useState<ReceiptRow[]>(() => {
-    if (restored?.rows?.length) return restored.rows.map(rowFromDraftLine);
+    if (restored?.rows?.length) return restored.rows;
     const seed = freshRows();
     if (!prefill?.partyId) return seed;
     const amount =
       prefill.amount != null && Number.isFinite(prefill.amount) && prefill.amount > 0
         ? String(prefill.amount)
         : "";
-    const party: PartyLookupOption = {
-      id: prefill.partyId,
-      label: prefill.partyName?.trim() || prefill.partyId,
-    };
     seed[0] = {
       ...seed[0],
       customerId: prefill.partyId,
-      customer: party,
+      customer: { id: prefill.partyId, label: prefill.partyName?.trim() || prefill.partyId },
       description: prefill.documentNumber?.trim() || "",
       ...(payout ? { payment: amount } : { deposit: amount }),
     };
     return seed;
   });
   const [posting, setPosting] = React.useState(false);
-  const [focusAmountRowId, setFocusAmountRowId] = React.useState<string | null>(null);
-  const [matchHintOpen, setMatchHintOpen] = React.useState(false);
+  const [confirmOpen, setConfirmOpen] = React.useState(false);
+  const [helpOpen, setHelpOpen] = React.useState(false);
+  const [focusTarget, setFocusTarget] = React.useState<{ rowId: string; column: GridColumn } | null>(null);
+  const gridRef = React.useRef<HTMLDivElement | null>(null);
   const skipNextDraftSave = React.useRef(Boolean(restored));
+
+  const partyWord = payout ? "supplier" : "customer";
+  const lineWord = payout ? "payout" : "receipt";
+  const primarySide: GridColumn = payout ? "payment" : "deposit";
 
   React.useEffect(() => {
     fetchBankAccountsApi()
@@ -640,10 +477,15 @@ export function ReceiptCollectionGrid({
       .catch(() => setBankAccounts([]));
   }, []);
 
+  // Runs after the new line renders, so focus lands in the same column on the next/previous line.
   React.useEffect(() => {
-    if (!focusAmountRowId) return;
-    setFocusAmountRowId(null);
-  }, [focusAmountRowId]);
+    if (!focusTarget) return;
+    const handle = window.requestAnimationFrame(() => {
+      focusGridCell(gridRef.current, focusTarget.rowId, focusTarget.column);
+      setFocusTarget(null);
+    });
+    return () => window.cancelAnimationFrame(handle);
+  }, [focusTarget]);
 
   React.useEffect(() => {
     if (skipNextDraftSave.current) {
@@ -651,34 +493,32 @@ export function ReceiptCollectionGrid({
       return;
     }
     const handle = window.setTimeout(() => {
-      writeReceiptDraft(payout, { bankAccountId, addCount: "5", rows });
+      writeReceiptDraft(payout, { bankAccountId, batchNumber, rows });
     }, 250);
     return () => window.clearTimeout(handle);
-  }, [payout, bankAccountId, rows]);
+  }, [payout, bankAccountId, batchNumber, rows]);
 
   const updateRow = (id: string, patch: Partial<ReceiptRow>) => {
-    setRows((current) => current.map((row) => {
-      if (row.id !== id) return row;
-      const changedMatch =
-        (patch.customerId !== undefined && patch.customerId !== row.customerId) ||
-        (patch.deposit !== undefined && patch.deposit !== row.deposit) ||
-        (patch.payment !== undefined && patch.payment !== row.payment) ||
-        (patch.reference !== undefined && patch.reference !== row.reference);
-      return { ...row, ...(changedMatch ? { matchReady: false } : {}), ...patch };
-    }));
+    setRows((current) => current.map((row) => (row.id === id ? { ...row, ...patch } : row)));
   };
 
-  const startNextLine = (row: ReceiptRow) => {
+  const moveFrom = (row: ReceiptRow, direction: 1 | -1, column: GridColumn) => {
     const index = rows.findIndex((item) => item.id === row.id);
-    const following = index >= 0 ? rows[index + 1] : undefined;
-    if (following) {
-      setFocusAmountRowId(following.id);
+    if (index < 0) return;
+    if (direction === -1) {
+      const previous = rows[index - 1];
+      if (previous) setFocusTarget({ rowId: previous.id, column });
       return;
     }
-    // Last row: ↓ or Enter inserts a new blank line (cashbook-style).
-    const next = blankRow();
+    const following = rows[index + 1];
+    if (following) {
+      setFocusTarget({ rowId: following.id, column });
+      return;
+    }
+    // Last line: ↓ or Enter inserts a new blank line (cashbook-style), carrying the date and method forward.
+    const next = { ...blankRow(), date: row.date || today(), method: row.method };
     setRows((current) => [...current, next]);
-    setFocusAmountRowId(next.id);
+    setFocusTarget({ rowId: next.id, column });
   };
 
   const depositTotal = sumAmounts(
@@ -694,17 +534,40 @@ export function ReceiptCollectionGrid({
     })
   );
   const batchTotal = roundMoney(depositTotal - paymentTotal);
+  const touchedRows = rows.filter(rowTouched);
+  const partyCount = new Set(touchedRows.map((row) => row.customerId).filter(Boolean)).size;
+  const bankName = bankAccounts.find((account) => account.id === bankAccountId)?.name;
 
-  const postBatch = async () => {
-    const ready = rows.filter(rowTouched);
-    if (!ready.length) {
-      toast.error("Add at least one payment.");
+  /** Validate before asking anything, so problems show on their lines instead of behind a modal. */
+  const requestPost = () => {
+    if (!touchedRows.length) {
+      toast.error(`Add at least one ${lineWord}.`);
       return;
     }
     if (!bankAccountId) {
       toast.error("Select the bank account for this batch.");
       return;
     }
+    let invalid = 0;
+    const checked = rows.map((row) => {
+      if (!rowTouched(row)) return row;
+      const problem = rowProblem(row, payout);
+      if (problem) invalid += 1;
+      return problem ? { ...row, error: problem } : row;
+    });
+    if (invalid) {
+      setRows(checked);
+      toast.error(`${invalid} line${invalid === 1 ? "" : "s"} need${invalid === 1 ? "s" : ""} attention.`);
+      return;
+    }
+    if (!batchNumber.trim()) setBatchNumber(generateBatchNumber(payout));
+    setConfirmOpen(true);
+  };
+
+  const postBatch = async (thenAllocate: boolean) => {
+    const batch = batchNumber.trim() || generateBatchNumber(payout);
+    setBatchNumber(batch);
+    setConfirmOpen(false);
     setPosting(true);
     const remaining: ReceiptRow[] = [];
     let posted = 0;
@@ -724,25 +587,7 @@ export function ReceiptCollectionGrid({
       try {
         const reference = row.reference.trim();
         const description = row.description.trim();
-        // Match allocations for AR deposits and AP payments. Reverse sides restore balance without match.
-        const useMatchAllocations =
-          (payout && entry.side === "payment") || (!payout && entry.side === "deposit");
-        const allocations =
-          useMatchAllocations && row.matchReady && !row.dirty
-            ? Object.entries(row.invoiceAmounts)
-                .filter(([, value]) => value > 0)
-                .map(([documentId, value]) => ({ documentId, amount: roundMoney(value) }))
-            : [];
-        const creditNoteApplications =
-          useMatchAllocations && row.matchReady && !row.dirty
-            ? row.creditApplications
-                .filter((line) => line.amount > 0)
-                .map((line) => ({
-                  creditNoteId: line.creditNoteId,
-                  invoiceId: line.invoiceId,
-                  amount: roundMoney(line.amount),
-                }))
-            : [];
+        // Lines post on account; invoices / bills are allocated afterwards on the batch allocation board.
         await (payout ? createBatchApPaymentApi : createArPaymentApi)({
           ...(payout ? { payeeName: row.customer?.label ?? "" } : {}),
           clientRequestId: row.id,
@@ -750,108 +595,138 @@ export function ReceiptCollectionGrid({
           amount: entry.amount,
           date: row.date,
           bankAccountId,
+          batchNumber: batch,
           paymentMethod: row.method,
           entrySide: entry.side,
           chequeNumber: row.method === "CHEQUE" ? reference : undefined,
           chequeDate: row.method === "CHEQUE" ? row.date : undefined,
           mpesaTransactionNo: row.method === "MPESA" ? reference || undefined : undefined,
-          reference:
-            row.method === "BANK_TRANSFER" || row.method === "CASH"
-              ? reference || undefined
-              : undefined,
+          reference: row.method === "BANK_TRANSFER" || row.method === "CASH" ? reference || undefined : undefined,
           memo: description || undefined,
-          allocations,
-          creditNoteApplications,
+          allocations: [],
+          creditNoteApplications: [],
         });
         posted += 1;
       } catch (error) {
         failed = true;
         remaining.push({
           ...row,
-          error: (error as Error).message || "Could not confirm this receipt. Retry this same row to recover its result.",
+          error: (error as Error).message || `Could not confirm this ${lineWord}. Post again to retry this same line.`,
         });
       }
     }
     setPosting(false);
-    if (posted) {
-      toast.success(`${posted} ${payout ? "payout(s)" : "line(s)"} posted.`);
-    }
+    const allocateHref = batchAllocationHref(payout, batch);
     if (failed) {
-      const blanks = remaining.some((row) => !rowTouched(row)) ? remaining : [...remaining, blankRow()];
-      setRows(blanks);
+      setRows(remaining.some((row) => !rowTouched(row)) ? remaining : [...remaining, blankRow()]);
+      if (posted) {
+        toast.success(`${posted} ${lineWord}(s) posted in batch ${batch}. Fix the highlighted lines and post again.`, {
+          action: { label: "Allocate batch", onClick: () => router.push(allocateHref) },
+        });
+      }
       return;
     }
     clearReceiptDraft(payout);
     setRows(freshRows());
+    setBatchNumber("");
+    if (thenAllocate) {
+      toast.success(`${posted} ${lineWord}(s) posted in batch ${batch}.`);
+      router.push(allocateHref);
+      return;
+    }
+    toast.success(`${posted} ${lineWord}(s) posted in batch ${batch}.`, {
+      action: { label: "Allocate", onClick: () => router.push(allocateHref) },
+    });
   };
 
+  const totals = (
+    <p className="text-xs text-muted-foreground tabular-nums" aria-live="polite">
+      {payout ? (
+        <>
+          Payments <span className="font-semibold text-foreground">{formatMoney(paymentTotal, currency)}</span>
+          <span className="mx-1.5">·</span>
+          Deposits <span className="font-semibold text-foreground">{formatMoney(depositTotal, currency)}</span>
+        </>
+      ) : (
+        <>
+          Deposits <span className="font-semibold text-foreground">{formatMoney(depositTotal, currency)}</span>
+          <span className="mx-1.5">·</span>
+          Payments <span className="font-semibold text-foreground">{formatMoney(paymentTotal, currency)}</span>
+        </>
+      )}
+      <span className="mx-1.5">·</span>
+      Net <span className="font-semibold text-foreground">{formatMoney(batchTotal, currency)}</span>
+      <span className="mx-1.5">·</span>
+      {touchedRows.length} line{touchedRows.length === 1 ? "" : "s"}
+    </p>
+  );
+
   return (
-    <fieldset disabled={posting} className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3 sm:p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <p className="text-xs text-muted-foreground">
-            {payout ? (
-              <>
-                Payments <span className="font-medium text-foreground">{formatMoney(paymentTotal, currency)}</span>
-                <span className="mx-1.5">·</span>
-                Deposits <span className="font-medium text-foreground">{formatMoney(depositTotal, currency)}</span>
-              </>
-            ) : (
-              <>
-                Deposits <span className="font-medium text-foreground">{formatMoney(depositTotal, currency)}</span>
-                <span className="mx-1.5">·</span>
-                Payments <span className="font-medium text-foreground">{formatMoney(paymentTotal, currency)}</span>
-              </>
-            )}
-            <span className="mx-1.5">·</span>
-            Net <span className="font-medium text-foreground">{formatMoney(batchTotal, currency)}</span>
-          </p>
+    <fieldset disabled={posting} className="flex min-h-0 flex-1 flex-col gap-2 p-3 sm:p-4">
+      {/* Totals stay pinned above the grid while the lines scroll underneath. */}
+      <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 rounded-md border bg-background/95 px-2 py-1.5 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-background/80">
+        <div className="flex min-w-0 items-center gap-1">
+          {totals}
           <Button
             type="button"
             variant="ghost"
             size="sm"
             className="h-7 gap-1 px-1.5 text-xs text-muted-foreground"
-            onClick={() => setMatchHintOpen(true)}
+            onClick={() => setHelpOpen(true)}
           >
             <CircleHelp className="h-3.5 w-3.5" />
-            Matching
+            How it works
           </Button>
         </div>
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span className="shrink-0 text-[11px] text-muted-foreground">Bank</span>
-          <SearchableSelect
-            value={bankAccountId}
-            onValueChange={setBankAccountId}
-            options={bankAccounts.map((account) => ({ id: account.id, label: account.name }))}
-            placeholder={payout ? "Payment account" : "Deposit account"}
-            searchPlaceholder="Type to search bank account"
-            className="w-44 sm:w-56"
-            triggerClassName="h-8 px-2 text-xs"
-          />
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
+          <label className="flex items-center gap-1.5">
+            <span className="shrink-0 text-[11px] text-muted-foreground">Batch no.</span>
+            <Input
+              aria-label="Batch number"
+              className="h-8 w-36 px-2 text-xs"
+              placeholder="Auto if blank"
+              maxLength={64}
+              value={batchNumber}
+              onChange={(event) => setBatchNumber(event.target.value)}
+            />
+          </label>
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="shrink-0 text-[11px] text-muted-foreground">Bank</span>
+            <SearchableSelect
+              value={bankAccountId}
+              onValueChange={setBankAccountId}
+              options={bankAccounts.map((account) => ({ id: account.id, label: account.name }))}
+              placeholder={payout ? "Payment account" : "Deposit account"}
+              searchPlaceholder="Type to search bank account"
+              className="w-44 sm:w-56"
+              triggerClassName="h-8 px-2 text-xs"
+            />
+          </div>
         </div>
       </div>
-      <div className="rounded-md border">
-        <Table searchable={false} sortable={false} className="text-xs">
-          <TableHeader>
-            <TableRow className="[&_th]:h-7 [&_th]:px-1.5 [&_th]:py-1 [&_th]:text-[11px] [&_th]:font-medium [&_th]:normal-case [&_th]:tracking-normal">
+
+      <div ref={gridRef} className="min-h-0 flex-1 overflow-auto rounded-md border">
+        <table className="w-full min-w-[60rem] caption-bottom text-xs">
+          <TableHeader className="sticky top-0 z-10 bg-muted/95 backdrop-blur supports-[backdrop-filter]:bg-muted/80">
+            <TableRow className="hover:bg-transparent [&_th]:h-7 [&_th]:px-1.5 [&_th]:py-1 [&_th]:text-[11px] [&_th]:font-medium [&_th]:normal-case [&_th]:tracking-normal">
               <TableHead className="w-8">#</TableHead>
-              <TableHead className="w-[7.5rem]">Date</TableHead>
-              <TableHead className="w-36">{payout ? "Supplier" : "Account"}</TableHead>
-              <TableHead className="w-28">Method</TableHead>
+              <TableHead className="w-[8.5rem]">Date</TableHead>
+              <TableHead className="min-w-[16rem]">{payout ? "Supplier" : "Account"}</TableHead>
+              <TableHead className="w-24">Method</TableHead>
               <TableHead className="w-32">Reference</TableHead>
-              <TableHead className="w-28">Description</TableHead>
+              <TableHead className="w-40">Description</TableHead>
               {payout ? (
                 <>
-                  <TableHead className="w-24">Payment</TableHead>
-                  <TableHead className="w-24">Deposit</TableHead>
+                  <TableHead className="w-28 text-right">Payment</TableHead>
+                  <TableHead className="w-28 text-right">Deposit</TableHead>
                 </>
               ) : (
                 <>
-                  <TableHead className="w-24">Deposit</TableHead>
-                  <TableHead className="w-24">Payment</TableHead>
+                  <TableHead className="w-28 text-right">Deposit</TableHead>
+                  <TableHead className="w-28 text-right">Payment</TableHead>
                 </>
               )}
-              <TableHead className="w-14" />
+              <TableHead className="w-16" />
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -861,65 +736,115 @@ export function ReceiptCollectionGrid({
                 row={row}
                 index={index}
                 onChange={(patch) => updateRow(row.id, patch)}
-                onAdvanceLine={() => startNextLine(row)}
-                focusAmount={focusAmountRowId === row.id}
+                onMove={(direction, column) => moveFrom(row, direction, column)}
+                onPartyPicked={() => setFocusTarget({ rowId: row.id, column: primarySide })}
                 payout={payout}
-                onRemove={() => setRows((current) => (current.length === 1 ? [blankRow()] : current.filter((item) => item.id !== row.id)))}
+                onRemove={() =>
+                  setRows((current) =>
+                    current.length === 1 ? [blankRow()] : current.filter((item) => item.id !== row.id)
+                  )
+                }
               />
             ))}
           </TableBody>
-        </Table>
+        </table>
       </div>
+
       <div className="flex flex-wrap items-center justify-end gap-2">
         <p className="mr-auto text-[11px] text-muted-foreground">
-          ↓ or Enter adds the next line (party not required).
+          ↓ or Enter moves to the next line in the same column (adds one at the end) · ↑ goes back.
         </p>
-        <Button type="button" size="sm" onClick={postBatch} disabled={posting}>
+        <Button type="button" size="sm" onClick={requestPost} disabled={posting}>
           {posting ? "Posting…" : payout ? "Post payouts" : "Post receipts"}
         </Button>
       </div>
 
-      <Dialog.Root open={matchHintOpen} onOpenChange={setMatchHintOpen}>
+      <Dialog.Root open={confirmOpen} onOpenChange={setConfirmOpen}>
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0" />
           <Dialog.Content
             className={cn(
-              "fixed left-[50%] top-[50%] z-50 grid w-full max-w-md translate-x-[-50%] translate-y-[-50%] gap-3 border bg-background p-5 shadow-lg duration-200 rounded-lg",
+              "fixed left-[50%] top-[50%] z-50 grid w-full max-w-md translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg border bg-background p-5 shadow-lg duration-200",
               "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95"
             )}
           >
-            <Dialog.Title className="text-base font-semibold">Deposit, Payment, and matching</Dialog.Title>
+            <div className="space-y-1">
+              <Dialog.Title className="text-base font-semibold">
+                Post {touchedRows.length} {lineWord}
+                {touchedRows.length === 1 ? "" : "s"}?
+              </Dialog.Title>
+              <Dialog.Description className="text-sm text-muted-foreground">
+                Do you want to allocate this batch to {payout ? "bills" : "invoices"} now?
+              </Dialog.Description>
+            </div>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 rounded-md bg-muted/50 p-3 text-xs">
+              <dt className="text-muted-foreground">Batch no.</dt>
+              <dd className="font-medium">{batchNumber || "—"}</dd>
+              <dt className="text-muted-foreground">Bank</dt>
+              <dd className="font-medium">{bankName ?? "—"}</dd>
+              <dt className="text-muted-foreground">{payout ? "Suppliers" : "Customers"}</dt>
+              <dd className="font-medium tabular-nums">{partyCount}</dd>
+              <dt className="text-muted-foreground">Net</dt>
+              <dd className="font-semibold tabular-nums">{formatMoney(batchTotal, currency)}</dd>
+            </dl>
+            <p className="text-xs text-muted-foreground">
+              Lines post on account. Allocating opens a board where you drag each {lineWord} onto the{" "}
+              {partyWord}&apos;s {payout ? "bill" : "invoice"}, one {partyWord} at a time.
+            </p>
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmOpen(false)}>
+                Cancel
+              </Button>
+              <Button type="button" variant="outline" size="sm" onClick={() => void postBatch(false)}>
+                Post only
+              </Button>
+              <Button type="button" size="sm" onClick={() => void postBatch(true)}>
+                Post &amp; allocate
+              </Button>
+            </div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </Dialog.Root>
+
+      <Dialog.Root open={helpOpen} onOpenChange={setHelpOpen}>
+        <Dialog.Portal>
+          <Dialog.Overlay className="fixed inset-0 z-50 bg-background/80 backdrop-blur-sm data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0" />
+          <Dialog.Content
+            className={cn(
+              "fixed left-[50%] top-[50%] z-50 grid w-full max-w-md translate-x-[-50%] translate-y-[-50%] gap-3 rounded-lg border bg-background p-5 shadow-lg duration-200",
+              "data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95"
+            )}
+          >
+            <Dialog.Title className="text-base font-semibold">Deposit, Payment, and allocation</Dialog.Title>
             <Dialog.Description asChild>
               <div className="space-y-2 text-sm text-muted-foreground">
                 {payout ? (
                   <>
                     <p>
-                      <strong className="font-medium text-foreground">Payment</strong> pays a supplier from the bank and clears open bills automatically.
+                      <strong className="font-medium text-foreground">Payment</strong> pays a supplier from the bank.
                     </p>
                     <p>
                       <strong className="font-medium text-foreground">Deposit</strong> puts money back in the bank for the same supplier — use it to cancel a mistaken payment, then enter a Payment for the correct supplier.
-                    </p>
-                    <p>
-                      Put Deposit or Payment on a line, not both. Refine bill splits later from AP payments if needed.
                     </p>
                   </>
                 ) : (
                   <>
                     <p>
-                      <strong className="font-medium text-foreground">Deposit</strong> puts money in the bank and clears that customer&apos;s open invoices automatically.
+                      <strong className="font-medium text-foreground">Deposit</strong> puts money in the bank for a customer.
                     </p>
                     <p>
                       <strong className="font-medium text-foreground">Payment</strong> takes money out of the bank for the same customer — use it to cancel a mistaken deposit, then enter a Deposit for the correct customer.
                     </p>
-                    <p>
-                      Put Deposit or Payment on a line, not both. Refine invoice splits later from AR payments if needed.
-                    </p>
                   </>
                 )}
+                <p>Put Deposit or Payment on a line, not both. Lines post on account under the batch number.</p>
+                <p>
+                  After posting, choose <strong className="font-medium text-foreground">Post &amp; allocate</strong> to match each {lineWord} to {payout ? "bills" : "invoices"} on the batch allocation board.
+                </p>
               </div>
             </Dialog.Description>
             <div className="flex justify-end pt-1">
-              <Button type="button" size="sm" onClick={() => setMatchHintOpen(false)}>
+              <Button type="button" size="sm" onClick={() => setHelpOpen(false)}>
                 Got it
               </Button>
             </div>
