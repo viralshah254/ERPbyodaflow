@@ -20,6 +20,8 @@ export type RouteCloseStockLine = {
   returnedGood: number;
   returnedDamaged: number;
   delivered: number;
+  /** Extra truck stock accounted for on the pick list (returned, damaged or billed to a rep). */
+  accounted?: number;
   gap: number;
 };
 

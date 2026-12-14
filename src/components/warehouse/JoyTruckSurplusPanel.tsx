@@ -1,0 +1,284 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { toast } from "sonner";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  accountForJoyLoadSurplus,
+  fetchJoySurplusStores,
+  type JoyLoadNote,
+  type JoyLoadSurplusEntry,
+  type JoyLoadSurplusLine,
+  type JoySurplusStores,
+} from "@/lib/api/joy-dispatch";
+
+const SELECT = "h-9 w-full min-w-0 rounded-md border bg-background px-2 text-sm";
+
+function qty(n: number) {
+  return String(Math.round(n * 10000) / 10000);
+}
+
+function num(raw: string) {
+  const value = Number(raw.trim() || 0);
+  return Number.isFinite(value) ? value : NaN;
+}
+
+function entryText(entry: JoyLoadSurplusEntry) {
+  if (entry.outcome === "RETURNED") return `Returned in good condition to ${entry.warehouseName ?? "a store"}`;
+  if (entry.outcome === "DAMAGED") return `Damaged, moved to ${entry.warehouseName ?? "the damaged store"}`;
+  return `Not accounted for, billed to ${entry.salesRepName ?? "the sales rep"}`;
+}
+
+function when(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "" : date.toLocaleString("en-KE", { dateStyle: "medium", timeStyle: "short" });
+}
+
+/** One product: how many came back good, damaged, or go on the rep's bill. */
+function AccountForm({
+  note,
+  line,
+  stores,
+  onDone,
+  onCancel,
+}: {
+  note: JoyLoadNote;
+  line: JoyLoadSurplusLine;
+  stores: JoySurplusStores;
+  onDone: () => Promise<void>;
+  onCancel: () => void;
+}) {
+  const reps = note.salesReps ?? [];
+  const [good, setGood] = React.useState(qty(line.outstandingQty));
+  const [goodStore, setGoodStore] = React.useState(stores.defaultReturnStoreId ?? stores.returnStores[0]?.id ?? "");
+  const [damaged, setDamaged] = React.useState("");
+  const [damagedStore, setDamagedStore] = React.useState(stores.defaultDamagedStoreId ?? stores.damagedStores[0]?.id ?? "");
+  const [billed, setBilled] = React.useState("");
+  const [rep, setRep] = React.useState(reps.length === 1 ? reps[0].id : "");
+  const [reason, setReason] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+
+  const amounts = { good: num(good), damaged: num(damaged), billed: num(billed) };
+  const total = amounts.good + amounts.damaged + amounts.billed;
+  const left = Math.round((line.outstandingQty - total) * 10000) / 10000;
+  const invalid = Object.values(amounts).some((n) => Number.isNaN(n) || n < 0);
+  const problem = invalid
+    ? "Quantities must be zero or more."
+    : total <= 0
+      ? "Enter at least one quantity."
+      : left < 0
+        ? `That is ${qty(-left)} more than the ${qty(line.outstandingQty)} to account for.`
+        : amounts.good > 0 && !goodStore
+          ? "Choose the store the good stock went back to."
+          : amounts.damaged > 0 && !damagedStore
+            ? "Set up a damaged-goods store first (Inventory → Stores → mark as Damaged)."
+            : amounts.billed > 0 && !rep
+              ? reps.length ? "Choose the sales rep to bill." : "Add the sales rep to this load before billing them."
+              : null;
+
+  async function save() {
+    if (problem) return;
+    setBusy(true);
+    try {
+      await accountForJoyLoadSurplus(note.id, {
+        productId: line.productId,
+        reason: reason.trim() || undefined,
+        entries: [
+          ...(amounts.good > 0 ? [{ outcome: "RETURNED" as const, quantity: amounts.good, warehouseId: goodStore }] : []),
+          ...(amounts.damaged > 0 ? [{ outcome: "DAMAGED" as const, quantity: amounts.damaged, warehouseId: damagedStore }] : []),
+          ...(amounts.billed > 0 ? [{ outcome: "REP_BILLED" as const, quantity: amounts.billed, salesRepId: rep }] : []),
+        ],
+      });
+      toast.success(`${line.name}: ${qty(total)} accounted for.`);
+      await onDone();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not record the extra stock.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-3 rounded-md border bg-muted/30 p-3" data-arrow-nav="">
+      <div className="grid gap-3 sm:grid-cols-[8rem_minmax(0,1fr)] sm:items-end">
+        <div className="space-y-1">
+          <Label htmlFor={`good-${line.productId}`}>Came back good</Label>
+          <Input id={`good-${line.productId}`} inputMode="decimal" value={good} onChange={(e) => setGood(e.target.value)} />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor={`good-store-${line.productId}`}>Put back in</Label>
+          <select id={`good-store-${line.productId}`} className={SELECT} value={goodStore} onChange={(e) => setGoodStore(e.target.value)}>
+            <option value="">Choose a store</option>
+            {stores.returnStores.map((store) => (
+              <option key={store.id} value={store.id}>
+                {store.name}{store.id === note.routeWarehouseId ? " (stays in the route store)" : ""}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="space-y-1">
+          <Label htmlFor={`damaged-${line.productId}`}>Damaged</Label>
+          <Input id={`damaged-${line.productId}`} inputMode="decimal" placeholder="0" value={damaged} onChange={(e) => setDamaged(e.target.value)} />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor={`damaged-store-${line.productId}`}>Damaged store</Label>
+          <select id={`damaged-store-${line.productId}`} className={SELECT} value={damagedStore} onChange={(e) => setDamagedStore(e.target.value)}>
+            {stores.damagedStores.length ? null : <option value="">No damaged-goods store set up</option>}
+            {stores.damagedStores.map((store) => <option key={store.id} value={store.id}>{store.name}</option>)}
+          </select>
+        </div>
+
+        <div className="space-y-1">
+          <Label htmlFor={`billed-${line.productId}`}>Not accounted for</Label>
+          <Input id={`billed-${line.productId}`} inputMode="decimal" placeholder="0" value={billed} onChange={(e) => setBilled(e.target.value)} />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor={`rep-${line.productId}`}>Bill to sales rep</Label>
+          <select id={`rep-${line.productId}`} className={SELECT} value={rep} onChange={(e) => setRep(e.target.value)}>
+            <option value="">{reps.length ? "Choose the sales rep" : "No sales rep on this load"}</option>
+            {reps.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
+          </select>
+        </div>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Good stock moves out of {note.routeWarehouseName} by transfer. Damaged stock goes to the damaged-goods store.
+        What is not accounted for becomes an invoice to the sales rep at the customer&apos;s price, for them to pay.
+      </p>
+      <div className="space-y-1">
+        <Label htmlFor={`reason-${line.productId}`}>What happened (optional)</Label>
+        <Textarea
+          id={`reason-${line.productId}`}
+          rows={2}
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          placeholder="For example: Naivas took 98, 2 crushed in the crate"
+        />
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" disabled={busy || Boolean(problem)} onClick={() => void save()}>
+          {busy ? "Saving…" : `Record ${Number.isNaN(total) || total <= 0 ? "" : `${qty(total)} `}${line.unit ?? ""}`.trim()}
+        </Button>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={onCancel}>Cancel</Button>
+        <span className="text-xs text-muted-foreground" role="status">
+          {problem ?? (left > 0 ? `${qty(left)} still to account for after this.` : "Everything accounted for.")}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Stock that went on the truck but is on no delivery note or invoice, e.g. an order cut after loading.
+ * The warehouse records what happened to it, and the pick list keeps that record.
+ */
+export function JoyTruckSurplusPanel({ note, canEdit, onChanged }: { note: JoyLoadNote; canEdit: boolean; onChanged: () => Promise<void> }) {
+  const lines = note.surplusLines ?? [];
+  const history = note.surplus ?? [];
+  const [open, setOpen] = React.useState<string | null>(null);
+  const [stores, setStores] = React.useState<JoySurplusStores | null>(null);
+
+  async function start(productId: string) {
+    if (!stores) {
+      try {
+        setStores(await fetchJoySurplusStores());
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : "Could not load the stores.");
+        return;
+      }
+    }
+    setOpen(productId);
+  }
+
+  if (!lines.length && !history.length) return null;
+  const outstanding = lines.filter((line) => line.outstandingQty > 0);
+
+  return (
+    <Card className={outstanding.length ? "border-amber-500/60" : undefined}>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-base">Extra stock on the truck</CardTitle>
+        <p className="text-sm text-muted-foreground">
+          {outstanding.length
+            ? "More went on the truck than its delivery notes and invoices take out. Record what happened to it."
+            : "Everything that went on the truck is on a document or accounted for."}
+        </p>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {outstanding.map((line) => (
+          <div key={line.productId} className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm">
+                <span className="font-medium">{line.name}</span>
+                <span className="text-muted-foreground">
+                  {" "}· {qty(line.loadedQty)} loaded, {qty(line.onDocumentsQty)} on documents
+                  {line.accountedQty > 0 ? `, ${qty(line.accountedQty)} accounted for` : ""}
+                </span>{" "}
+                <span className="font-medium text-amber-700 dark:text-amber-400">
+                  {qty(line.outstandingQty)} {line.unit ?? ""} to account for
+                </span>
+              </p>
+              {canEdit && open !== line.productId ? (
+                <Button size="sm" variant="outline" onClick={() => void start(line.productId)}>Account for it</Button>
+              ) : null}
+            </div>
+            {(note.truckRestored ?? []).filter((row) => row.productId === line.productId).flatMap((row) => row.sources).map((source) => (
+              <p key={`${source.salesOrderId}-${source.deliveryNoteId}`} className="text-xs text-muted-foreground">
+                Found from{" "}
+                <Link className="text-primary hover:underline" href={`/docs/delivery-note/${encodeURIComponent(source.deliveryNoteId)}`}>
+                  {source.deliveryNoteNumber ?? "a delivery note"}
+                </Link>
+                : it had {qty(source.deliveryNoteQty)} for {source.salesOrderNumber ?? "the order"}, which is now {qty(source.orderQty)}.
+                The order was cut after loading, so the difference is on the truck.
+              </p>
+            ))}
+            {open === line.productId && stores ? (
+              <AccountForm
+                note={note}
+                line={line}
+                stores={stores}
+                onCancel={() => setOpen(null)}
+                onDone={async () => {
+                  setOpen(null);
+                  await onChanged();
+                }}
+              />
+            ) : null}
+          </div>
+        ))}
+        {history.length ? (
+          <div className="space-y-1">
+            <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Recorded</p>
+            <ul className="divide-y rounded-md border text-sm">
+              {history.map((entry) => (
+                <li key={entry.id} className="space-y-0.5 px-3 py-2">
+                  <p>
+                    <span className="font-medium">{qty(entry.quantity)} {entry.unit ?? ""} {entry.name}</span>
+                    <span className="text-muted-foreground"> · {entryText(entry)}</span>
+                    {entry.transferNumber ? <span className="text-muted-foreground"> · {entry.transferNumber}</span> : null}
+                    {entry.invoiceId ? (
+                      <>
+                        <span className="text-muted-foreground"> · </span>
+                        <Link className="text-primary hover:underline" href={`/docs/invoice/${encodeURIComponent(entry.invoiceId)}`}>
+                          {entry.invoiceNumber ?? "Invoice"}
+                        </Link>
+                        {typeof entry.amount === "number" ? <span className="text-muted-foreground"> · KES {entry.amount.toFixed(2)}</span> : null}
+                      </>
+                    ) : null}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {[entry.recordedByName, when(entry.recordedAt), entry.reason].filter(Boolean).join(" · ")}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}

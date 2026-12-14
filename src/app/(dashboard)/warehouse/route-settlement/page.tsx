@@ -239,7 +239,7 @@ export default function RouteClosePage() {
               <Card>
                 <CardHeader className="pb-2">
                   <CardTitle className="text-base">Stock by product</CardTitle>
-                  <CardDescription>Loaded = delivered + returned. Gap is loaded minus issued on delivery notes.</CardDescription>
+                  <CardDescription>Loaded = delivered + returned + extra accounted for on the pick list. Gap is loaded minus issued on delivery notes minus that extra.</CardDescription>
                 </CardHeader>
                 <CardContent className="p-0">
                   <Table>
@@ -250,6 +250,7 @@ export default function RouteClosePage() {
                         <TableHead className="text-right">Delivered</TableHead>
                         <TableHead className="text-right">Returned good</TableHead>
                         <TableHead className="text-right">Returned damaged</TableHead>
+                        <TableHead className="text-right">Extra accounted for</TableHead>
                         <TableHead className="text-right">Gap</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -261,6 +262,7 @@ export default function RouteClosePage() {
                           <TableCell className="text-right tabular-nums">{line.delivered}</TableCell>
                           <TableCell className="text-right tabular-nums">{line.returnedGood}</TableCell>
                           <TableCell className="text-right tabular-nums">{line.returnedDamaged}</TableCell>
+                          <TableCell className="text-right tabular-nums">{line.accounted ?? 0}</TableCell>
                           <TableCell className={`text-right tabular-nums ${Math.abs(line.gap) >= 0.0005 ? "font-semibold text-amber-700" : ""}`}>{line.gap}</TableCell>
                         </TableRow>
                       ))}

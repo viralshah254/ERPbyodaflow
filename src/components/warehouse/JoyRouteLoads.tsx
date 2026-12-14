@@ -34,6 +34,7 @@ import {
 import { documentActionApi, printDocumentPdfApi } from "@/lib/api/documents";
 import { DocumentBusinessDateDialog } from "@/components/docs/DocumentBusinessDateDialog";
 import { JoyPrintAllInvoices } from "@/components/warehouse/JoyPrintAllInvoices";
+import { JoyTruckSurplusPanel } from "@/components/warehouse/JoyTruckSurplusPanel";
 import { useAccountingOnly } from "@/lib/api/invoice-posting";
 import { todayNairobiYmd } from "@/lib/format/nairobi-datetime";
 import { printTransferPdf } from "@/lib/api/warehouse-transfers";
@@ -2544,6 +2545,7 @@ export function JoyLoaderNote({ noteId }: { noteId: string }) {
       </div>
       {note.status !== "CANCELLED" ? <LoadProgress note={note} /> : null}
       <LoadNoteSalesReps note={note} canEdit={canLoad || canSell} onSaved={reload} />
+      <JoyTruckSurplusPanel note={note} canEdit={canLoad} onChanged={reload} />
       {note.status === "AWAITING_FINANCE" || note.status === "INVOICING" ? (
         <FinanceNoteCard note={note} canFinance={canFinance} canEdit={canLoad || canSell} onChanged={reload} />
       ) : note.status === "OPEN" || note.status === "CONFIRMED" ? (

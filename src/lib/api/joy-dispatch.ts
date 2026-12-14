@@ -265,6 +265,54 @@ export type JoyLoadNote = {
   loadedAt?: string;
   invoicedAt?: string;
   departedAt?: string;
+  /** Stock on the truck that is on no delivery note or invoice, per product. */
+  surplusLines?: JoyLoadSurplusLine[];
+  /** What was done with that extra stock. */
+  surplus?: JoyLoadSurplusEntry[];
+  /** Truck stock put back after an older order cut lowered it, with the delivery note that showed it. */
+  truckRestored?: Array<{
+    productId: string;
+    quantity: number;
+    restoredAt: string;
+    sources: Array<{ salesOrderId: string; salesOrderNumber?: string; deliveryNoteId: string; deliveryNoteNumber?: string; deliveryNoteQty: number; orderQty: number }>;
+  }>;
+};
+export type JoyLoadSurplusOutcome = "RETURNED" | "DAMAGED" | "REP_BILLED";
+export type JoyLoadSurplusLine = {
+  productId: string;
+  name: string;
+  unit?: string;
+  loadedQty: number;
+  onDocumentsQty: number;
+  accountedQty: number;
+  outstandingQty: number;
+};
+export type JoyLoadSurplusEntry = {
+  id: string;
+  productId: string;
+  name: string;
+  unit?: string;
+  quantity: number;
+  outcome: JoyLoadSurplusOutcome;
+  reason?: string;
+  warehouseId?: string;
+  warehouseName?: string;
+  transferId?: string;
+  transferNumber?: string;
+  salesRepId?: string;
+  salesRepName?: string;
+  invoiceId?: string;
+  invoiceNumber?: string;
+  amount?: number;
+  recordedBy: string;
+  recordedByName?: string;
+  recordedAt: string;
+};
+export type JoySurplusStores = {
+  returnStores: Array<{ id: string; name: string; code?: string }>;
+  damagedStores: Array<{ id: string; name: string; code?: string }>;
+  defaultReturnStoreId?: string;
+  defaultDamagedStoreId?: string;
 };
 export type JoyLoadNotes = {
   trucks: string[];
@@ -443,6 +491,25 @@ export async function generateJoyInvoices(
 export async function leaveOutJoyShortStock(id: string): Promise<JoyLoadNote> {
   requireLiveApi(LOADS);
   return apiRequest(`/api/joy-dispatch/load-notes/${encodeURIComponent(id)}/leave-out-short`, { method: "POST" });
+}
+
+/** Stores for extra truck stock: sellable stores for returns, damaged stores, and the defaults. */
+export async function fetchJoySurplusStores(): Promise<JoySurplusStores> {
+  requireLiveApi(LOADS);
+  return apiRequest("/api/joy-dispatch/surplus-stores");
+}
+
+/** Account for extra stock of one product on the truck: returned, damaged, or billed to a sales rep. */
+export async function accountForJoyLoadSurplus(
+  id: string,
+  input: {
+    productId: string;
+    reason?: string;
+    entries: Array<{ outcome: JoyLoadSurplusOutcome; quantity: number; warehouseId?: string; salesRepId?: string }>;
+  },
+): Promise<JoyLoadNote> {
+  requireLiveApi(LOADS);
+  return apiRequest(`/api/joy-dispatch/load-notes/${encodeURIComponent(id)}/surplus`, { method: "POST", body: input });
 }
 
 /** Move pick-list shortfalls from DISPATCH into the route store and post the transfer now. */
