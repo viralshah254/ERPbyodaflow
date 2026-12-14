@@ -310,7 +310,12 @@ type LoadInvoiceResult = JoyLoadNote["results"][number];
 
 /** A customer who takes the delivery note first (Naivas) has it; the invoice waits for their goods received note. */
 function awaitingGoodsReceived(row?: LoadInvoiceResult): boolean {
-  return Boolean(row?.deliveryNoteFirst && row.deliveryNoteId && !row.invoiceId);
+  return Boolean(row?.deliveryNoteFirst && row.deliveryNoteId && row.stockIssued && !row.invoiceId);
+}
+
+/** The order's documents are done once its stock left on them. One made on another screen is not enough. */
+function orderDocumentsDone(row?: LoadInvoiceResult): boolean {
+  return Boolean(row?.stockIssued && (row.invoiceId || awaitingGoodsReceived(row)));
 }
 
 function invoiceIsPosted(status?: string) {
@@ -520,9 +525,9 @@ function loadProgress(note: JoyLoadNote): ProgressStep[] {
   const packedOrders = [...new Set(note.lines.flatMap((line) =>
     line.allocations.filter((row) => row.invoiceQty > EPS).map((row) => row.salesOrderId)))];
   const notesDone = packedOrders.length > 0 && packedOrders.every((id) => results.get(id)?.deliveryNoteId);
-  const invoicesDone = packedOrders.length > 0 && packedOrders.every((id) => results.get(id)?.invoiceId || awaitingGoodsReceived(results.get(id)));
+  const invoicesDone = packedOrders.length > 0 && packedOrders.every((id) => orderDocumentsDone(results.get(id)));
   const notesMade = packedOrders.filter((id) => results.get(id)?.deliveryNoteId).length;
-  const invoicesMade = packedOrders.filter((id) => results.get(id)?.invoiceId || awaitingGoodsReceived(results.get(id))).length;
+  const invoicesMade = packedOrders.filter((id) => orderDocumentsDone(results.get(id))).length;
   const orderCount = note.salesOrderIds.length;
   return [
     { key: "orders", label: "Orders", done: true, hint: `${orderCount} order${orderCount === 1 ? "" : "s"}` },
@@ -1397,7 +1402,7 @@ function ConfirmedNoteCard({
   const packed = (orderId: string) =>
     note.lines.some((line) => line.allocations.some((row) => row.salesOrderId === orderId && row.invoiceQty > EPS));
   const pending = orders.filter((order) =>
-    packed(order.id) && !resultByOrder.get(order.id)?.invoiceId && !awaitingGoodsReceived(resultByOrder.get(order.id)));
+    packed(order.id) && !orderDocumentsDone(resultByOrder.get(order.id)));
   const pendingIds = pending.map((order) => order.id);
   const pendingKey = pendingIds.join("\0");
   /** Created invoices still open for Post & Sign (KRA / Incotex). Not orders waiting to be created. */
@@ -1752,7 +1757,7 @@ function ConfirmedNoteCard({
             {orders.map((order) => {
               const row = resultByOrder.get(order.id);
               const afterGrn = awaitingGoodsReceived(row);
-              const waiting = packed(order.id) && !row?.invoiceId && !afterGrn;
+              const waiting = packed(order.id) && !orderDocumentsDone(row);
               const selectable = showRowSelectors && (
                 selectingCreate ? waiting : invoiceNeedsSignPost(row)
               );
@@ -1880,7 +1885,7 @@ function ConfirmedNoteCard({
                         <span className="text-xs text-muted-foreground">—</span>
                       ) : waiting ? (
                         <Button size="sm" variant="outline" className="h-8 px-2" disabled={busy != null} onClick={() => createDocuments(order)}>
-                          {busy === `doc:${order.id}` ? "Working…" : row?.deliveryNoteId ? "Invoice" : "Create"}
+                          {busy === `doc:${order.id}` ? "Working…" : row?.deliveryNoteId && row.stockIssued ? "Invoice" : "Create"}
                         </Button>
                       ) : null}
                     </span>
