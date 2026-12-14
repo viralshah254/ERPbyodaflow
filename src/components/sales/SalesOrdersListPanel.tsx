@@ -105,9 +105,9 @@ function isOdaflowStyleSalesOrder(r: SalesDocRow): boolean {
   return isOdaflowSalesOrder(r);
 }
 
-/** v3: Date, route warehouse, sales rep; status / ship-to / type off by default. */
-const COLUMN_STORAGE_PREFIX = "erp.sales-order-columns.v3.";
-const DEFAULT_HIDDEN_COLUMNS = ["shipTo", "type"];
+/** v4: ship-to visible after Customer (as on invoices); type off by default. */
+const COLUMN_STORAGE_PREFIX = "erp.sales-order-columns.v4.";
+const DEFAULT_HIDDEN_COLUMNS = ["type"];
 
 function readHiddenColumns(scope: string): string[] {
   if (typeof window === "undefined") return [...DEFAULT_HIDDEN_COLUMNS];
@@ -482,6 +482,19 @@ export function SalesOrdersListPanel({
         ),
         sortValue: (r: SalesDocRow) => r.party?.trim() || null,
       },
+      {
+        id: "shipTo",
+        header: "Ship to",
+        accessor: (r: SalesDocRow) =>
+          r.shipTo?.trim() ? (
+            <span className="block max-w-[16rem] truncate" title={r.shipTo}>
+              {r.shipTo}
+            </span>
+          ) : (
+            <span className="text-muted-foreground">—</span>
+          ),
+        sortValue: (r: SalesDocRow) => r.shipTo?.trim() || null,
+      },
       ...(routeColumns
         ? [
             {
@@ -527,19 +540,6 @@ export function SalesOrdersListPanel({
         : []),
       ...(fmcg
         ? [
-            {
-              id: "shipTo",
-              header: "Ship to",
-              accessor: (r: SalesDocRow) =>
-                r.shipTo?.trim() ? (
-                  <span className="block max-w-[16rem] truncate" title={r.shipTo}>
-                    {r.shipTo}
-                  </span>
-                ) : (
-                  <span className="text-muted-foreground">—</span>
-                ),
-              sortValue: (r: SalesDocRow) => r.shipTo?.trim() || null,
-            },
             {
               id: "type",
               header: "Type",
@@ -871,9 +871,8 @@ export function SalesOrdersListPanel({
               "w-20",
               "w-24",
               "w-36",
-              ...(fmcg ? ["w-36"] : []),
+              "w-36",
               ...(routeColumns ? ["w-28", "w-32"] : []),
-              ...(fmcg ? ["w-32"] : []),
               "w-28",
               "w-24",
               "w-8",

@@ -111,6 +111,9 @@ const STATUS_OPTIONS_BY_TYPE: Partial<
   ],
 };
 
+/** Document types whose list is a dedicated panel (server filters, sort, ship to). */
+const LIST_PANEL_TYPES = new Set<string>(["sales-order", "invoice", "credit-note", "delivery-note"]);
+
 function QueueCount({ count }: { count: number }) {
   if (count <= 0) return null;
   return (
@@ -331,6 +334,8 @@ export default function DocTypeListPage() {
   const loadPage = React.useCallback(
     async (offset: number) => {
       if (!DOC_TYPES.includes(type as DocTypeKey)) return;
+      // These types load inside their own list panel.
+      if (LIST_PANEL_TYPES.has(type)) return;
       const isFirstLoad = !hasLoadedOnce.current;
       if (isFirstLoad) {
         setInitialLoading(true);
@@ -716,8 +721,10 @@ export default function DocTypeListPage() {
     );
   }
 
+  const deliveryList = type === "delivery-note";
+
   return (
-    <PageShell className={LIST_PAGE_SHELL_CLASS}>
+    <PageShell className={deliveryList ? undefined : LIST_PAGE_SHELL_CLASS}>
       <PageHeader
         title={label}
         description={
@@ -763,6 +770,15 @@ export default function DocTypeListPage() {
           </div>
         }
       />
+      {deliveryList ? (
+        <div className={LIST_PAGE_BODY_PAGINATED_CLASS}>
+          <SalesBillingListPanel
+            type="delivery-note"
+            savedViewsScope="doc-delivery-note"
+            initialStatus={statusFromUrl}
+          />
+        </div>
+      ) : (
       <div className={LIST_PAGE_BODY_CLASS}>
         <DataTableToolbar
           className="shrink-0 rounded-xl border bg-card/80 shadow-sm backdrop-blur-sm"
@@ -895,6 +911,7 @@ export default function DocTypeListPage() {
           entityLabel={`${label.toLowerCase()}s`}
         />
       </div>
+      )}
     </PageShell>
   );
 }

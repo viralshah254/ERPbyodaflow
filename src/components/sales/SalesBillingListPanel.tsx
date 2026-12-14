@@ -7,6 +7,7 @@ import { DataTableToolbar } from "@/components/ui/data-table-toolbar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SkeletonDataTable } from "@/components/ui/skeleton";
+import { StatusBadge } from "@/components/ui/status-badge";
 import { LIST_TABLE_STATIC_CLASS } from "@/components/layout/page-shell";
 import { CustomerLink } from "@/components/customers/CustomerLink";
 import { DocumentNumber } from "@/components/docs/document-number";
@@ -138,6 +139,27 @@ const CREDIT_STATUS = [
   { label: "Posted", value: "POSTED" },
 ];
 
+const DELIVERY_STATUS = [
+  { label: "All", value: "" },
+  { label: "Draft", value: "DRAFT" },
+  { label: "In transit", value: "IN_TRANSIT" },
+  { label: "Delivered", value: "DELIVERED" },
+  { label: "Invoiced", value: "CONVERTED" },
+];
+
+const DELIVERY_STATUS_LABELS: Record<string, string> = {
+  DRAFT: "Draft",
+  IN_TRANSIT: "In transit",
+  DELIVERED: "Delivered",
+  CONVERTED: "Invoiced",
+};
+
+const LABEL_BY_TYPE = {
+  invoice: "invoice",
+  "credit-note": "credit note",
+  "delivery-note": "delivery note",
+} as const;
+
 function repOptionValue(rep: { id: string; name: string }) {
   return rep.id || `name:${rep.name}`;
 }
@@ -153,7 +175,8 @@ function scrollParent(node: HTMLElement | null): HTMLElement | null {
   return null;
 }
 
-export type SalesBillingDocType = "invoice" | "credit-note";
+/** Sales documents that share this list: same columns, filters and server sort. */
+export type SalesBillingDocType = "invoice" | "credit-note" | "delivery-note";
 
 type SalesBillingListPanelProps = {
   type: SalesBillingDocType;
@@ -171,12 +194,13 @@ export function SalesBillingListPanel({
 }: SalesBillingListPanelProps) {
   const router = useRouter();
   const scope = savedViewsScope ?? `sales-${type}`;
-  const label = type === "invoice" ? "invoice" : "credit note";
+  const label = LABEL_BY_TYPE[type];
+  const isDelivery = type === "delivery-note";
   const templateId = useOrgContextStore((s) => s.templateId);
   const orgId = useAuthStore((s) => s.org?.orgId);
   const routeColumns = useOperatingProfile(orgId).routeCollectionsEnabled || isBakeryTemplate(templateId);
-  const showIcu = isFmcgOrg(templateId);
-  const statusOptions = type === "invoice" ? INVOICE_STATUS : CREDIT_STATUS;
+  const showIcu = isFmcgOrg(templateId) && !isDelivery;
+  const statusOptions = type === "invoice" ? INVOICE_STATUS : isDelivery ? DELIVERY_STATUS : CREDIT_STATUS;
   const filterStorageScope = `${scope}:${orgId ?? "anon"}`;
 
   const [search, setSearch] = React.useState("");
@@ -298,7 +322,7 @@ export function SalesBillingListPanel({
           salesRep: routeColumns ? salesRepName || undefined : undefined,
           sortBy: sort?.columnId,
           sortDir: sort?.dir,
-          source: sourceFilter || undefined,
+          source: isDelivery ? undefined : sourceFilter || undefined,
         });
         if (gen !== generation.current) return;
         setRows((current) => {
@@ -322,6 +346,7 @@ export function SalesBillingListPanel({
     [
       type,
       label,
+      isDelivery,
       documentIds,
       debouncedSearch,
       statusFilter,
@@ -547,8 +572,20 @@ export function SalesBillingListPanel({
         sortValue: (r: DocListRow) => (r.total != null ? Number(r.total) : null),
         defaultSortDir: "desc" as const,
       },
+      ...(isDelivery
+        ? [
+            {
+              id: "status",
+              header: "Status",
+              accessor: (r: DocListRow) => (
+                <StatusBadge status={r.status} label={DELIVERY_STATUS_LABELS[r.status] ?? r.status} />
+              ),
+              sortValue: (r: DocListRow) => r.status || null,
+            },
+          ]
+        : []),
     ],
-    [routeColumns, showIcu],
+    [routeColumns, showIcu, isDelivery],
   );
 
   const hiddenColumns = React.useMemo(() => new Set(hiddenColumnIds), [hiddenColumnIds]);
@@ -651,7 +688,7 @@ export function SalesBillingListPanel({
     <div className="flex flex-col gap-3">
       <DataTableToolbar
         className="shrink-0 rounded-xl border bg-card/80 shadow-sm backdrop-blur-sm"
-        searchPlaceholder="Search by number, party..."
+        searchPlaceholder={isDelivery ? "Search by number or customer" : "Search by number, party..."}
         searchValue={search}
         onSearchChange={setSearch}
         searchInputProps={{
@@ -667,13 +704,18 @@ export function SalesBillingListPanel({
             value: statusFilter,
             onChange: setStatusFilter,
           },
-          {
-            id: "source",
-            label: "Showing",
-            options: SOURCE_OPTIONS,
-            value: sourceFilter,
-            onChange: (value: string) => setSourceFilter(value === "sage" || value === "live" ? value : ""),
-          },
+          // Delivery notes have no Sage history to choose between.
+          ...(isDelivery
+            ? []
+            : [
+                {
+                  id: "source",
+                  label: "Showing",
+                  options: SOURCE_OPTIONS,
+                  value: sourceFilter,
+                  onChange: (value: string) => setSourceFilter(value === "sage" || value === "live" ? value : ""),
+                },
+              ]),
           ...(routeColumns
             ? [
                 {
@@ -790,9 +832,10 @@ export function SalesBillingListPanel({
               "w-24",
               "w-28",
               "w-36",
+              "w-36",
               ...(routeColumns ? ["w-28", "w-32"] : []),
               "w-24",
-              "w-20",
+              ...(isDelivery ? ["w-20"] : []),
             ]}
           />
         ) : (
