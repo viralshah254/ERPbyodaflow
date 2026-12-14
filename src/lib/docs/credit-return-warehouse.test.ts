@@ -31,3 +31,11 @@ it("suggests quarantine for inspect-first reasons", () => {
     stores
   )).toBe("qc");
 });
+
+it("sends an invoicing error back to the invoice's own route store", () => {
+  const withRoute = [...stores, { id: "utawala", purpose: "STORAGE", stockDisposition: "USABLE" }];
+  const reason = { code: "INVOICING_ERROR", label: "Invoicing error (finance)", action: "BACK_ON_SALE" as const, active: true };
+  expect(suggestedReturnWarehouseId(reason, withRoute, "utawala")).toBe("utawala");
+  // Without the invoice's store it falls back to a sellable store.
+  expect(suggestedReturnWarehouseId(reason, withRoute)).toBe("main");
+});

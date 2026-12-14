@@ -1,7 +1,7 @@
 "use client";
 import * as React from "react";
 import { Button } from "@/components/ui/button";
-import { patchDocumentApi } from "@/lib/api/documents";
+import { fetchDocumentDetailApi, patchDocumentApi } from "@/lib/api/documents";
 import { fetchWarehouseOptions } from "@/lib/api/lookups";
 import { fetchReturnsPolicyApi, type ReturnReason } from "@/lib/api/returns-policy";
 import { suggestedReturnWarehouseId } from "@/lib/docs/credit-return-warehouse";
@@ -15,6 +15,8 @@ export function DocumentAdjustmentEffect({ document, canEdit, onSaved }: { docum
   const [warehouses, setWarehouses] = React.useState<Array<{ id: string; label: string; purpose?: string; stockDisposition?: string }>>([]);
   const [reasons, setReasons] = React.useState<ReturnReason[]>([]);
   const [busy, setBusy] = React.useState(false);
+  /** The store the credited invoice issued from: where an invoicing-error return goes back to. */
+  const [invoiceWarehouseId, setInvoiceWarehouseId] = React.useState<string | undefined>(undefined);
   const editable = canEdit && document.status === "DRAFT" && document.stockAccountingVersion === 1;
   const supplier = document.type === "purchase-credit-note";
   const credit = document.type === "credit-note" || supplier;
@@ -33,6 +35,16 @@ export function DocumentAdjustmentEffect({ document, canEdit, onSaved }: { docum
     void fetchWarehouseOptions({ includeDisposition: true }).then(setWarehouses).catch(() => toast.error("Warehouses could not load."));
   }, [needsWarehouse, editable]);
 
+  const sourceInvoiceId = document.sourceDocument?.typeKey === "invoice" ? document.sourceDocument.id : undefined;
+  React.useEffect(() => {
+    if (supplier || !editable || !credit || !sourceInvoiceId) return;
+    let cancelled = false;
+    void fetchDocumentDetailApi("invoice", sourceInvoiceId, { include: ["core"] })
+      .then((invoice) => { if (!cancelled) setInvoiceWarehouseId(invoice?.warehouseId?.trim() || undefined); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [supplier, editable, credit, sourceInvoiceId]);
+
   React.useEffect(() => {
     if (supplier || !editable || !credit) return;
     void fetchReturnsPolicyApi()
@@ -41,6 +53,7 @@ export function DocumentAdjustmentEffect({ document, canEdit, onSaved }: { docum
         { code: "DAMAGED", label: "Damages", damaged: true, action: "NEVER_RESELL", active: true },
         { code: "NOT_ORDERED", label: "Not ordered", action: "BACK_ON_SALE", active: true },
         { code: "OVERSTOCKED", label: "Overstocked", action: "BACK_ON_SALE", active: true },
+        { code: "INVOICING_ERROR", label: "Invoicing error (finance)", action: "BACK_ON_SALE", active: true },
       ]));
   }, [supplier, editable, credit]);
 
@@ -48,13 +61,13 @@ export function DocumentAdjustmentEffect({ document, canEdit, onSaved }: { docum
     if (effect !== "PHYSICAL_RETURN" || !returnReason || !warehouses.length) return;
     const reason = reasons.find((row) => row.code === returnReason);
     if (!reason) return;
-    const suggested = suggestedReturnWarehouseId(reason, warehouses);
+    const suggested = suggestedReturnWarehouseId(reason, warehouses, invoiceWarehouseId);
     if (!suggested) return;
     if (!warehouse || warehouse === previousSuggestion.current) {
       previousSuggestion.current = suggested;
       if (warehouse !== suggested) setWarehouse(suggested);
     }
-  }, [effect, returnReason, warehouse, warehouses, reasons]);
+  }, [effect, returnReason, warehouse, warehouses, reasons, invoiceWarehouseId]);
 
   if (document.stockAccountingVersion !== 1) return <p className="text-xs font-normal text-muted-foreground">Update the connected backend to manage stock effects with return accounting.</p>;
 
@@ -69,7 +82,7 @@ export function DocumentAdjustmentEffect({ document, canEdit, onSaved }: { docum
         setEffect("PHYSICAL_RETURN");
         setReturnReason(code);
         const reason = reasons.find((row) => row.code === code);
-        const suggested = reason ? suggestedReturnWarehouseId(reason, warehouses) : "";
+        const suggested = reason ? suggestedReturnWarehouseId(reason, warehouses, invoiceWarehouseId) : "";
         if (suggested && (!warehouse || warehouse === previousSuggestion.current)) {
           previousSuggestion.current = suggested;
           setWarehouse(suggested);
@@ -94,7 +107,9 @@ export function DocumentAdjustmentEffect({ document, canEdit, onSaved }: { docum
       <option value="">Choose the {supplier ? "issuing" : "destination"} warehouse</option>
       {warehouses.map((row) => <option key={row.id} value={row.id}>{row.label}</option>)}
     </select>}
-    {effect === "PHYSICAL_RETURN" && <p className="text-xs font-normal text-muted-foreground">Stock returns into the warehouse you pick. Change the store if the suggested one is wrong.</p>}
+    {effect === "PHYSICAL_RETURN" && <p className="text-xs font-normal text-muted-foreground">{returnReason === "INVOICING_ERROR"
+      ? "Use this when the invoice was wrong but the goods are fine. Stock goes back to the store the invoice issued from, usually its route, so it can be invoiced again."
+      : "Stock returns into the warehouse you pick. Change the store if the suggested one is wrong."}</p>}
     {effect === "SUPPLIER_RETURN" && <p className="text-xs font-normal text-muted-foreground">Stock leaves at carrying cost. Any supplier price difference posts separately.</p>}
     {editable && <Button size="sm" variant="outline" disabled={busy || !effect || !physicalReady || !supplierReady} onClick={async () => {
       setBusy(true);

@@ -6,8 +6,14 @@ type WarehouseHint = {
   stockDisposition?: string;
 };
 
+/** Our own billing mistake: the goods go back to the store the invoice issued from (the route). */
+export const SAME_STORE_RETURN_REASONS = new Set(["INVOICING_ERROR"]);
+
 /** Suggest a destination store from the return reason; the user can change it. */
-export function suggestedReturnWarehouseId(reason: ReturnReason, warehouses: WarehouseHint[]): string {
+export function suggestedReturnWarehouseId(reason: ReturnReason, warehouses: WarehouseHint[], invoiceWarehouseId?: string): string {
+  if (SAME_STORE_RETURN_REASONS.has(reason.code) && invoiceWarehouseId && warehouses.some((row) => row.id === invoiceWarehouseId)) {
+    return invoiceWarehouseId;
+  }
   const disposition = (row: WarehouseHint) => (row.stockDisposition ?? "").toUpperCase();
   const purpose = (row: WarehouseHint) => (row.purpose ?? "").toUpperCase();
 
