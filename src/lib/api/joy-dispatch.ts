@@ -273,6 +273,11 @@ export type JoyLoadNote = {
   surplusLines?: JoyLoadSurplusLine[];
   /** What was done with that extra stock. */
   surplus?: JoyLoadSurplusEntry[];
+  /**
+   * Extra stock is accounted for only once every order has its signed invoice (or its delivery note, on a load
+   * that sends delivery notes first). Until then it shows, but cannot be recorded.
+   */
+  accounting?: JoyLoadAccountingReadiness;
   /** Truck stock put back after an older order cut lowered it, with the delivery note that showed it. */
   truckRestored?: Array<{
     productId: string;
@@ -281,7 +286,11 @@ export type JoyLoadNote = {
     sources: Array<{ salesOrderId: string; salesOrderNumber?: string; deliveryNoteId: string; deliveryNoteNumber?: string; deliveryNoteQty: number; orderQty: number }>;
   }>;
 };
-export type JoyLoadSurplusOutcome = "RETURNED" | "DAMAGED" | "REP_BILLED" | "REINVOICED";
+export type JoyLoadSurplusOutcome = "RETURNED" | "DAMAGED" | "REP_BILLED" | "REINVOICED" | "CUSTOMER_BILLED";
+export type JoyLoadAccountingReadiness = {
+  ready: boolean;
+  waiting: Array<{ salesOrderId: string; salesOrderNumber: string; customerName: string; needs: "SIGNED_INVOICE" | "DOCUMENTS" }>;
+};
 export type JoyLoadSurplusLine = {
   productId: string;
   name: string;
@@ -311,6 +320,14 @@ export type JoyLoadSurplusEntry = {
   invoiceId?: string;
   invoiceNumber?: string;
   amount?: number;
+  /** CUSTOMER_BILLED: the order the second invoice is for, and its first documents. */
+  salesOrderId?: string;
+  salesOrderNumber?: string;
+  customerName?: string;
+  deliveryNoteId?: string;
+  deliveryNoteNumber?: string;
+  firstInvoiceId?: string;
+  firstInvoiceNumber?: string;
   recordedBy: string;
   recordedByName?: string;
   recordedAt: string;
@@ -392,7 +409,12 @@ export type JoyLoadNoteRow = {
   salesReps: string[];
   invoiceCount: number;
   deliveryNoteCount: number;
+  /** Extra on the truck to account for now: every order has its signed invoice or delivery note. */
   extraQty: number;
+  /** Extra on the truck while orders still wait for documents. */
+  extraPendingQty?: number;
+  /** Orders still waiting for a signed invoice or delivery note. */
+  waitingOrders?: number;
   routeCloseStatus?: string;
 };
 export type JoyLoadOrderRow = {
@@ -412,6 +434,8 @@ export type JoyLoadOrderRow = {
   deliveryNoteId?: string;
   deliveryNoteNumber?: string;
   creditNoteNumber?: string;
+  /** Second invoices on this order, from extra stock on the truck. */
+  extraInvoices?: Array<{ id: string; number: string }>;
   extraQty: number;
 };
 export type JoyLoadListPage<T> = {
@@ -599,11 +623,79 @@ export async function accountForJoyLoadSurplus(
   input: {
     productId: string;
     reason?: string;
-    entries: Array<{ outcome: JoyLoadSurplusOutcome; quantity: number; warehouseId?: string; salesRepId?: string }>;
+    entries: Array<{ outcome: JoyLoadSurplusOutcome; quantity: number; warehouseId?: string; salesRepId?: string; salesOrderId?: string }>;
   },
 ): Promise<JoyLoadNote> {
   requireLiveApi(LOADS);
   return apiRequest(`/api/joy-dispatch/load-notes/${encodeURIComponent(id)}/surplus`, { method: "POST", body: input });
+}
+
+export type RouteStockMovementKind =
+  | "LOADED" | "DELIVERED" | "CREDITED" | "RETURNED" | "DAMAGED" | "REP_BILLED" | "CUSTOMER_BILLED" | "REINVOICED";
+export type RouteStockMovement = {
+  kind: RouteStockMovementKind;
+  label: string;
+  customerName?: string;
+  salesOrderNumber?: string;
+  salesRep?: string;
+  documents: Array<{ type: string; id?: string; number: string }>;
+  stockIn: number;
+  stockOut: number;
+  note?: string;
+  amount?: number;
+  recordedBy?: string;
+  recordedAt?: string;
+};
+export type RouteStockProduct = {
+  productId: string;
+  sku?: string;
+  name: string;
+  unit?: string;
+  stockIn: number;
+  stockOut: number;
+  balance: number;
+  accounted: number;
+  hasIssue: boolean;
+  movements: RouteStockMovement[];
+};
+export type RouteStockLoad = {
+  id: string;
+  number: string;
+  date?: string;
+  truck: string;
+  routeName: string;
+  stage: string;
+  salesReps: string[];
+  ready: boolean;
+  waitingOrders: number;
+  closed: boolean;
+  products: RouteStockProduct[];
+  totals: { stockIn: number; stockOut: number; balance: number; accounted: number; repBilled: number; customerBilled: number };
+};
+export type RouteStockReport = {
+  loads: RouteStockLoad[];
+  truncated: boolean;
+  facets: { routes: string[]; salesReps: string[]; products: Array<{ productId: string; sku?: string; name: string; hasIssue: boolean }> };
+};
+export type RouteStockReportQuery = {
+  from?: string;
+  to?: string;
+  route?: string;
+  salesRep?: string;
+  noteId?: string;
+  product?: string;
+  issuesOnly?: boolean;
+};
+
+/** Stock in and out of each truck, product by product: loads, deliveries, credits and what was accounted for. */
+export async function fetchRouteStockReport(query: RouteStockReportQuery): Promise<RouteStockReport> {
+  requireLiveApi(LOADS);
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    if (value === undefined || value === "" || value === false) continue;
+    params.set(key, value === true ? "1" : String(value));
+  }
+  return apiRequest(`/api/joy-dispatch/route-stock-report?${params.toString()}`);
 }
 
 /** Move pick-list shortfalls from DISPATCH into the route store and post the transfer now. */

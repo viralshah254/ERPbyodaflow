@@ -6,8 +6,8 @@ import { fetchWarehouseOptions } from "@/lib/api/lookups";
 import { fetchReturnsPolicyApi, type ReturnReason } from "@/lib/api/returns-policy";
 import { fetchJoyRouteCreditTarget, type JoyRouteCreditTarget } from "@/lib/api/joy-dispatch";
 
-/** Route invoices only: the stock goes back on the route and is accounted for on its pick list. */
-const ROUTE_ACCOUNT = "ROUTE_ACCOUNT";
+/** Route invoices: the user picks only the store; the server sets the reason from it. */
+const ROUTE_RETURN = "PHYSICAL_ROUTE";
 import { suggestedReturnWarehouseId } from "@/lib/docs/credit-return-warehouse";
 import type { DocumentDetailRecord } from "@/lib/types/documents";
 import { toast } from "sonner";
@@ -51,7 +51,7 @@ export function DocumentAdjustmentEffect({ document, canEdit, onSaved }: { docum
     return () => { cancelled = true; };
   }, [supplier, credit, sourceInvoiceId, document.id]);
   const routeOpen = Boolean(routeTarget && !routeTarget.closed);
-  const routeChosen = effect === "PHYSICAL_RETURN" && returnReason === ROUTE_ACCOUNT;
+  const routeChosen = routeOpen && effect === "PHYSICAL_RETURN";
 
   React.useEffect(() => {
     if (supplier || !editable || !credit || !sourceInvoiceId) return;
@@ -75,11 +75,11 @@ export function DocumentAdjustmentEffect({ document, canEdit, onSaved }: { docum
   }, [supplier, editable, credit]);
 
   React.useEffect(() => {
-    if (effect !== "PHYSICAL_RETURN" || !returnReason || !warehouses.length) return;
-    if (returnReason === ROUTE_ACCOUNT) {
-      if (routeTarget && warehouse !== routeTarget.routeWarehouseId) setWarehouse(routeTarget.routeWarehouseId);
+    if (routeChosen) {
+      if (!warehouse && routeTarget) setWarehouse(routeTarget.routeWarehouseId);
       return;
     }
+    if (effect !== "PHYSICAL_RETURN" || !returnReason || !warehouses.length) return;
     const reason = reasons.find((row) => row.code === returnReason);
     if (!reason) return;
     const suggested = suggestedReturnWarehouseId(reason, warehouses, invoiceWarehouseId);
@@ -88,24 +88,26 @@ export function DocumentAdjustmentEffect({ document, canEdit, onSaved }: { docum
       previousSuggestion.current = suggested;
       if (warehouse !== suggested) setWarehouse(suggested);
     }
-  }, [effect, returnReason, warehouse, warehouses, reasons, invoiceWarehouseId, routeTarget]);
+  }, [routeChosen, effect, returnReason, warehouse, warehouses, reasons, invoiceWarehouseId, routeTarget]);
 
   if (document.stockAccountingVersion !== 1) return <p className="text-xs font-normal text-muted-foreground">Update the connected backend to manage stock effects with return accounting.</p>;
 
-  const physicalReady = effect !== "PHYSICAL_RETURN" || (Boolean(returnReason) && Boolean(warehouse));
+  const physicalReady = effect !== "PHYSICAL_RETURN" || ((routeChosen || Boolean(returnReason)) && Boolean(warehouse));
   const supplierReady = effect !== "SUPPLIER_RETURN" || Boolean(warehouse);
 
   return <div className="space-y-2 text-sm">
-    <select aria-label="Adjustment stock effect" value={effect === "PHYSICAL_RETURN" && returnReason ? `PHYSICAL:${returnReason}` : effect} disabled={!editable || busy} className="h-9 w-full rounded-md border bg-background px-2 font-normal" onChange={(event) => {
+    <select aria-label="Adjustment stock effect" value={routeChosen ? ROUTE_RETURN : effect === "PHYSICAL_RETURN" && returnReason ? `PHYSICAL:${returnReason}` : effect} disabled={!editable || busy} className="h-9 w-full rounded-md border bg-background px-2 font-normal" onChange={(event) => {
       const value = event.target.value;
+      if (value === ROUTE_RETURN) {
+        setEffect("PHYSICAL_RETURN");
+        setReturnReason("");
+        if (!warehouse && routeTarget) setWarehouse(routeTarget.routeWarehouseId);
+        return;
+      }
       if (value.startsWith("PHYSICAL:")) {
         const code = value.slice("PHYSICAL:".length);
         setEffect("PHYSICAL_RETURN");
         setReturnReason(code);
-        if (code === ROUTE_ACCOUNT && routeTarget) {
-          setWarehouse(routeTarget.routeWarehouseId);
-          return;
-        }
         const reason = reasons.find((row) => row.code === code);
         const suggested = reason ? suggestedReturnWarehouseId(reason, warehouses, invoiceWarehouseId) : "";
         if (suggested && (!warehouse || warehouse === previousSuggestion.current)) {
@@ -125,23 +127,22 @@ export function DocumentAdjustmentEffect({ document, canEdit, onSaved }: { docum
           <option disabled={!document.companyAverageCosting} value="SUPPLIER_RETURN">Return goods to supplier</option>
         ) : <>
           {routeOpen ? (
-            <option disabled={!document.companyAverageCosting} value={`PHYSICAL:${ROUTE_ACCOUNT}`}>
-              Account for it on pick list {routeTarget!.number}{routeTarget!.truck ? ` (truck ${routeTarget!.truck})` : ""}: returned, damaged or billed to the rep
-            </option>
-          ) : null}
-          {reasons.filter((reason) => reason.code !== ROUTE_ACCOUNT).map((reason) => (
+            <option disabled={!document.companyAverageCosting} value={ROUTE_RETURN}>Goods came back — pick the store</option>
+          ) : reasons.filter((reason) => reason.code !== "ROUTE_ACCOUNT").map((reason) => (
             <option key={reason.code} disabled={!document.companyAverageCosting} value={`PHYSICAL:${reason.code}`}>{reason.label} — pick destination warehouse</option>
           ))}
         </>}
       </> : <option value="PRICE_INCREASE">Additional charge — no stock movement</option>}
     </select>
-    {needsWarehouse && !routeChosen && <select aria-label={supplier ? "Supplier return warehouse" : "Destination warehouse"} disabled={!editable || busy} className="h-9 w-full rounded-md border bg-background px-2 font-normal" value={warehouse} onChange={(event) => setWarehouse(event.target.value)}>
+    {needsWarehouse && <select aria-label={supplier ? "Supplier return warehouse" : "Destination warehouse"} disabled={!editable || busy} className="h-9 w-full rounded-md border bg-background px-2 font-normal" value={warehouse} onChange={(event) => setWarehouse(event.target.value)}>
       <option value="">Choose the {supplier ? "issuing" : "destination"} warehouse</option>
       {warehouses.map((row) => <option key={row.id} value={row.id}>{row.label}</option>)}
     </select>}
     {routeChosen && routeTarget && <p className="text-xs font-normal text-muted-foreground">
-      The goods go back to {routeTarget.routeWarehouseName}, the route store. When this credit note posts, pick list {routeTarget.number} shows them under
-      Extra stock on the truck for this customer, where the warehouse records whether they came back, were damaged, or are billed to the sales rep.
+      {warehouse === routeTarget.routeWarehouseId
+        ? <>Back in {routeTarget.routeWarehouseName}, the route store this invoice issued from. When this credit note posts, pick list {routeTarget.number} shows
+          the goods as extra stock on the truck, accounted for under Route loads.</>
+        : <>The goods are taken into this store directly and do not show on pick list {routeTarget.number}.</>}
     </p>}
     {effect === "PHYSICAL_RETURN" && !routeChosen && <p className="text-xs font-normal text-muted-foreground">{returnReason === "INVOICING_ERROR"
       ? "Use this when the invoice was wrong but the goods are fine. Stock goes back to the store the invoice issued from, usually its route, so it can be invoiced again."

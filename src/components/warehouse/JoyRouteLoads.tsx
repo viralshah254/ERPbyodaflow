@@ -1628,6 +1628,11 @@ function ConfirmedNoteCard({
             <Button variant="outline" size="sm" disabled={crateBusy || busy === "transfer" || busy === "print-transfer"} onClick={printList}>
               Print pick list
             </Button>
+            {note.loadedAt ? (
+              <Button variant="outline" size="sm" asChild>
+                <Link href={`/warehouse/route-pick-lists/stock-report?noteId=${encodeURIComponent(note.id)}`}>Stock movement</Link>
+              </Button>
+            ) : null}
             {canLoad && !started ? (
               <button
                 type="button"

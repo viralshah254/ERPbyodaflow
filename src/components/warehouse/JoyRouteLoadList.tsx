@@ -116,7 +116,16 @@ function noteColumns(): Array<Column<JoyLoadNoteRow>> {
       key: "extra", label: "Extra", sortable: true, className: "text-right",
       cell: (row) => row.extraQty > 0
         ? <Badge variant="outline" className="border-amber-500/60 text-amber-700 dark:text-amber-400">{row.extraQty} to account for</Badge>
-        : null,
+        : (row.extraPendingQty ?? 0) > 0
+          ? (
+            <span
+              className="text-xs text-muted-foreground"
+              title="Accounting starts when every order has its signed invoice, or its delivery note on a load that sends delivery notes first."
+            >
+              {row.extraPendingQty} extra · waiting for {row.waitingOrders} {row.waitingOrders === 1 ? "order" : "orders"}
+            </span>
+          )
+          : null,
     },
     {
       key: "open", label: "", className: "text-right",
@@ -139,7 +148,20 @@ function orderColumns(): Array<Column<JoyLoadOrderRow>> {
     { key: "shipTo", label: "Ship to", sortable: true, className: "max-w-[14rem]", cell: (row) => <span className="line-clamp-2">{row.shipTo || "—"}</span> },
     { key: "salesRep", label: "Sales rep", sortable: true, cell: (row) => row.salesRep || <span className="text-muted-foreground">—</span> },
     { key: "salesOrder", label: "Order", sortable: true, cell: (row) => doc("sales-order", row.salesOrderId, row.salesOrderNumber) },
-    { key: "invoice", label: "Invoice", sortable: true, cell: (row) => doc("invoice", row.invoiceId, row.invoiceNumber) },
+    {
+      key: "invoice", label: "Invoice", sortable: true,
+      cell: (row) => (
+        <span className="space-y-0.5">
+          {doc("invoice", row.invoiceId, row.invoiceNumber)}
+          {(row.extraInvoices ?? []).map((inv) => (
+            <span key={inv.id} className="block text-xs">
+              <Link className="text-primary hover:underline" href={`/docs/invoice/${encodeURIComponent(inv.id)}`}>{inv.number}</Link>
+              <span className="text-muted-foreground"> · second invoice</span>
+            </span>
+          ))}
+        </span>
+      ),
+    },
     { key: "deliveryNote", label: "Delivery note", sortable: true, cell: (row) => doc("delivery-note", row.deliveryNoteId, row.deliveryNoteNumber) },
     {
       key: "extra", label: "Extra", sortable: true, className: "text-right",
@@ -257,6 +279,19 @@ export function JoyRouteLoadList({ defaultSection = "trucks", title }: { default
     <section id="route-loads" className="space-y-3">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <h2 className="text-lg font-semibold">{title}</h2>
+        <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="outline" asChild>
+          <Link
+            href={`/warehouse/route-pick-lists/stock-report?${new URLSearchParams({
+              ...(query.from ? { from: query.from } : {}),
+              ...(query.to ? { to: query.to } : {}),
+              ...(query.route ? { route: query.route } : {}),
+              ...(query.salesRep ? { salesRep: query.salesRep } : {}),
+            }).toString()}`}
+          >
+            Stock movement report
+          </Link>
+        </Button>
         <div className="inline-flex rounded-md border p-0.5" role="group" aria-label="Show">
           {(["notes", "orders"] as const).map((key) => (
             <Button
@@ -269,6 +304,7 @@ export function JoyRouteLoadList({ defaultSection = "trucks", title }: { default
               {key === "notes" ? "By pick list" : "By order"}
             </Button>
           ))}
+        </div>
         </div>
       </div>
 

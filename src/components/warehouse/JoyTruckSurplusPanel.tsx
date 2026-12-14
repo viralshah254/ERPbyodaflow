@@ -32,6 +32,10 @@ function entryText(entry: JoyLoadSurplusEntry) {
   if (entry.outcome === "RETURNED") return `Returned in good condition to ${entry.warehouseName ?? "a store"}`;
   if (entry.outcome === "DAMAGED") return `Damaged, moved to ${entry.warehouseName ?? "the damaged store"}`;
   if (entry.outcome === "REINVOICED") return `Invoiced again to the customer on ${entry.invoiceNumber ?? "a corrected invoice"}`;
+  if (entry.outcome === "CUSTOMER_BILLED") {
+    const against = [entry.deliveryNoteNumber, entry.firstInvoiceNumber].filter(Boolean).join(" / ");
+    return `Second invoice to ${entry.customerName ?? "the customer"}${entry.salesOrderNumber ? ` on order ${entry.salesOrderNumber}` : ""}${against ? `, against ${against}` : ""}`;
+  }
   return `Not accounted for, billed to ${entry.salesRepName ?? "the sales rep"}`;
 }
 
@@ -76,7 +80,7 @@ function CutSources({ note, productId }: { note: JoyLoadNote; productId: string 
   );
 }
 
-/** One product: how many came back good, damaged, or go on the rep's bill. */
+/** One product: how many came back good, damaged, go on the rep's bill, or are invoiced to the customer. */
 function AccountForm({
   note,
   line,
@@ -97,11 +101,22 @@ function AccountForm({
   const [damagedStore, setDamagedStore] = React.useState(stores.defaultDamagedStoreId ?? stores.damagedStores[0]?.id ?? "");
   const [billed, setBilled] = React.useState("");
   const [rep, setRep] = React.useState(reps.length === 1 ? reps[0].id : "");
+  /** Customers on this load with the product: a later goods received note can show they took it after all. */
+  const orders = React.useMemo(() => {
+    const rows = note.lines.find((row) => row.productId === line.productId)?.allocations ?? [];
+    const seen = new Map<string, (typeof rows)[number]>();
+    for (const row of rows) if (!seen.has(row.salesOrderId)) seen.set(row.salesOrderId, row);
+    return [...seen.values()];
+  }, [note.lines, line.productId]);
+  const [customerQty, setCustomerQty] = React.useState("");
+  const [order, setOrder] = React.useState(
+    () => orders.find((row) => (row.truckCutQty ?? 0) > 0)?.salesOrderId ?? (orders.length === 1 ? orders[0].salesOrderId : ""),
+  );
   const [reason, setReason] = React.useState("");
   const [busy, setBusy] = React.useState(false);
 
-  const amounts = { good: num(good), damaged: num(damaged), billed: num(billed) };
-  const total = amounts.good + amounts.damaged + amounts.billed;
+  const amounts = { good: num(good), damaged: num(damaged), billed: num(billed), customer: num(customerQty) };
+  const total = amounts.good + amounts.damaged + amounts.billed + amounts.customer;
   const left = Math.round((line.outstandingQty - total) * 10000) / 10000;
   const invalid = Object.values(amounts).some((n) => Number.isNaN(n) || n < 0);
   const problem = invalid
@@ -116,7 +131,9 @@ function AccountForm({
             ? "Set up a damaged-goods store first (Inventory → Stores → mark as Damaged)."
             : amounts.billed > 0 && !rep
               ? reps.length ? "Choose the sales rep to bill." : "Add the sales rep to this load before billing them."
-              : null;
+              : amounts.customer > 0 && !order
+                ? "Choose the customer order to invoice."
+                : null;
 
   async function save() {
     if (problem) return;
@@ -129,6 +146,7 @@ function AccountForm({
           ...(amounts.good > 0 ? [{ outcome: "RETURNED" as const, quantity: amounts.good, warehouseId: goodStore }] : []),
           ...(amounts.damaged > 0 ? [{ outcome: "DAMAGED" as const, quantity: amounts.damaged, warehouseId: damagedStore }] : []),
           ...(amounts.billed > 0 ? [{ outcome: "REP_BILLED" as const, quantity: amounts.billed, salesRepId: rep }] : []),
+          ...(amounts.customer > 0 ? [{ outcome: "CUSTOMER_BILLED" as const, quantity: amounts.customer, salesOrderId: order }] : []),
         ],
       });
       toast.success(`${line.name}: ${qty(total)} accounted for.`);
@@ -182,10 +200,28 @@ function AccountForm({
             {reps.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
           </select>
         </div>
+
+        <div className="space-y-1">
+          <Label htmlFor={`customer-${line.productId}`}>Customer took it</Label>
+          <Input id={`customer-${line.productId}`} inputMode="decimal" placeholder="0" value={customerQty} onChange={(e) => setCustomerQty(e.target.value)} />
+        </div>
+        <div className="space-y-1">
+          <Label htmlFor={`order-${line.productId}`}>Second invoice to</Label>
+          <select id={`order-${line.productId}`} className={SELECT} value={order} onChange={(e) => setOrder(e.target.value)}>
+            <option value="">Choose the customer order</option>
+            {orders.map((row) => (
+              <option key={row.salesOrderId} value={row.salesOrderId}>
+                {row.customerName}{row.shipTo ? ` · ${row.shipTo}` : ""} · {row.salesOrderNumber}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
       <p className="text-xs text-muted-foreground">
         Good stock moves out of {note.routeWarehouseName} by transfer. Damaged stock goes to the damaged-goods store.
         What is not accounted for becomes an invoice to the sales rep at the customer&apos;s price, for them to pay.
+        When the customer did take it (for example a second goods received note against the delivery note), it goes on a
+        second invoice to that customer at their order&apos;s price. Their first invoice stays as it is.
       </p>
       <div className="space-y-1">
         <Label htmlFor={`reason-${line.productId}`}>What happened (optional)</Label>
@@ -234,9 +270,11 @@ export function JoyTruckSurplusPanel({ note, canEdit, onChanged }: { note: JoyLo
 
   if (!lines.length && !history.length) return null;
   const outstanding = lines.filter((line) => line.outstandingQty > 0);
+  const waiting = note.accounting && !note.accounting.ready ? note.accounting.waiting : [];
+  const blocked = waiting.length > 0;
 
   return (
-    <Card className={outstanding.length ? "border-amber-500/60" : undefined}>
+    <Card className={outstanding.length && !blocked ? "border-amber-500/60" : undefined}>
       <CardHeader className="pb-2">
         <CardTitle className="text-base">Extra stock on the truck</CardTitle>
         <p className="text-sm text-muted-foreground">
@@ -244,6 +282,23 @@ export function JoyTruckSurplusPanel({ note, canEdit, onChanged }: { note: JoyLo
             ? "More is on the truck than its delivery notes and invoices take out (an order cut, or a credit note sending goods back). Record what happened to it."
             : "Everything that went on the truck is on a document or accounted for."}
         </p>
+        {outstanding.length && blocked ? (
+          <div className="rounded-md border bg-muted/40 px-3 py-2 text-sm" role="status">
+            <p className="font-medium">
+              Accounting starts when every order has its signed invoice{note.documentPlan === "delivery_note" ? " or delivery note" : ""}.
+              {" "}Waiting for {waiting.length} {waiting.length === 1 ? "order" : "orders"}:
+            </p>
+            <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
+              {waiting.slice(0, 12).map((row) => (
+                <li key={row.salesOrderId}>
+                  <span className="text-foreground">{row.customerName}</span> · {row.salesOrderNumber} ·{" "}
+                  {row.needs === "SIGNED_INVOICE" ? "invoice not signed yet" : "no invoice or delivery note yet"}
+                </li>
+              ))}
+              {waiting.length > 12 ? <li>and {waiting.length - 12} more</li> : null}
+            </ul>
+          </div>
+        ) : null}
       </CardHeader>
       <CardContent className="space-y-4">
         {outstanding.map((line) => (
@@ -257,11 +312,11 @@ export function JoyTruckSurplusPanel({ note, canEdit, onChanged }: { note: JoyLo
                   {(line.creditedQty ?? 0) > 0 ? `, ${qty(line.creditedQty!)} credited back` : ""}
                   {line.accountedQty > 0 ? `, ${qty(line.accountedQty)} accounted for` : ""}
                 </span>{" "}
-                <span className="font-medium text-amber-700 dark:text-amber-400">
-                  {qty(line.outstandingQty)} {line.unit ?? ""} to account for
+                <span className={blocked ? "font-medium text-muted-foreground" : "font-medium text-amber-700 dark:text-amber-400"}>
+                  {qty(line.outstandingQty)} {line.unit ?? ""} {blocked ? "extra" : "to account for"}
                 </span>
               </p>
-              {canEdit && open !== line.productId ? (
+              {canEdit && !blocked && open !== line.productId ? (
                 <Button size="sm" variant="outline" onClick={() => void start(line.productId)}>Account for it</Button>
               ) : null}
             </div>

@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { DocumentLineProductDescription } from "@/components/docs/DocumentLineProductDescription";
 import { fetchWarehouseOptions, type LookupOption } from "@/lib/api/lookups";
 import { fetchReturnsPolicyApi, type ReturnReason } from "@/lib/api/returns-policy";
+import { fetchJoyRouteCreditTarget, type JoyRouteCreditTarget } from "@/lib/api/joy-dispatch";
 import { creditQuantityPreview } from "@/lib/docs/credit-quantity-preview";
 import { suggestedReturnWarehouseId } from "@/lib/docs/credit-return-warehouse";
 import { deliveryLinePrimaryLabel } from "@/lib/documents/format-delivery-line";
@@ -48,8 +49,20 @@ export function CreditNoteEditor({
   const [warehouses, setWarehouses] = React.useState<LookupOption[]>([]);
   const [warehouseError, setWarehouseError] = React.useState(false);
   const [reasons, setReasons] = React.useState<ReturnReason[]>([]);
+  /** The open pick list of the credited invoice. Route credits ask only for the store, not a reason. */
+  const [routeTarget, setRouteTarget] = React.useState<JoyRouteCreditTarget | null>(null);
+  const sourceInvoiceId = source?.typeKey === "invoice" ? source.id : undefined;
+  React.useEffect(() => {
+    if (supplier || !sourceInvoiceId) return;
+    let active = true;
+    void fetchJoyRouteCreditTarget(document.id)
+      .then((target) => { if (active) setRouteTarget(target && !target.closed ? target : null); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [supplier, sourceInvoiceId, document.id]);
+  const routeMode = Boolean(routeTarget) && document.stockAccountingVersion === 1;
   const needsWarehouse = effect === "SUPPLIER_RETURN" || effect === "PHYSICAL_RETURN";
-  const needsReason = !supplier && effect === "PHYSICAL_RETURN";
+  const needsReason = !supplier && !routeMode && effect === "PHYSICAL_RETURN";
   const physicalSelected = !supplier && effect === "PHYSICAL_RETURN";
   const orderedLines = React.useMemo(
     () =>
@@ -104,8 +117,14 @@ export function CreditNoteEditor({
     }
   };
 
+  // Route credit: the goods go back to the route store the invoice issued from unless the user picks another.
   React.useEffect(() => {
-    if (!physicalSelected || !returnReason || !warehouses.length) return;
+    if (!routeMode || !physicalSelected || warehouse || !routeTarget) return;
+    onWarehouse(routeTarget.routeWarehouseId);
+  }, [routeMode, physicalSelected, warehouse, routeTarget, onWarehouse]);
+
+  React.useEffect(() => {
+    if (routeMode || !physicalSelected || !returnReason || !warehouses.length) return;
     const reason = reasons.find((row) => row.code === returnReason);
     if (!reason) return;
     const suggested = suggestedReturnWarehouseId(reason, warehouses);
@@ -114,7 +133,7 @@ export function CreditNoteEditor({
       previousSuggestion.current = suggested;
       if (warehouse !== suggested) onWarehouse(suggested);
     }
-  }, [physicalSelected, returnReason, warehouse, warehouses, reasons, onWarehouse]);
+  }, [routeMode, physicalSelected, returnReason, warehouse, warehouses, reasons, onWarehouse]);
 
   const saveBlocked =
     busy ||
@@ -124,7 +143,7 @@ export function CreditNoteEditor({
     (document.stockAccountingVersion === 1 && (
       !effect ||
       (effect === "SUPPLIER_RETURN" && !warehouse) ||
-      (effect === "PHYSICAL_RETURN" && (!returnReason || !warehouse))
+      (effect === "PHYSICAL_RETURN" && ((!routeMode && !returnReason) || !warehouse))
     ));
 
   return (
@@ -175,7 +194,22 @@ export function CreditNoteEditor({
                   onChange={() => { onEffect("PRICE_DECREASE"); onReturnReason(""); onWarehouse(""); }} />
                 <span><span className="block font-medium">Price correction</span><span className="block text-xs text-muted-foreground">Adjusts the credit amount only.</span></span>
               </label>
-              {reasons.map((reason) => (
+              {routeMode ? (
+                <label className={`flex items-start gap-2 rounded-md border px-2.5 py-2 text-sm has-[:disabled]:opacity-70 ${physicalSelected ? "border-primary bg-primary/5" : ""}`}>
+                  <input type="radio" name="credit-stock-effect" className="mt-1 accent-primary"
+                    checked={physicalSelected}
+                    disabled={!document.companyAverageCosting}
+                    onChange={() => {
+                      onEffect("PHYSICAL_RETURN");
+                      onReturnReason("");
+                      if (!warehouse && routeTarget) onWarehouse(routeTarget.routeWarehouseId);
+                    }} />
+                  <span>
+                    <span className="block font-medium">Goods came back</span>
+                    <span className="block text-xs text-muted-foreground">Receives the credited goods into the store you pick.</span>
+                  </span>
+                </label>
+              ) : reasons.map((reason) => (
                 <label key={reason.code} className={`flex items-start gap-2 rounded-md border px-2.5 py-2 text-sm has-[:disabled]:opacity-70 ${physicalSelected && returnReason === reason.code ? "border-primary bg-primary/5" : ""}`}>
                   <input type="radio" name="credit-stock-effect" className="mt-1 accent-primary"
                     checked={physicalSelected && returnReason === reason.code}
@@ -203,6 +237,13 @@ export function CreditNoteEditor({
                 {warehouses.map((row) => <option key={row.id} value={row.id}>{row.label}</option>)}
               </select>
               {needsReason && !returnReason && <span className="mt-1 block text-xs text-muted-foreground">Choose a reason above, then confirm or change the warehouse.</span>}
+              {routeMode && physicalSelected && routeTarget && (
+                <span className="mt-1 block text-xs text-muted-foreground">
+                  {warehouse === routeTarget.routeWarehouseId
+                    ? <>Back in {routeTarget.routeWarehouseName}, the route store this invoice issued from. Pick list {routeTarget.number}{routeTarget.truck ? ` (truck ${routeTarget.truck})` : ""} shows it as extra stock on the truck, accounted for under Route loads.</>
+                    : <>The goods are taken into this store directly and do not show on pick list {routeTarget.number}.</>}
+                </span>
+              )}
               {warehouseError && <span className="text-xs text-destructive">Warehouses could not load.</span>}
             </label>
           )}
@@ -252,8 +293,8 @@ export function CreditNoteEditor({
         {editable && (
           <div className="flex flex-wrap items-center gap-2">
             {document.stockAccountingVersion === 1 && !effect && <p className="text-xs text-muted-foreground">Choose a stock effect to save.</p>}
-            {document.stockAccountingVersion === 1 && effect === "PHYSICAL_RETURN" && (!returnReason || !warehouse) && (
-              <p className="text-xs text-muted-foreground">Choose a reason and destination warehouse to save.</p>
+            {document.stockAccountingVersion === 1 && effect === "PHYSICAL_RETURN" && ((!routeMode && !returnReason) || !warehouse) && (
+              <p className="text-xs text-muted-foreground">{routeMode ? "Choose the store the goods went back to." : "Choose a reason and destination warehouse to save."}</p>
             )}
             <Button disabled={saveBlocked} onClick={onSave}>
               {busy ? "Saving…" : "Save credit draft"}
