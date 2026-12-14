@@ -107,6 +107,20 @@ interface AsyncSearchableSelectProps {
   id?: string;
   /** Grip bar to drag the floating panel anywhere on screen (defaults to on when floating). */
   showDragHandle?: boolean;
+  /** Drag the floating panel's right edge to make it wider (remembered across visits). Defaults to on when floating. */
+  resizable?: boolean;
+}
+
+const PANEL_WIDTH_STORAGE_KEY = "lookup:panel-width";
+
+function readStoredPanelWidth(): number | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const value = Number(window.localStorage.getItem(PANEL_WIDTH_STORAGE_KEY));
+    return Number.isFinite(value) && value >= 240 ? value : null;
+  } catch {
+    return null;
+  }
 }
 
 export function AsyncSearchableSelect({
@@ -142,6 +156,7 @@ export function AsyncSearchableSelect({
   onArrowDownWhenClosed,
   id,
   showDragHandle = floating,
+  resizable = floating,
 }: AsyncSearchableSelectProps) {
   const orgId = useAuthStore((s) => s.org?.orgId);
   // Scope recent items per org so selections from one org never bleed into another
@@ -176,6 +191,8 @@ export function AsyncSearchableSelect({
   const requestIdRef = React.useRef(0);
   /** Viewport position after the user drags the panel. Null until they move it. */
   const [dragOrigin, setDragOrigin] = React.useState<{ left: number; top: number } | null>(null);
+  /** Width the user dragged the panel to; null keeps the automatic width. */
+  const [panelWidth, setPanelWidth] = React.useState<number | null>(() => (resizable ? readStoredPanelWidth() : null));
 
   React.useEffect(() => {
     if (!open) {
@@ -550,7 +567,56 @@ export function AsyncSearchableSelect({
     beginPanelDrag(event);
   };
 
+  const beginPanelResize = React.useCallback((event: React.PointerEvent) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const panel = panelRef.current;
+    if (!panel || event.button !== 0) return;
+    const rect = panel.getBoundingClientRect();
+    const startX = event.clientX;
+    const startWidth = rect.width;
+    const margin = 8;
+    let latest = startWidth;
+    const previousCursor = document.body.style.cursor;
+    document.body.style.cursor = "ew-resize";
+    const move = (pointer: PointerEvent) => {
+      const maxWidth = Math.max(240, window.innerWidth - rect.left - margin);
+      latest = Math.round(Math.min(maxWidth, Math.max(240, startWidth + pointer.clientX - startX)));
+      setPanelWidth(latest);
+    };
+    const stop = () => {
+      document.body.style.cursor = previousCursor;
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", stop);
+      window.removeEventListener("pointercancel", stop);
+      try {
+        window.localStorage.setItem(PANEL_WIDTH_STORAGE_KEY, String(latest));
+      } catch {
+        // ignore quota / private mode
+      }
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", stop);
+    window.addEventListener("pointercancel", stop);
+  }, []);
+
+  const resetPanelWidth = React.useCallback(() => {
+    setPanelWidth(null);
+    try {
+      window.localStorage.removeItem(PANEL_WIDTH_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  }, []);
+
   const floatingPanelTop = dragOrigin?.top ?? floatingPos?.top ?? 0;
+  const floatingPanelLeft = dragOrigin?.left ?? floatingPos?.left ?? 0;
+  const floatingPanelWidth =
+    floatingPos && typeof window !== "undefined"
+      ? panelWidth != null
+        ? Math.max(240, Math.min(panelWidth, window.innerWidth - floatingPanelLeft - 8))
+        : floatingPos.width
+      : undefined;
   const floatingPanelMaxHeight =
     typeof window !== "undefined"
       ? Math.max(180, window.innerHeight - floatingPanelTop - 8)
@@ -573,6 +639,30 @@ export function AsyncSearchableSelect({
           <Icons.GripHorizontal className="h-3.5 w-3.5 shrink-0" aria-hidden />
           Drag to move
         </button>
+      ) : null}
+      {floating && resizable ? (
+        <>
+          <div
+            data-drag-handle=""
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize panel width"
+            title="Drag to widen · double-click to reset"
+            className="group absolute -right-1 top-0 z-10 flex h-full w-3 cursor-ew-resize touch-none items-center justify-center"
+            onPointerDown={beginPanelResize}
+            onDoubleClick={resetPanelWidth}
+          >
+            <span className="h-10 w-1 rounded-full bg-border transition-colors group-hover:bg-primary" />
+          </div>
+          <div
+            data-drag-handle=""
+            aria-hidden
+            title="Drag to widen"
+            className="absolute bottom-0.5 right-0.5 z-10 h-3 w-3 cursor-nwse-resize touch-none border-b-2 border-r-2 border-muted-foreground/50 rounded-br-sm"
+            onPointerDown={beginPanelResize}
+            onDoubleClick={resetPanelWidth}
+          />
+        </>
       ) : null}
       <div className="relative" data-no-drag="">
         <TableLinearProgress active={loading} className="rounded-none" />
@@ -893,8 +983,8 @@ export function AsyncSearchableSelect({
               ),
               style: {
                 top: floatingPanelTop,
-                left: dragOrigin?.left ?? floatingPos!.left,
-                width: floatingPos!.width,
+                left: floatingPanelLeft,
+                width: floatingPanelWidth,
                 maxHeight: floatingPanelMaxHeight,
               },
             }),

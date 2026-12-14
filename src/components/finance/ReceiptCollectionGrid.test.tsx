@@ -239,3 +239,33 @@ it("keeps the draft, including the batch number, in localStorage across remounts
   expect(screen.getByLabelText("Reference 1")).toHaveValue("CHQ-99");
   expect(screen.getByLabelText("Deposit 1")).toHaveValue(250);
 });
+
+// jsdom has no PointerEvent, so pointer coordinates would be dropped without this.
+if (typeof window.PointerEvent === "undefined") {
+  class TestPointerEvent extends MouseEvent {
+    pointerId: number;
+    constructor(type: string, init: PointerEventInit = {}) {
+      super(type, init);
+      this.pointerId = init.pointerId ?? 1;
+    }
+  }
+  (window as unknown as { PointerEvent: unknown }).PointerEvent = TestPointerEvent;
+}
+
+it("resizes a column by dragging its header edge and remembers the width", () => {
+  const { unmount } = render(<ReceiptCollectionGrid />);
+  const handle = screen.getByRole("separator", { name: "Resize Account column" });
+  expect(handle).toHaveAttribute("aria-valuenow", "280");
+  handle.setPointerCapture = vi.fn();
+  fireEvent.pointerDown(handle, { button: 0, clientX: 100, pointerId: 1 });
+  fireEvent.pointerMove(handle, { clientX: 220, pointerId: 1 });
+  fireEvent.pointerUp(handle, { pointerId: 1 });
+  expect(handle).toHaveAttribute("aria-valuenow", "400");
+  expect(screen.getByRole("button", { name: "Reset columns" })).toBeInTheDocument();
+  unmount();
+  render(<ReceiptCollectionGrid />);
+  const restored = screen.getByRole("separator", { name: "Resize Account column" });
+  expect(restored).toHaveAttribute("aria-valuenow", "400");
+  fireEvent.doubleClick(restored);
+  expect(restored).toHaveAttribute("aria-valuenow", "280");
+});

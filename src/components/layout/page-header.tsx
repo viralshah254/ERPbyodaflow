@@ -35,6 +35,8 @@ interface PageHeaderProps {
   className?: string;
   actionsBelow?: boolean;
   titleClassName?: string;
+  /** Live figures or status shown beside the title, inside the header. */
+  titleAddon?: React.ReactNode;
 }
 
 export function PageHeader({
@@ -50,6 +52,7 @@ export function PageHeader({
   className,
   actionsBelow = false,
   titleClassName,
+  titleAddon,
 }: PageHeaderProps) {
   const { rightPanelOpen, toggleRightPanel } = useUIStore();
   const summaryInDrawer = React.useContext(DocumentSummaryDrawer);
@@ -98,14 +101,17 @@ export function PageHeader({
         )}
       >
         <div className="min-w-0 flex-1" data-tutorial-hint="page-title">
-          <h1
-            className={cn(
-              "break-words text-lg font-semibold leading-snug tracking-tight text-foreground sm:text-xl",
-              titleClassName,
-            )}
-          >
-            {title}
-          </h1>
+          <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+            <h1
+              className={cn(
+                "break-words text-lg font-semibold leading-snug tracking-tight text-foreground sm:text-xl",
+                titleClassName,
+              )}
+            >
+              {title}
+            </h1>
+            {titleAddon}
+          </div>
           {description ? (
             <div data-page-purpose className="mt-1 max-w-3xl text-xs leading-relaxed text-muted-foreground sm:text-sm">
               {description}

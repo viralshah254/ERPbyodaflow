@@ -13,6 +13,7 @@ import {
 
 export default function PaySuppliersPage() {
   const searchParams = useSearchParams();
+  const [totalsSlot, setTotalsSlot] = React.useState<HTMLDivElement | null>(null);
   const prefill = React.useMemo<ReceiptCollectionPrefill | null>(() => {
     const partyId = searchParams.get("supplierId")?.trim();
     if (!partyId) return null;
@@ -37,6 +38,7 @@ export default function PaySuppliersPage() {
           { label: "Pay suppliers" },
         ]}
         sticky
+        titleAddon={<div ref={setTotalsSlot} />}
         showCommandHint
         actions={
           <Button variant="outline" size="sm" className="h-8" asChild>
@@ -44,7 +46,7 @@ export default function PaySuppliersPage() {
           </Button>
         }
       />
-      <ReceiptCollectionGrid payout prefill={prefill} />
+      <ReceiptCollectionGrid payout prefill={prefill} totalsSlot={totalsSlot} />
     </PageShell>
   );
 }

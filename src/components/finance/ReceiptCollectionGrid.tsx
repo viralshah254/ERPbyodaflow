@@ -2,6 +2,7 @@
 
 import { todayNairobiYmd } from "@/lib/format/nairobi-datetime";
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
 import { CircleHelp } from "lucide-react";
@@ -23,6 +24,7 @@ import { formatMoney } from "@/lib/money";
 import { useBaseCurrency } from "@/lib/org/useBaseCurrency";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
+import { ColumnResizeHandle, useResizableColumns } from "@/components/ui/resizable-columns";
 
 type ReceiptMethod = "CHEQUE" | "CASH" | "BANK_TRANSFER" | "MPESA";
 
@@ -52,6 +54,20 @@ const METHODS: Array<{ id: ReceiptMethod; label: string }> = [
 ];
 
 const today = () => todayNairobiYmd();
+
+/** Default column widths (px). Users can drag header edges to change them, Excel-style. */
+const DEFAULT_COLUMN_WIDTHS = {
+  index: 32,
+  date: 136,
+  party: 280,
+  method: 104,
+  reference: 140,
+  description: 180,
+  deposit: 120,
+  payment: 120,
+  actions: 72,
+};
+type ColumnKey = keyof typeof DEFAULT_COLUMN_WIDTHS;
 
 const cellInput = "h-7 min-h-7 rounded-sm px-1.5 text-xs";
 const cellSelect = "flex h-7 w-full rounded-sm border border-input bg-background px-1.5 text-xs";
@@ -292,7 +308,7 @@ function ReceiptLine({
   const amountCell = (side: "deposit" | "payment") => {
     const label = side === "deposit" ? "Deposit" : "Payment";
     return (
-      <TableCell className="w-28" data-col={side}>
+      <TableCell data-col={side}>
         <Input
           aria-label={`${label} ${index + 1}`}
           type="number"
@@ -319,8 +335,8 @@ function ReceiptLine({
         data-row-id={row.id}
         className={cn("[&_td]:px-1.5 [&_td]:py-0.5", row.error && "bg-destructive/5 hover:bg-destructive/10")}
       >
-        <TableCell className="w-8 text-muted-foreground tabular-nums">{index + 1}</TableCell>
-        <TableCell className="w-[8.5rem]" data-col="date">
+        <TableCell className="text-muted-foreground tabular-nums">{index + 1}</TableCell>
+        <TableCell data-col="date">
           <Input
             aria-label={`Date ${index + 1}`}
             type="date"
@@ -330,7 +346,7 @@ function ReceiptLine({
             onKeyDown={navKeyDown("date")}
           />
         </TableCell>
-        <TableCell className="min-w-[16rem]" data-col="party" title={row.customer?.label ?? undefined}>
+        <TableCell className="overflow-hidden" data-col="party" title={row.customer?.label ?? undefined}>
           <AsyncSearchableSelect
             value={row.customerId}
             onValueChange={(customerId) => {
@@ -348,10 +364,11 @@ function ReceiptLine({
             emptyMessage={payout ? "No suppliers found." : "No customers found."}
             recentStorageKey={payout ? "lookup:recent-suppliers" : "lookup:recent-customers"}
             triggerClassName="h-7 min-h-7 gap-1 px-1.5 py-0 text-xs"
+            minDropdownWidth={400}
             onArrowDownWhenClosed={() => onMove(1, "party")}
           />
         </TableCell>
-        <TableCell className="w-24" data-col="method">
+        <TableCell data-col="method">
           <select
             aria-label={`Method ${index + 1}`}
             className={cellSelect}
@@ -366,7 +383,7 @@ function ReceiptLine({
             ))}
           </select>
         </TableCell>
-        <TableCell className="w-32" data-col="reference">
+        <TableCell data-col="reference">
           <Input
             aria-label={`Reference ${index + 1}`}
             className={cellInput}
@@ -376,7 +393,7 @@ function ReceiptLine({
             onKeyDown={navKeyDown("reference")}
           />
         </TableCell>
-        <TableCell className="w-40" data-col="description">
+        <TableCell data-col="description">
           <Input
             aria-label={`Description ${index + 1}`}
             className={cellInput}
@@ -397,7 +414,7 @@ function ReceiptLine({
             {amountCell("payment")}
           </>
         )}
-        <TableCell className="w-16 text-right">
+        <TableCell className="text-right">
           <Button
             type="button"
             variant="ghost"
@@ -432,8 +449,11 @@ export type ReceiptCollectionPrefill = {
 export function ReceiptCollectionGrid({
   payout = false,
   prefill = null,
+  totalsSlot,
 }: {
   payout?: boolean;
+  /** Page header element the running totals render into; omitted → they stay in the toolbar. */
+  totalsSlot?: HTMLElement | null;
   /** Seeds the first blank line once (e.g. Pay suppliers from an open bill). */
   prefill?: ReceiptCollectionPrefill | null;
 }) {
@@ -465,11 +485,29 @@ export function ReceiptCollectionGrid({
   const [helpOpen, setHelpOpen] = React.useState(false);
   const [focusTarget, setFocusTarget] = React.useState<{ rowId: string; column: GridColumn } | null>(null);
   const gridRef = React.useRef<HTMLDivElement | null>(null);
+  const columns = useResizableColumns<ColumnKey>(
+    payout ? "erp.collect-receipts.columns.ap" : "erp.collect-receipts.columns.ar",
+    DEFAULT_COLUMN_WIDTHS
+  );
   const skipNextDraftSave = React.useRef(Boolean(restored));
 
   const partyWord = payout ? "supplier" : "customer";
   const lineWord = payout ? "payout" : "receipt";
   const primarySide: GridColumn = payout ? "payment" : "deposit";
+  const columnOrder: ColumnKey[] = payout
+    ? ["index", "date", "party", "method", "reference", "description", "payment", "deposit", "actions"]
+    : ["index", "date", "party", "method", "reference", "description", "deposit", "payment", "actions"];
+  const columnLabels: Record<ColumnKey, string> = {
+    index: "#",
+    date: "Date",
+    party: payout ? "Supplier" : "Account",
+    method: "Method",
+    reference: "Reference",
+    description: "Description",
+    deposit: "Deposit",
+    payment: "Payment",
+    actions: "",
+  };
 
   React.useEffect(() => {
     fetchBankAccountsApi()
@@ -666,7 +704,7 @@ export function ReceiptCollectionGrid({
       {/* Totals stay pinned above the grid while the lines scroll underneath. */}
       <div className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-2 rounded-md border bg-background/95 px-2 py-1.5 shadow-sm backdrop-blur supports-[backdrop-filter]:bg-background/80">
         <div className="flex min-w-0 items-center gap-1">
-          {totals}
+          {totalsSlot === undefined ? totals : totalsSlot && createPortal(totals, totalsSlot)}
           <Button
             type="button"
             variant="ghost"
@@ -677,6 +715,17 @@ export function ReceiptCollectionGrid({
             <CircleHelp className="h-3.5 w-3.5" />
             How it works
           </Button>
+          {columns.isCustomized ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 px-1.5 text-xs text-muted-foreground"
+              onClick={columns.resetAll}
+            >
+              Reset columns
+            </Button>
+          ) : null}
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-3">
           <label className="flex items-center gap-1.5">
@@ -706,27 +755,33 @@ export function ReceiptCollectionGrid({
       </div>
 
       <div ref={gridRef} className="min-h-0 flex-1 overflow-auto rounded-md border">
-        <table className="w-full min-w-[60rem] caption-bottom text-xs">
+        <table
+          className="table-fixed caption-bottom text-xs"
+          style={{ width: columns.totalWidth, minWidth: "100%" }}
+        >
+          <colgroup>
+            {columnOrder.map((key) => (
+              <col key={key} style={{ width: columns.widths[key] }} />
+            ))}
+          </colgroup>
           <TableHeader className="sticky top-0 z-10 bg-muted/95 backdrop-blur supports-[backdrop-filter]:bg-muted/80">
-            <TableRow className="hover:bg-transparent [&_th]:h-7 [&_th]:px-1.5 [&_th]:py-1 [&_th]:text-[11px] [&_th]:font-medium [&_th]:normal-case [&_th]:tracking-normal">
-              <TableHead className="w-8">#</TableHead>
-              <TableHead className="w-[8.5rem]">Date</TableHead>
-              <TableHead className="min-w-[16rem]">{payout ? "Supplier" : "Account"}</TableHead>
-              <TableHead className="w-24">Method</TableHead>
-              <TableHead className="w-32">Reference</TableHead>
-              <TableHead className="w-40">Description</TableHead>
-              {payout ? (
-                <>
-                  <TableHead className="w-28 text-right">Payment</TableHead>
-                  <TableHead className="w-28 text-right">Deposit</TableHead>
-                </>
-              ) : (
-                <>
-                  <TableHead className="w-28 text-right">Deposit</TableHead>
-                  <TableHead className="w-28 text-right">Payment</TableHead>
-                </>
-              )}
-              <TableHead className="w-16" />
+            <TableRow className="hover:bg-transparent [&_th]:relative [&_th]:h-7 [&_th]:overflow-hidden [&_th]:text-ellipsis [&_th]:whitespace-nowrap [&_th]:px-1.5 [&_th]:py-1 [&_th]:text-[11px] [&_th]:font-medium [&_th]:normal-case [&_th]:tracking-normal">
+              {columnOrder.map((key) => (
+                <TableHead
+                  key={key}
+                  className={cn((key === "deposit" || key === "payment") && "pr-3 text-right")}
+                >
+                  {columnLabels[key]}
+                  {key !== "index" && key !== "actions" ? (
+                    <ColumnResizeHandle
+                      label={columnLabels[key] || key}
+                      width={columns.widths[key]}
+                      onResize={(width) => columns.setWidth(key, width)}
+                      onReset={() => columns.resetWidth(key)}
+                    />
+                  ) : null}
+                </TableHead>
+              ))}
             </TableRow>
           </TableHeader>
           <TableBody>
