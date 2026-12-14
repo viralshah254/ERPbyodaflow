@@ -21,8 +21,7 @@ import { todayNairobiYmd } from "@/lib/format/nairobi-datetime";
 import { cn } from "@/lib/utils";
 
 const SECTIONS: Array<{ key: JoyLoadSection; label: string }> = [
-  { key: "trucks", label: "Not left yet" },
-  { key: "left", label: "Left" },
+  { key: "trucks", label: "Trucks" },
   { key: "finance", label: "Finance review" },
   { key: "extra", label: "Extra to account for" },
   { key: "all", label: "All" },

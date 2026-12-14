@@ -16,7 +16,7 @@ const page = (items: unknown[], extra: Record<string, unknown> = {}) => ({
 });
 const row = {
   id: "n66", number: "LDN-0066", date: "2026-12-14T06:00:00.000Z", createdAt: "2026-12-14T06:56:00.000Z", truck: "KDC 047G",
-  routeName: "LIMURU - LIMURU", stage: "Ready to leave", status: "INVOICED", orderCount: 14,
+  routeName: "LIMURU - LIMURU", stage: "Documents done", status: "INVOICED", orderCount: 14,
   customers: ["CLEANSHELF", "EVERGREEN MART", "NAIVAS LIMITED"], salesReps: ["ERICK KINYANJUI"], invoiceCount: 13, deliveryNoteCount: 13, extraQty: 2,
 };
 

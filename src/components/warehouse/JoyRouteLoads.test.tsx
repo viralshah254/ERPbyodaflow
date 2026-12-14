@@ -81,7 +81,6 @@ vi.mock("@/lib/api/joy-dispatch", () => ({
   leaveOutJoyShortStock: vi.fn(),
   transferJoyLoadStock: (...args: unknown[]) => api.transfer(...args),
   signPostJoyLoadInvoices: (...args: unknown[]) => api.signPost(...args),
-  markJoyLoadDeparted: vi.fn(),
   cancelJoyLoadNote: vi.fn(),
 }));
 vi.mock("@/lib/api/documents", () => ({

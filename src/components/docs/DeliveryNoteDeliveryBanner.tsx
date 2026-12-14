@@ -15,7 +15,16 @@ import {
  * For a customer who takes the delivery note first (Naivas): says whether the delivery note already went out.
  * Before that, edits are corrections. After it, edits from the goods received note leave the difference on the truck.
  */
-export function DeliveryNoteDeliveryBanner({ deliveryNoteId }: { deliveryNoteId: string }) {
+export function DeliveryNoteDeliveryBanner({
+  deliveryNoteId,
+  kind,
+  onKind,
+}: {
+  deliveryNoteId: string;
+  /** The choice for an edit before delivery: a correction, sent with the save. */
+  kind?: "GOODS_RECEIVED" | "CORRECTION";
+  onKind?: (kind: "GOODS_RECEIVED" | "CORRECTION" | undefined) => void;
+}) {
   const [state, setState] = React.useState<JoyDeliveryNoteDeliveryState | null>(null);
   const [busy, setBusy] = React.useState(false);
 
@@ -61,40 +70,65 @@ export function DeliveryNoteDeliveryBanner({ deliveryNoteId }: { deliveryNoteId:
     );
   }
 
+  const correction = kind === "CORRECTION";
   return (
-    <div className="flex flex-wrap items-center gap-3 rounded-md border bg-muted/40 px-4 py-3 text-sm">
-      <p className="min-w-[16rem] flex-1">
-        Not delivered yet (pick list {pickList}). Changes now are corrections before the truck leaves. If this delivery note
-        already went out and you are entering the goods received note, mark it delivered first so the difference is accounted for.
-      </p>
-      <Button
-        size="sm"
-        variant="outline"
-        disabled={busy}
-        onClick={async () => {
-          setBusy(true);
-          try {
-            setState(await markJoyDeliveryNoteDelivered(deliveryNoteId));
-            toast.success("Marked delivered. Now enter the goods received note quantities.");
-          } catch (error) {
-            toast.error(error instanceof Error ? error.message : "Could not mark it delivered");
-          } finally {
-            setBusy(false);
-          }
-        }}
-      >
-        {busy ? "Working…" : "Goods received note back: mark delivered"}
-      </Button>
-      <div className="basis-full text-xs text-muted-foreground">
-        Or upload it: that also marks it delivered.{" "}
-        <JoyGoodsReceivedNotes
-          noteId={state.noteId}
-          salesOrderId={state.salesOrderId}
-          files={state.goodsReceivedNotes ?? []}
-          canUpload
-          onUploaded={reload}
-        />
+    <div className="space-y-3 rounded-md border border-amber-300 bg-amber-50/60 px-4 py-3 text-sm dark:border-amber-700 dark:bg-amber-950/30">
+      <div>
+        <p className="font-medium">What is this change? Choose one before you save.</p>
+        <p className="mt-1 text-muted-foreground">
+          {state.deliveryNoteNumber ?? "This delivery note"} on pick list {pickList} is not marked delivered yet.
+        </p>
       </div>
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="What is this change">
+        <Button
+          size="sm"
+          variant="outline"
+          role="radio"
+          aria-checked={false}
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              setState(await markJoyDeliveryNoteDelivered(deliveryNoteId));
+              onKind?.(undefined);
+              toast.success("Marked delivered. Now enter the goods received note quantities.");
+            } catch (error) {
+              toast.error(error instanceof Error ? error.message : "Could not mark it delivered");
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {busy ? "Working…" : "Goods received note back (the goods reached the customer)"}
+        </Button>
+        <Button
+          size="sm"
+          variant={correction ? "default" : "outline"}
+          role="radio"
+          aria-checked={correction}
+          disabled={busy}
+          onClick={() => onKind?.(correction ? undefined : "CORRECTION")}
+        >
+          Correction: the truck has not left yet
+        </Button>
+      </div>
+      {correction ? (
+        <p className="text-xs text-muted-foreground">
+          Saved as a correction before the truck left, with your name, in the delivery note history. A cut goes back to the
+          route store and is not counted as extra. Add the reason on the last step.
+        </p>
+      ) : (
+        <div className="text-xs text-muted-foreground">
+          Have the goods received note? Upload it: that also marks the delivery note delivered.{" "}
+          <JoyGoodsReceivedNotes
+            noteId={state.noteId}
+            salesOrderId={state.salesOrderId}
+            files={state.goodsReceivedNotes ?? []}
+            canUpload
+            onUploaded={async () => { onKind?.(undefined); await reload(); }}
+          />
+        </div>
+      )}
     </div>
   );
 }

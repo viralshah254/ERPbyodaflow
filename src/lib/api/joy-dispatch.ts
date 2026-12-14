@@ -389,7 +389,7 @@ export async function fetchJoyLoadNoteDetail(
   return apiRequest(`/api/joy-dispatch/load-notes/${encodeURIComponent(id)}`);
 }
 
-export type JoyLoadSection = "trucks" | "left" | "finance" | "extra" | "all";
+export type JoyLoadSection = "trucks" | "finance" | "extra" | "all";
 export type JoyLoadListView = "notes" | "orders";
 export type JoyLoadListQuery = {
   view: JoyLoadListView;
@@ -500,7 +500,6 @@ export type JoyHandoffLoadNote = {
   status: JoyLoadNoteStatus;
   routeWarehouseId: string;
   /** Documents exist and the truck has not been marked as left. */
-  awaitingDeparture?: boolean;
 };
 
 export async function fetchJoyLoadNoteForOrder(
@@ -758,10 +757,6 @@ export async function cancelJoyLoadNote(id: string): Promise<JoyLoadNote> {
   return apiRequest(`/api/joy-dispatch/load-notes/${encodeURIComponent(id)}/cancel`, { method: "POST", body: {} });
 }
 
-export async function markJoyLoadDeparted(id: string): Promise<JoyLoadNote> {
-  requireLiveApi(LOADS);
-  return apiRequest(`/api/joy-dispatch/load-notes/${encodeURIComponent(id)}/depart`, { method: "POST", body: {} });
-}
 
 /** Opens the browser print dialog for the loader note (no file download). */
 export function printJoyLoadNotePdf(
@@ -879,6 +874,8 @@ export type JoyRouteOrderEditState = {
   deliveryNoteNumber?: string;
   invoiceId?: string;
   invoiceNumber?: string;
+  /** A delivery-note-first order (Naivas) not yet delivered: an edit must say goods received note or correction. */
+  awaitingDelivery?: boolean;
 };
 
 /** A goods received note file kept on the delivery note (first invoice) or on a second invoice. */
@@ -928,6 +925,7 @@ export type JoyDeliveryNoteDeliveryState =
       pickListNumber: string;
       salesOrderId: string;
       deliveryNoteFirst: boolean;
+      deliveryNoteNumber?: string;
       deliveredAt?: string;
       deliveredByName?: string;
       invoiceNumber?: string;

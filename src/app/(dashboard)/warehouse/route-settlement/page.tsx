@@ -173,7 +173,7 @@ export default function RouteClosePage() {
                   <TableRow>
                     <TableHead>Load</TableHead>
                     <TableHead>Route · truck</TableHead>
-                    <TableHead>Left</TableHead>
+                    <TableHead>Documents done</TableHead>
                     <TableHead>Status</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -186,7 +186,7 @@ export default function RouteClosePage() {
                     >
                       <TableCell className="font-medium">{row.number}</TableCell>
                       <TableCell>{row.routeName} · {row.truck}</TableCell>
-                      <TableCell>{row.departedAt ? formatNairobiDate(row.departedAt) : "Not yet"}</TableCell>
+                      <TableCell>{row.invoicedAt ? formatNairobiDate(row.invoicedAt) : "Not yet"}</TableCell>
                       <TableCell>{STATUS_LABEL[row.closeStatus]}</TableCell>
                     </TableRow>
                   ))}
@@ -233,7 +233,7 @@ export default function RouteClosePage() {
               </div>
 
               {figures.collections && selected && <RouteMpesaCollections key={selected} routeId={selected}
-                canCapture={figures.departed && selectedRow?.closeStatus === "OPEN"} summary={figures.collections}
+                canCapture={selectedRow?.closeStatus === "OPEN"} summary={figures.collections}
                 onRecorded={() => loadFigures(selected, handoverValid ? { cash: cashValue, mpesa: mpesaValue } : undefined)} />}
 
               <Card>

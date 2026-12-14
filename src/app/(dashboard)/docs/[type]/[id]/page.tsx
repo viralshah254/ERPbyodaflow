@@ -1560,7 +1560,7 @@ export default function DocViewPage() {
     };
   }, [odaflowApprovalOpen, needsRouteWarehouse]);
 
-  const [joyLoadNote, setJoyLoadNote] = React.useState<{ id: string; number: string; status: string; awaitingDeparture?: boolean } | null>(null);
+  const [joyLoadNote, setJoyLoadNote] = React.useState<{ id: string; number: string; status: string } | null>(null);
   const yardDeliveryId =
     type === "delivery-note" &&
     document?.id &&
@@ -4534,7 +4534,7 @@ function DynamicNextStepsPanel({
   document: DocumentDetailRecord | null;
   convertTargets: DocTypeKey[];
   linkedDeliveryNote: LinkedDocSummary | null;
-  joyLoadNote?: { id: string; number: string; status: string; awaitingDeparture?: boolean } | null;
+  joyLoadNote?: { id: string; number: string; status: string } | null;
   canCreateDeliveryNote: boolean;
   packagingMissingLines: Array<{
     productId: string;
@@ -4583,18 +4583,18 @@ function DynamicNextStepsPanel({
       steps.push({ icon: <Icons.Clock className="h-4 w-4 text-amber-500" />, text: "Awaiting manager approval" });
       } else if (status === "APPROVED" || status === "PARTIALLY_FULFILLED") {
       if (isRouteDispatchMode(document?.salesFlow?.mode) && joyLoadNote) {
-        const waitingToLeave = joyLoadNote.awaitingDeparture || joyLoadNote.status === "INVOICED";
+        const documentsDone = joyLoadNote.status === "INVOICED";
         steps.push({
           icon: <Icons.Truck className="h-4 w-4 text-blue-500" />,
-          text: waitingToLeave
-            ? `On pick list ${joyLoadNote.number}. Mark the truck as left when it goes.`
+          text: documentsDone
+            ? `On pick list ${joyLoadNote.number}. Its documents are done.`
             : joyLoadNote.status === "OPEN"
               ? `On pick list ${joyLoadNote.number}. Transfer the stock to the route store, then create this order's invoice or delivery note from the route.`
               : joyLoadNote.status === "CONFIRMED"
                 ? `Pick list ${joyLoadNote.number} is confirmed. Create this order's invoice or delivery note from the route.`
                 : `On pick list ${joyLoadNote.number}. Finance assigns the short across the orders.`,
           href: routeLoadHref(joyLoadNote.id),
-          actionLabel: waitingToLeave ? "Mark truck left" : `Open ${joyLoadNote.number}`,
+          actionLabel: `Open ${joyLoadNote.number}`,
           variant: "default",
         });
       } else if (isRouteDispatchMode(document?.salesFlow?.mode)) {

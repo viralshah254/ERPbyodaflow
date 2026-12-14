@@ -555,6 +555,8 @@ interface DocumentCreateWizardProps {
   /** When set, the wizard runs in edit mode: pre-fills from this document and PATCHes on save. */
   mode?: "create" | "edit";
   existingDocument?: DocumentDetailRecord;
+  /** Route order for a delivery-note-first customer not yet delivered: what this edit is. Sent with the save. */
+  routeDeliveryKind?: "GOODS_RECEIVED" | "CORRECTION";
 }
 
 const STEPS = [
@@ -571,6 +573,7 @@ export function DocumentCreateWizard({
   initialGrnId,
   mode = "create",
   existingDocument,
+  routeDeliveryKind,
 }: DocumentCreateWizardProps) {
   const isEditMode = mode === "edit" && !!existingDocument;
   const router = useRouter();
@@ -2498,6 +2501,7 @@ export function DocumentCreateWizard({
         ...buildDraftPayload(),
         ...(corrections ? { odaflowMappingCorrections: corrections } : {}),
         ...(deliveryNoteEdit && editReason.trim() ? { editReason: editReason.trim() } : {}),
+        ...(routeDeliveryKind ? { routeDeliveryKind } : {}),
       };
       const patched = await patchDocumentApi(type as DocTypeKey, existingDocument.id, payload);
       toast.success(`${label} updated.`);
@@ -2514,7 +2518,7 @@ export function DocumentCreateWizard({
       allowLeaveRef.current = true;
       router.push(`/docs/${type}/${existingDocument.id}`);
     },
-    [buildDraftPayload, deliveryNoteEdit, editReason, existingDocument, invoiceCopyFile, label, router, type]
+    [buildDraftPayload, deliveryNoteEdit, editReason, existingDocument, invoiceCopyFile, label, router, routeDeliveryKind, type]
   );
 
   const confirmOdaflowCorrectionReasons = React.useCallback(

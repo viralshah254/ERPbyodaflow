@@ -52,7 +52,6 @@ const ROUTE_DISPATCH_STEPS = [
   "Confirm load from DISPATCH",
   "Finance settles shorts if needed",
   "Delivery note only, or invoice and delivery note",
-  "Truck left",
 ];
 
 const OPTIONS: Array<{ key: keyof SalesDocumentFlowSettings; label: string; hint: string }> = [

@@ -23,7 +23,6 @@ import {
   fetchJoyLoadNotes,
   fetchJoyLoadNoteDetail,
   leaveOutJoyShortStock,
-  markJoyLoadDeparted,
   saveJoyCrateSizes,
   setJoyLoadCrateSizes,
   setJoyLoadSalesReps,
@@ -156,10 +155,9 @@ export function loaderNotePath(id: string): string {
 }
 
 function truckStage(note: JoyLoadNote): string {
-  if (note.departedAt) return "Left";
   if (note.status === "AWAITING_FINANCE" || note.status === "INVOICING") return "Finance review";
   if (note.status === "OPEN" || note.status === "CONFIRMED") return "Invoices & delivery notes";
-  if (note.status === "INVOICED") return "Ready to leave";
+  if (note.status === "INVOICED") return "Documents done";
   return note.status;
 }
 
@@ -198,7 +196,6 @@ type LoadMilestone = {
 function loadMilestones(note: JoyLoadNote): LoadMilestone[] {
   return [
     { key: "created", label: "Created", at: note.createdAt || note.date, icon: ClipboardList },
-    { key: "departed", label: "Left yard", at: note.departedAt, icon: Truck },
   ].filter((step): step is LoadMilestone & { at: string } => Boolean(step.at));
 }
 
@@ -539,7 +536,6 @@ function loadProgress(note: JoyLoadNote): ProgressStep[] {
           : `${invoicesMade} of ${packedOrders.length} done`
         : undefined,
     },
-    { key: "left", label: "Truck left", done: Boolean(note.departedAt), hint: formatWhenParts(note.departedAt)?.compact },
   ];
 }
 
@@ -2019,7 +2015,7 @@ function ConfirmedNoteCard({
   );
 }
 
-function ReadyToLeaveCard({ note, canLoad, onChanged }: { note: JoyLoadNote; canLoad: boolean; onChanged: () => Promise<void> }) {
+function DocumentsDoneCard({ note, canLoad, onChanged }: { note: JoyLoadNote; canLoad: boolean; onChanged: () => Promise<void> }) {
   const accountingOnly = useAccountingOnly();
   const [busy, setBusy] = React.useState<string | null>(null);
   const [postTarget, setPostTarget] = React.useState<
@@ -2116,7 +2112,7 @@ function ReadyToLeaveCard({ note, canLoad, onChanged }: { note: JoyLoadNote; can
   };
   return (
     <Card id={`note-${note.id}`}>
-      <LoadNoteHeader note={note} routeHint="Ready to leave" />
+      <LoadNoteHeader note={note} routeHint="Documents done" />
       <CardContent className="space-y-3">
         <ul className="divide-y rounded-lg border bg-background text-sm">
           {showRowSelectors ? (
@@ -2231,26 +2227,6 @@ function ReadyToLeaveCard({ note, canLoad, onChanged }: { note: JoyLoadNote; can
             <p className="text-xs text-muted-foreground">Select invoices to sign and post.</p>
           ) : null}
           <JoyPrintAllInvoices note={note} invoices={printableInvoices} disabled={busy != null} />
-          {canLoad ? (
-            <Button
-              variant={canFinance && signAllCount > 0 ? "outline" : "default"}
-              disabled={busy != null}
-              onClick={() => {
-                setBusy("leave");
-                void markJoyLoadDeparted(note.id)
-                  .then(async () => {
-                    toast.success(`${note.truck} marked as left.`);
-                    await onChanged();
-                  })
-                  .catch((error) => toast.error(errorMessage(error, "Could not mark the truck as left")))
-                  .finally(() => setBusy(null));
-              }}
-            >
-              Truck left
-            </Button>
-          ) : (
-            <p className="text-sm text-muted-foreground">Warehouse marks when the truck leaves.</p>
-          )}
         </div>
         <DocumentBusinessDateDialog
           open={postTarget != null}
@@ -2292,10 +2268,10 @@ function ReadyToLeaveCard({ note, canLoad, onChanged }: { note: JoyLoadNote; can
   );
 }
 
-function LeftTodayCard({ note }: { note: JoyLoadNote }) {
+function ClosedNoteCard({ note }: { note: JoyLoadNote }) {
   return (
     <Card id={`note-${note.id}`}>
-      <LoadNoteHeader note={note} routeHint="Left today" titleClassName="text-base" headerClassName="space-y-2 py-4" />
+      <LoadNoteHeader note={note} routeHint="Pick list" titleClassName="text-base" headerClassName="space-y-2 py-4" />
       <CardContent className="space-y-3 pb-4 text-sm">
         {note.documentPlan === "delivery_note" ? (
           <p className="text-muted-foreground">Invoices are on standby. Open a delivery note and create the invoice whenever you are ready.</p>
@@ -2420,7 +2396,7 @@ function JoyRouteLoadsInner() {
     ? [<JoyRouteLoadList key="finance" title="Loads awaiting finance" defaultSection="finance" />]
     : [];
   const leaveBlocks = !financeView
-    ? [<JoyRouteLoadList key="loads" title="Route loads" defaultSection={step === "leave" ? "left" : "trucks"} />]
+    ? [<JoyRouteLoadList key="loads" title="Route loads" defaultSection="trucks" />]
     : [];
 
   return (
@@ -2584,10 +2560,10 @@ export function JoyLoaderNote({ noteId }: { noteId: string }) {
           onChanged={reload}
           onCancelled={() => router.push("/warehouse/route-pick-lists")}
         />
-      ) : note.status === "INVOICED" && !note.departedAt ? (
-        <ReadyToLeaveCard note={note} canLoad={canLoad} onChanged={reload} />
+      ) : note.status === "INVOICED" ? (
+        <DocumentsDoneCard note={note} canLoad={canLoad} onChanged={reload} />
       ) : (
-        <LeftTodayCard note={note} />
+        <ClosedNoteCard note={note} />
       )}
     </div>
   );

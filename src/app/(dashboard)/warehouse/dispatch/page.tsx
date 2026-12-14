@@ -118,7 +118,7 @@ export default function WarehouseDispatchPage() {
       .then((flow) => {
         if (cancelled) return;
         if (isRouteDispatchMode(flow.mode)) {
-          router.replace("/warehouse/route-pick-lists?step=leave");
+          router.replace("/warehouse/route-pick-lists");
           return;
         }
         setJoyRedirecting(false);

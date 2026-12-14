@@ -49,6 +49,8 @@ export default function DocEditPage() {
   const [document, setDocument] = React.useState<DocumentDetailRecord | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [routeEdit, setRouteEdit] = React.useState<JoyRouteOrderEditState | null>(null);
+  /** Naivas-type delivery note not yet delivered: this edit is a correction before the truck left. */
+  const [routeDeliveryKind, setRouteDeliveryKind] = React.useState<"GOODS_RECEIVED" | "CORRECTION" | undefined>();
 
   React.useEffect(() => {
     let cancelled = false;
@@ -172,7 +174,13 @@ export default function DocEditPage() {
                 pdfPreviewDefaultExpanded={false}
               />
             ) : null}
-            {type === "delivery-note" ? <DeliveryNoteDeliveryBanner deliveryNoteId={document.id} /> : null}
+            {type === "delivery-note" || routeEdit?.deliveryNoteId ? (
+              <DeliveryNoteDeliveryBanner
+                deliveryNoteId={type === "delivery-note" ? document.id : routeEdit!.deliveryNoteId!}
+                kind={routeDeliveryKind}
+                onKind={setRouteDeliveryKind}
+              />
+            ) : null}
             {type === "delivery-note" && document.status === "DRAFT" ? (
               <DeliveryNoteWarehousePanel
                 documentId={document.id}
@@ -183,7 +191,7 @@ export default function DocEditPage() {
                 onUpdated={refreshDocument}
               />
             ) : null}
-            <DocumentCreateWizard type={type} mode="edit" existingDocument={document} />
+            <DocumentCreateWizard type={type} mode="edit" existingDocument={document} routeDeliveryKind={routeDeliveryKind} />
           </>
         ) : (
           <div className="flex flex-col items-center justify-center py-24 gap-2 text-muted-foreground">

@@ -392,6 +392,8 @@ export type DocumentDraftPayload = {
   odaflowMappingCorrections?: import("@/lib/odaflow-mapping-corrections").OdaflowMappingCorrectionsPayload;
   /** Delivery note edits: why the note changed. */
   editReason?: string;
+  /** Naivas-type route order not yet delivered: the change is from the goods received note, or a correction. */
+  routeDeliveryKind?: "GOODS_RECEIVED" | "CORRECTION";
 };
 
 export type PurchaseOrderLookupOption = {
