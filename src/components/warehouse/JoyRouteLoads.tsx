@@ -2396,7 +2396,7 @@ function JoyRouteLoadsInner() {
     ? [<JoyRouteLoadList key="finance" title="Loads awaiting finance" defaultSection="finance" />]
     : [];
   const leaveBlocks = !financeView
-    ? [<JoyRouteLoadList key="loads" title="Route loads" defaultSection="trucks" />]
+    ? [<JoyRouteLoadList key="loads" title="Route loads" defaultSection="all" />]
     : [];
 
   return (

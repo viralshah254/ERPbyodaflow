@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import {
   searchJoyLoadNotes,
   type JoyLoadListPage,
@@ -21,13 +22,19 @@ import { todayNairobiYmd } from "@/lib/format/nairobi-datetime";
 import { cn } from "@/lib/utils";
 
 const SECTIONS: Array<{ key: JoyLoadSection; label: string }> = [
-  { key: "trucks", label: "Trucks" },
+  { key: "all", label: "All" },
   { key: "finance", label: "Finance review" },
   { key: "extra", label: "Extra to account for" },
-  { key: "all", label: "All" },
+  { key: "trucks", label: "Not cancelled" },
 ];
 const PAGE_SIZES = [25, 50, 100];
 const SELECT = "h-9 rounded-md border bg-background px-2 text-sm";
+
+/** Filter choices from the list's facets, keeping the chosen one even when this page no longer has it. */
+function facetOptions(names: string[], chosen: string | undefined, label: (name: string) => string) {
+  const all = chosen && !names.includes(chosen) ? [...names, chosen] : names;
+  return all.map((name) => ({ id: name, label: label(name), keywords: name }));
+}
 
 function shiftYmd(ymd: string, days: number) {
   const date = new Date(`${ymd}T12:00:00Z`);
@@ -83,15 +90,6 @@ function noteColumns(): Array<Column<JoyLoadNoteRow>> {
     },
     { key: "truck", label: "Truck", sortable: true, cell: (row) => <span className="font-mono tracking-wide">{row.truck}</span> },
     { key: "route", label: "Route", sortable: true, cell: (row) => placeLabel(row.routeName) },
-    {
-      key: "customer", label: "Customers", sortable: true, className: "max-w-[16rem]",
-      cell: (row) => (
-        <span className="line-clamp-2" title={row.customers.join(", ")}>
-          {row.customers.slice(0, 2).join(", ")}
-          {row.customers.length > 2 ? <span className="text-muted-foreground"> +{row.customers.length - 2}</span> : null}
-        </span>
-      ),
-    },
     { key: "salesRep", label: "Sales rep", sortable: true, cell: (row) => row.salesReps.join(", ") || <span className="text-muted-foreground">—</span> },
     {
       key: "orders", label: "Orders", sortable: true, className: "text-right",
@@ -212,7 +210,7 @@ function writeQuery(query: JoyLoadListQuery) {
  * Every route load by date: pick lists or the orders on them, with search, filters, sorting and pages.
  * The server does the work, so only one page is sent.
  */
-export function JoyRouteLoadList({ defaultSection = "trucks", title }: { defaultSection?: JoyLoadSection; title: string }) {
+export function JoyRouteLoadList({ defaultSection = "all", title }: { defaultSection?: JoyLoadSection; title: string }) {
   const params = useSearchParams();
   const today = React.useMemo(() => todayNairobiYmd(), []);
   const [query, setQuery] = React.useState<JoyLoadListQuery>(() =>
@@ -319,16 +317,28 @@ export function JoyRouteLoadList({ defaultSection = "trucks", title }: { default
               placeholder="Invoice, delivery note, customer, order, ship to, truck or pick list"
             />
           </div>
-          <select aria-label="Sales rep" className={SELECT} value={query.salesRep} onChange={(event) => update({ salesRep: event.target.value })}>
-            <option value="">All sales reps</option>
-            {(data?.facets.salesReps ?? []).map((name) => <option key={name} value={name}>{name}</option>)}
-            {query.salesRep && !data?.facets.salesReps.includes(query.salesRep) ? <option value={query.salesRep}>{query.salesRep}</option> : null}
-          </select>
-          <select aria-label="Route" className={SELECT} value={query.route} onChange={(event) => update({ route: event.target.value })}>
-            <option value="">All routes</option>
-            {(data?.facets.routes ?? []).map((name) => <option key={name} value={name}>{placeLabel(name)}</option>)}
-            {query.route && !data?.facets.routes.includes(query.route) ? <option value={query.route}>{placeLabel(query.route)}</option> : null}
-          </select>
+          <div className="w-full sm:w-[15rem]" aria-label="Sales rep" role="group">
+            <SearchableSelect
+              value={query.salesRep}
+              onValueChange={(value) => update({ salesRep: value })}
+              options={facetOptions(data?.facets.salesReps ?? [], query.salesRep, (name) => name)}
+              placeholder="All sales reps"
+              searchPlaceholder="Type a sales rep…"
+              emptyMessage="No sales rep matches."
+              allowClear
+            />
+          </div>
+          <div className="w-full sm:w-[15rem]" aria-label="Route" role="group">
+            <SearchableSelect
+              value={query.route}
+              onValueChange={(value) => update({ route: value })}
+              options={facetOptions(data?.facets.routes ?? [], query.route, placeLabel)}
+              placeholder="All routes"
+              searchPlaceholder="Type a route…"
+              emptyMessage="No route matches."
+              allowClear
+            />
+          </div>
           {filtersOn ? (
             <Button size="sm" variant="ghost" onClick={() => { setSearch(""); update({ q: "", salesRep: "", route: "" }); }}>
               <X className="mr-1 h-4 w-4" aria-hidden />

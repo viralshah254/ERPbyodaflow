@@ -11,7 +11,7 @@ vi.mock("@/lib/api/joy-dispatch", () => ({ searchJoyLoadNotes: (...args: unknown
 
 const page = (items: unknown[], extra: Record<string, unknown> = {}) => ({
   view: "notes", section: "trucks", sort: "date", dir: "desc", items, page: 1, pageSize: 25, pages: 3, total: 60,
-  counts: { trucks: 60, left: 4, finance: 1, extra: 2, all: 65 }, facets: { salesReps: ["ERICK KINYANJUI"], routes: ["LIMURU - LIMURU"] },
+  counts: { trucks: 60, finance: 1, extra: 2, all: 65 }, facets: { salesReps: ["ERICK KINYANJUI"], routes: ["LIMURU - LIMURU"] },
   truncated: false, ...extra,
 });
 const row = {
@@ -29,7 +29,7 @@ it("lists the last 7 days of pick lists with extra stock flagged, and pages on",
   search.mockImplementation(async (query: { page: number }) => page([row], { page: query.page }));
   render(<JoyRouteLoadList title="Route loads" />);
   expect(await screen.findByRole("link", { name: "LDN-0066" })).toHaveAttribute("href", "/warehouse/route-pick-lists/n66");
-  expect(search).toHaveBeenCalledWith(expect.objectContaining({ view: "notes", section: "trucks", from: "2026-12-08", to: "2026-12-14", page: 1, pageSize: 25 }));
+  expect(search).toHaveBeenCalledWith(expect.objectContaining({ view: "notes", section: "all", from: "2026-12-08", to: "2026-12-14", page: 1, pageSize: 25 }));
   expect(screen.getByText("2 to account for")).toBeVisible();
   expect(screen.getByRole("cell", { name: "LIMURU" })).toBeVisible();
   expect(screen.getByText("1–25 of 60 pick lists")).toBeVisible();
@@ -46,8 +46,14 @@ it("searches, sorts by a column, switches stage and shows orders", async () => {
   await userEvent.type(screen.getByRole("textbox", { name: "Search route loads" }), "DN1310");
   await waitFor(() => expect(search).toHaveBeenLastCalledWith(expect.objectContaining({ q: "DN1310", page: 1 })));
 
-  await userEvent.click(screen.getByRole("button", { name: "Customers" }));
-  await waitFor(() => expect(search).toHaveBeenLastCalledWith(expect.objectContaining({ sort: "customer", dir: "asc" })));
+  expect(screen.queryByRole("button", { name: "Customers" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Route" }));
+  await waitFor(() => expect(search).toHaveBeenLastCalledWith(expect.objectContaining({ sort: "route", dir: "asc" })));
+
+  await userEvent.click(screen.getByRole("button", { name: "All routes" }));
+  await userEvent.type(screen.getByPlaceholderText("Type a route…"), "lim");
+  await userEvent.click(screen.getByRole("button", { name: "LIMURU" }));
+  await waitFor(() => expect(search).toHaveBeenLastCalledWith(expect.objectContaining({ route: "LIMURU - LIMURU" })));
 
   await userEvent.click(screen.getByRole("button", { name: /Extra to account for/ }));
   await waitFor(() => expect(search).toHaveBeenLastCalledWith(expect.objectContaining({ section: "extra" })));
