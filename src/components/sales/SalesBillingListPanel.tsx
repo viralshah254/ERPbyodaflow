@@ -820,6 +820,8 @@ export function SalesBillingListPanel({
               salesRep: routeColumns ? salesRepName || undefined : undefined,
               ids: documentIds.length ? documentIds : undefined,
               source: sourceFilter || undefined,
+              sortBy: sort?.columnId,
+              sortDir: sort?.dir,
             },
           );
         }}

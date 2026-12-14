@@ -1243,6 +1243,9 @@ export type DocumentListExportFilters = {
   sfaIntake?: string;
   ids?: string[];
   partyId?: string;
+  /** The list's column sort, so the file has the same row order as the table. */
+  sortBy?: string;
+  sortDir?: "asc" | "desc";
 };
 
 /** Backend CSV export. Pass list filters; column visibility is ignored. */
@@ -1269,6 +1272,8 @@ export function exportDocumentListApi(
   if (filters?.partyId?.trim()) params.set("partyId", filters.partyId.trim());
   if (filters?.ids?.length) params.set("ids", filters.ids.join(","));
   if (filters?.source) params.set("source", filters.source);
+  if (filters?.sortBy?.trim()) params.set("sortBy", filters.sortBy.trim());
+  if (filters?.sortDir) params.set("sortDir", filters.sortDir);
   const qs = params.toString();
   downloadFile(`/api/documents/${type}/export${qs ? `?${qs}` : ""}`, fileName, onNotAvailable);
 }

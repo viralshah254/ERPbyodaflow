@@ -860,6 +860,8 @@ export function SalesOrdersListPanel({
               fmcg && SFA_CHANNEL_VALUES.has(channelFilter)
                 ? channelFilter
                 : undefined,
+            sortBy: sort?.columnId,
+            sortDir: sort?.dir,
           });
         }}
       />
