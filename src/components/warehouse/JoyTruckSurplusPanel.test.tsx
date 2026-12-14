@@ -37,10 +37,18 @@ it("shows the extra but waits until every order has its signed invoice", () => {
     ready: false,
     waiting: [{ salesOrderId: "so-q", salesOrderNumber: "JSB/476397", customerName: "QUICKMART", needs: "SIGNED_INVOICE" }],
   })} />);
-  expect(screen.getByText(/Accounting starts when every order has its signed invoice/)).toBeVisible();
+  expect(screen.getByText(/Accounting starts when every invoice is signed/)).toBeVisible();
   expect(screen.getByText("QUICKMART")).toBeVisible();
   expect(screen.getByText(/2\s+extra/)).toBeVisible();
   expect(screen.queryByRole("button", { name: "Account for it" })).toBeNull();
+});
+
+it("shows nothing while an order still has no invoice or delivery note: the documents are still being made", () => {
+  const { container } = render(<JoyTruckSurplusPanel canEdit onChanged={async () => {}} note={note({
+    ready: false,
+    waiting: [{ salesOrderId: "so-n", salesOrderNumber: "JSB/476399", customerName: "NAIVAS LIMITED", needs: "DOCUMENTS" }],
+  })} />);
+  expect(container).toBeEmptyDOMElement();
 });
 
 it("invoices the customer a second time for what their goods received note shows they took", async () => {

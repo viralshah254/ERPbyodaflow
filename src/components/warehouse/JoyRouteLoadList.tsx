@@ -120,9 +120,9 @@ function noteColumns(): Array<Column<JoyLoadNoteRow>> {
           ? (
             <span
               className="text-xs text-muted-foreground"
-              title="Accounting starts when every order has its signed invoice, or its delivery note on a load that sends delivery notes first."
+              title="Accounting starts when every invoice is signed. Customers who take the delivery note first need only their delivery note."
             >
-              {row.extraPendingQty} extra · waiting for {row.waitingOrders} {row.waitingOrders === 1 ? "order" : "orders"}
+              {row.extraPendingQty} extra · {row.waitingOrders} {row.waitingOrders === 1 ? "invoice" : "invoices"} to sign
             </span>
           )
           : null,

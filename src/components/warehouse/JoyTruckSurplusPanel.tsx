@@ -268,9 +268,12 @@ export function JoyTruckSurplusPanel({ note, canEdit, onChanged }: { note: JoyLo
     setOpen(productId);
   }
 
-  if (!lines.length && !history.length) return null;
-  const outstanding = lines.filter((line) => line.outstandingQty > 0);
   const waiting = note.accounting && !note.accounting.ready ? note.accounting.waiting : [];
+  // While some orders still have no invoice (or delivery note, for Naivas-type customers) the documents are
+  // still being made and the truck has not left with them: the gap is not extra stock yet, so it is not shown.
+  const documentsMissing = waiting.some((row) => row.needs === "DOCUMENTS");
+  if ((!lines.length || documentsMissing) && !history.length) return null;
+  const outstanding = documentsMissing ? [] : lines.filter((line) => line.outstandingQty > 0);
   const blocked = waiting.length > 0;
 
   return (
@@ -285,14 +288,13 @@ export function JoyTruckSurplusPanel({ note, canEdit, onChanged }: { note: JoyLo
         {outstanding.length && blocked ? (
           <div className="rounded-md border bg-muted/40 px-3 py-2 text-sm" role="status">
             <p className="font-medium">
-              Accounting starts when every order has its signed invoice (or delivery note, for customers who take the delivery note first).
-              {" "}Waiting for {waiting.length} {waiting.length === 1 ? "order" : "orders"}:
+              Accounting starts when every invoice is signed. Waiting for {waiting.length} {waiting.length === 1 ? "invoice" : "invoices"}:
             </p>
             <ul className="mt-1 space-y-0.5 text-xs text-muted-foreground">
               {waiting.slice(0, 12).map((row) => (
                 <li key={row.salesOrderId}>
                   <span className="text-foreground">{row.customerName}</span> · {row.salesOrderNumber} ·{" "}
-                  {row.needs === "SIGNED_INVOICE" ? "invoice not signed yet" : "no invoice or delivery note yet"}
+                  invoice not signed yet
                 </li>
               ))}
               {waiting.length > 12 ? <li>and {waiting.length - 12} more</li> : null}
