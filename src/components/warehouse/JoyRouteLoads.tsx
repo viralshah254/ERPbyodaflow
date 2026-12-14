@@ -335,7 +335,8 @@ function invoiceIsPrintable(row?: LoadInvoiceResult) {
 function invoiceNeedsSignPost(row?: LoadInvoiceResult) {
   if (!row?.invoiceId) return false;
   if (invoiceIsSigned(row) || invoiceIsPosted(row.invoiceStatus)) return false;
-  return true;
+  // Signed only once its stock left the route store (Create). Until then the invoice is a draft you can still edit.
+  return Boolean(row.stockIssued);
 }
 
 /** Post & Sign column: Signed when ICU signed, else a post action while the invoice is still open. */
@@ -358,6 +359,13 @@ function InvoiceSignColumn({
   }
   if (invoiceIsPosted(row.invoiceStatus)) {
     return <span className="w-[7.5rem] shrink-0 text-xs text-muted-foreground">Posted</span>;
+  }
+  if (!row.stockIssued) {
+    return (
+      <span className="w-[7.5rem] shrink-0 text-xs text-muted-foreground" title="Sign after Create issues the stock. The invoice can still be edited.">
+        Sign after Create
+      </span>
+    );
   }
   return (
     <Button
@@ -1870,7 +1878,8 @@ function ConfirmedNoteCard({
                       noteId={note.id}
                       salesOrderId={order.id}
                       files={note.goodsReceivedNotes ?? []}
-                      canUpload={canLoad || canFinance || canEditOrders}
+                      // Uploaded where the change is made: the Naivas delivery note or sales order edit. Here it is only listed.
+                      canUpload={false}
                       onUploaded={onChanged}
                     />
                   ) : null}

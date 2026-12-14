@@ -697,8 +697,8 @@ it("signs and posts every open invoice on the pick list in one step", async () =
       ],
     }],
     results: [
-      { salesOrderId: "so-1", invoiceId: "inv-1", invoiceNumber: "INV-1", invoiceStatus: "DRAFT", invoiceDate: "2026-12-13" },
-      { salesOrderId: "so-2", invoiceId: "inv-2", invoiceNumber: "INV-2", invoiceStatus: "DRAFT", invoiceDate: "2026-12-13" },
+      { salesOrderId: "so-1", invoiceId: "inv-1", invoiceNumber: "INV-1", stockIssued: true, invoiceStatus: "DRAFT", invoiceDate: "2026-12-13" },
+      { salesOrderId: "so-2", invoiceId: "inv-2", invoiceNumber: "INV-2", stockIssued: true, invoiceStatus: "DRAFT", invoiceDate: "2026-12-13" },
     ],
   }];
   render(<JoyLoaderNote noteId="n-sign" />);
