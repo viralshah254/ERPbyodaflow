@@ -930,6 +930,8 @@ export type JoyDeliveryNoteDeliveryState =
       deliveryNoteNumber?: string;
       deliveredAt?: string;
       deliveredByName?: string;
+      /** Create issued the stock: only then can the goods received note be recorded. */
+      stockIssued?: boolean;
       invoiceNumber?: string;
       goodsReceivedNotes?: JoyGoodsReceivedNote[];
     };

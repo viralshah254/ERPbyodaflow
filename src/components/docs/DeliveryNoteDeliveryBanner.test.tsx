@@ -22,15 +22,19 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-it("asks whether a Naivas edit is the goods received note or a correction", async () => {
+it("keeps Naivas edits normal until Create, then offers the goods received note", async () => {
   state.mockResolvedValue(waiting);
+  render(<DeliveryNoteDeliveryBanner deliveryNoteId="dn" onKind={vi.fn()} />);
+  expect(await screen.findByText(/use\s+Create on pick list/i)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /goods received note back/i })).toBeNull();
+});
+
+it("marks the delivery note delivered when the goods received note is back", async () => {
+  state.mockResolvedValue({ ...waiting, stockIssued: true });
   const onKind = vi.fn();
   render(<DeliveryNoteDeliveryBanner deliveryNoteId="dn" onKind={onKind} />);
-  await userEvent.click(await screen.findByRole("radio", { name: /correction: the truck has not left yet/i }));
-  expect(onKind).toHaveBeenCalledWith("CORRECTION");
-
-  mark.mockResolvedValue({ ...waiting, deliveredAt: "2026-12-14T08:00:00.000Z", deliveredByName: "Lucy" });
-  await userEvent.click(screen.getByRole("radio", { name: /goods received note back/i }));
+  mark.mockResolvedValue({ ...waiting, stockIssued: true, deliveredAt: "2026-12-14T08:00:00.000Z", deliveredByName: "Lucy" });
+  await userEvent.click(await screen.findByRole("button", { name: /goods received note back/i }));
   expect(mark).toHaveBeenCalledWith("dn");
   expect(await screen.findByText(/by Lucy/)).toBeTruthy();
   expect(onKind).toHaveBeenLastCalledWith(undefined);

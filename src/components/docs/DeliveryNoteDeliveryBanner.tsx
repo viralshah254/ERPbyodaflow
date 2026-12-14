@@ -12,8 +12,9 @@ import {
 } from "@/lib/api/joy-dispatch";
 
 /**
- * For a customer who takes the delivery note first (Naivas): says whether the delivery note already went out.
- * Before that, edits are corrections. After it, edits from the goods received note leave the difference on the truck.
+ * For a customer who takes the delivery note first (Naivas). Edits are normal edits until the goods received note is
+ * recorded (only after Create issued the stock). From then, edits are the goods received note: what gets invoiced, with
+ * the difference left on the truck to account for.
  */
 export function DeliveryNoteDeliveryBanner({
   deliveryNoteId,
@@ -70,21 +71,26 @@ export function DeliveryNoteDeliveryBanner({
     );
   }
 
-  const correction = kind === "CORRECTION";
-  return (
-    <div className="space-y-3 rounded-md border border-amber-300 bg-amber-50/60 px-4 py-3 text-sm dark:border-amber-700 dark:bg-amber-950/30">
-      <div>
-        <p className="font-medium">What is this change? Choose one before you save.</p>
-        <p className="mt-1 text-muted-foreground">
-          {state.deliveryNoteNumber ?? "This delivery note"} on pick list {pickList} is not marked delivered yet.
-        </p>
+  // Before the goods received note, every edit (a product removed included) is a normal edit of what the truck delivers.
+  if (!state.stockIssued) {
+    return (
+      <div className="rounded-md border border-border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
+        Edits are normal edits of {state.deliveryNoteNumber ?? "this delivery note"}. Its stock has not left the store yet: use
+        Create on pick list {pickList} first. After that, when the customer&apos;s goods received note is back, record it here.
       </div>
-      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="What is this change">
+    );
+  }
+  return (
+    <div className="space-y-2 rounded-md border border-amber-300 bg-amber-50/60 px-4 py-3 text-sm dark:border-amber-700 dark:bg-amber-950/30">
+      <p>
+        Edits are normal edits of {state.deliveryNoteNumber ?? "this delivery note"} (pick list {pickList}). When the
+        customer&apos;s goods received note is back, press the button first: the delivery note as it is now counts as
+        delivered, and your edit after it is what gets invoiced. What they did not take stays on the truck to account for.
+      </p>
+      <div className="flex flex-wrap items-center gap-2">
         <Button
           size="sm"
           variant="outline"
-          role="radio"
-          aria-checked={false}
           disabled={busy}
           onClick={async () => {
             setBusy(true);
@@ -101,34 +107,15 @@ export function DeliveryNoteDeliveryBanner({
         >
           {busy ? "Working…" : "Goods received note back (the goods reached the customer)"}
         </Button>
-        <Button
-          size="sm"
-          variant={correction ? "default" : "outline"}
-          role="radio"
-          aria-checked={correction}
-          disabled={busy}
-          onClick={() => onKind?.(correction ? undefined : "CORRECTION")}
-        >
-          Correction: the truck has not left yet
-        </Button>
+        <span className="text-xs text-muted-foreground">Or upload it, which also marks it delivered:</span>
+        <JoyGoodsReceivedNotes
+          noteId={state.noteId}
+          salesOrderId={state.salesOrderId}
+          files={state.goodsReceivedNotes ?? []}
+          canUpload
+          onUploaded={async () => { onKind?.(undefined); await reload(); }}
+        />
       </div>
-      {correction ? (
-        <p className="text-xs text-muted-foreground">
-          Saved as a correction before the truck left, with your name, in the delivery note history. A cut goes back to the
-          route store and is not counted as extra. Add the reason on the last step.
-        </p>
-      ) : (
-        <div className="text-xs text-muted-foreground">
-          Have the goods received note? Upload it: that also marks the delivery note delivered.{" "}
-          <JoyGoodsReceivedNotes
-            noteId={state.noteId}
-            salesOrderId={state.salesOrderId}
-            files={state.goodsReceivedNotes ?? []}
-            canUpload
-            onUploaded={async () => { onKind?.(undefined); await reload(); }}
-          />
-        </div>
-      )}
     </div>
   );
 }
