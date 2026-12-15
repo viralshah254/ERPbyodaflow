@@ -70,3 +70,20 @@ it("reviews partial and full credit in one draft before enabling save", async ()
   await waitFor(() => expect(screen.getByLabelText("Destination warehouse")).toHaveValue("dmg"));
   expect(save).not.toBeDisabled();
 });
+
+it("lets a draft credit change its date in place", () => {
+  const onDate = vi.fn();
+  const document: DocumentDetailRecord = {
+    id: "credit", type: "credit-note", number: "CN2", date: "2026-12-10", currency: "KES", status: "DRAFT",
+    sourceDocument: { id: "invoice", typeKey: "invoice", number: "INV2", status: "POSTED", date: "2026-12-09" },
+    lines: [], attachments: [], comments: [], approvalHistory: [], auditHistory: [],
+  };
+  render(<CreditNoteEditor document={document} partyName="Customer" quantities={{}} onQuantity={() => {}}
+    effect="" onEffect={() => {}} warehouse="" onWarehouse={() => {}} returnReason="" onReturnReason={() => {}}
+    editable busy={false} dirty={false} onSave={() => {}} formatAmount={(value) => String(value)} fmcgOrg={false}
+    onDate={onDate} />);
+  const date = screen.getByLabelText("Credit date");
+  expect(date).toHaveValue("2026-12-10");
+  fireEvent.change(date, { target: { value: "2026-12-15" } });
+  expect(onDate).toHaveBeenCalledWith("2026-12-15");
+});

@@ -66,6 +66,7 @@ import {
   searchPurchaseOrderLookupApi,
   fetchDocumentDetailApi,
   fetchDocumentListPageApi,
+  fetchEligibleCreditInvoicesApi,
   uploadDocumentAttachmentApi,
   type DocumentPostingPreviewLine,
   type PurchaseOrderLookupOption,
@@ -178,6 +179,29 @@ type FormValues = z.infer<typeof schema>;
  * (e.g. KES per 1 UGX) so `baseAmount = foreignAmount * exchangeRate`.
  * Users often think in **document per 1 base** (e.g. UGX per 1 KES); that is the inverse.
  */
+/** The invoices an existing credit note covers, as picker choices. Falls back to its source invoice. */
+function editCreditInvoiceSeed(doc: DocumentDetailRecord, baseCurrency: string): CreditInvoiceChoice[] {
+  const rows = doc.coveredInvoices?.length
+    ? doc.coveredInvoices
+    : doc.sourceDocument?.typeKey === "invoice"
+      ? [doc.sourceDocument]
+      : [];
+  return rows
+    .filter((row) => row.typeKey === "invoice" && row.id)
+    .map((row) => {
+      const total = typeof row.total === "number" && Number.isFinite(row.total) ? row.total : doc.total ?? 0;
+      return {
+        id: row.id,
+        number: row.number,
+        date: (row.date ?? "").slice(0, 10),
+        total,
+        // Until refreshed, assume the invoice still covers at least this credit.
+        remaining: Math.max(total, doc.total ?? 0),
+        currency: ("currency" in row ? String(row.currency ?? "") : "") || doc.currency || baseCurrency,
+      };
+    });
+}
+
 function storedRateFromDocPerBase(docPerBase: number): number {
   if (!Number.isFinite(docPerBase) || docPerBase <= 0) return 1;
   return 1 / docPerBase;
@@ -1368,6 +1392,42 @@ export function DocumentCreateWizard({
     deliveryNoteWarehouseDefaultAppliedRef.current = false;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isEditMode, existingDocument?.id]);
+
+  // Editing a credit note: keep the invoices it already covers instead of asking for them again.
+  React.useEffect(() => {
+    if (!bakeryCreditNotes || !isEditMode || !existingDocument) return;
+    const doc = existingDocument;
+    const seed = editCreditInvoiceSeed(doc, baseCurrency);
+    coveredPartyRef.current = doc.partyId ?? "";
+    setCoveredInvoices(seed);
+    const date = doc.date?.slice(0, 10);
+    if (!doc.partyId || !date || seed.length === 0) return;
+    let active = true;
+    // Refresh what each invoice still has room for, leaving this credit's own claim out.
+    void Promise.all(
+      seed.map((row) =>
+        fetchEligibleCreditInvoicesApi({
+          customerId: doc.partyId!,
+          date,
+          search: row.number,
+          limit: 5,
+          excludeCreditNoteId: doc.id,
+        })
+          .then((page) => page.items.find((item) => item.id === row.id) ?? null)
+          .catch(() => null),
+      ),
+    ).then((fresh) => {
+      if (!active) return;
+      setCoveredInvoices((prev) =>
+        prev.map((row) => {
+          const hit = fresh.find((item) => item?.id === row.id);
+          return hit ? { ...row, date: hit.date.slice(0, 10), total: hit.total, remaining: hit.remaining, currency: hit.currency || row.currency } : row;
+        }),
+      );
+    });
+    return () => { active = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bakeryCreditNotes, isEditMode, existingDocument?.id]);
 
   React.useEffect(() => {
     let cancelled = false;

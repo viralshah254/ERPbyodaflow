@@ -18,7 +18,7 @@ type Effect = NonNullable<DocumentDetailRecord["adjustmentEffect"]>;
 
 export function CreditNoteEditor({
   document, partyName, quantities, onQuantity, effect, onEffect, warehouse, onWarehouse,
-  returnReason, onReturnReason, editable, busy, dirty, onSave, formatAmount, fmcgOrg,
+  returnReason, onReturnReason, editable, busy, dirty, onSave, formatAmount, fmcgOrg, onDate,
 }: {
   document: DocumentDetailRecord;
   partyName: string;
@@ -36,6 +36,8 @@ export function CreditNoteEditor({
   onSave: () => void;
   formatAmount: (value: number) => string;
   fmcgOrg: boolean;
+  /** Changes the credit date. Sign and post uses the saved date. */
+  onDate?: (date: string) => void;
 }) {
   const supplier = document.type === "purchase-credit-note";
   const returnEffect: Effect = supplier ? "SUPPLIER_RETURN" : "PHYSICAL_RETURN";
@@ -165,6 +167,24 @@ export function CreditNoteEditor({
               ))}
             </p>
           ) : <span>Unlinked credit</span>}
+        </div>
+        <div>
+          <p className="text-xs text-muted-foreground">Credit date</p>
+          {editable && onDate ? (
+            <Input
+              type="date"
+              aria-label="Credit date"
+              className="h-8 w-[10.5rem]"
+              value={document.date?.slice(0, 10) ?? ""}
+              disabled={busy}
+              onChange={(event) => {
+                const next = event.target.value;
+                if (/^\d{4}-\d{2}-\d{2}$/.test(next)) onDate(next);
+              }}
+            />
+          ) : (
+            <p className="font-medium tabular-nums">{document.date?.slice(0, 10) || "—"}</p>
+          )}
         </div>
         {document.priceListName && <div><p className="text-xs text-muted-foreground">Price list</p><p className="font-medium break-words">{document.priceListName}</p></div>}
       </div>
