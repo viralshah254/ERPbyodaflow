@@ -535,7 +535,11 @@ it("lists route products by item code and turns pieces into crates", async () =>
   }];
   render(<JoyRouteLoads />);
   const table = await screen.findByRole("table", { name: "Products to pick" });
-  const rows = within(table).getAllByRole("row").slice(1);
+  const allRows = within(table).getAllByRole("row");
+  const rows = allRows.slice(1, -1);
+  const totalRow = allRows[allRows.length - 1];
+  expect(totalRow).toHaveTextContent("Total (3 lines)");
+  expect(within(totalRow).getByLabelText("Total crates")).toHaveTextContent("13");
   expect(rows.map((row) => row.textContent)).toEqual([
     expect.stringContaining("JOY LITTLE HEART"),
     expect.stringContaining("JOY ORANGE CAKE"),

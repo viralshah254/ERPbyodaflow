@@ -65,6 +65,13 @@ export function JoyCrateTable({
   onProduct?: (productId: string) => void;
 }) {
   const ordered = sortByJoySku(rows);
+  let totalPieces = 0;
+  let totalCrates = 0;
+  for (const row of ordered) {
+    totalPieces += row.pieces;
+    const packed = crateCells(row.pieces, drafts[row.productId] ?? "");
+    if (packed) totalCrates += Number(packed.crates);
+  }
   return (
     <div className="space-y-2">
       <div className="space-y-1">
@@ -142,6 +149,22 @@ export function JoyCrateTable({
               );
             })}
           </tbody>
+          {ordered.length ? (
+            <tfoot className="border-t-2 bg-muted/30 font-semibold">
+              <tr>
+                <td className="px-3 py-2" />
+                <td className="px-3 py-2">
+                  Total ({ordered.length} line{ordered.length === 1 ? "" : "s"})
+                </td>
+                <td className="px-3 py-2 text-right tabular-nums">{totalPieces.toLocaleString("en-KE")}</td>
+                <td className="px-3 py-2 text-right tabular-nums" aria-label="Total crates">
+                  {totalCrates.toLocaleString("en-KE")}
+                </td>
+                <td className="px-3 py-2" />
+                <td className="px-3 py-2" />
+              </tr>
+            </tfoot>
+          ) : null}
         </table>
       </div>
       {editable && onSaveProducts ? (
