@@ -10,6 +10,7 @@ import {
   markJoyDeliveryNoteDelivered,
   type JoyDeliveryNoteDeliveryState,
 } from "@/lib/api/joy-dispatch";
+import { undoJoyDeliveryNoteDelivered } from "@/lib/api/joy-delivery-undo";
 
 /**
  * For a customer who takes the delivery note first (Naivas). Edits are normal edits until the goods received note is
@@ -73,7 +74,7 @@ export function DeliveryNoteDeliveryBanner({
           Enter what the goods received note shows. What it did not take stays on the truck of pick list {pickList} and must be
           accounted for under Route loads. This edit is kept in the history as the goods received note change.
         </p>
-        <div className="mt-2">
+        <div className="mt-2 flex flex-wrap items-center gap-2">
           <JoyGoodsReceivedNotes
             noteId={state.noteId}
             salesOrderId={state.salesOrderId}
@@ -82,6 +83,27 @@ export function DeliveryNoteDeliveryBanner({
             onUploaded={reload}
             uploadLabel="Upload the goods received note (optional)"
           />
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-7 px-2 text-xs"
+            disabled={busy}
+            title="Pressed by mistake? Back to not received yet, while nothing was edited, invoiced or uploaded since."
+            onClick={async () => {
+              if (!window.confirm(`Undo delivered on ${state.deliveryNoteNumber ?? "this delivery note"}? It goes back to not received yet.`)) return;
+              setBusy(true);
+              try {
+                setState(await undoJoyDeliveryNoteDelivered(deliveryNoteId));
+                toast.success("Back to not received yet.");
+              } catch (error) {
+                toast.error(error instanceof Error ? error.message : "Could not undo delivered");
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {busy ? "Working…" : "Undo delivered"}
+          </Button>
         </div>
       </div>
     );

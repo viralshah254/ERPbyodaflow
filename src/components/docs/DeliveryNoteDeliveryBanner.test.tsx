@@ -13,6 +13,8 @@ vi.mock("@/lib/api/joy-dispatch", () => ({
   markJoyDeliveryNoteDelivered: (...args: unknown[]) => mark(...args),
   uploadJoyGoodsReceivedNote: vi.fn(),
 }));
+const undo = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/api/joy-delivery-undo", () => ({ undoJoyDeliveryNoteDelivered: (...args: unknown[]) => undo(...args) }));
 vi.mock("@/lib/api/documents", () => ({ downloadDocumentAttachmentApi: vi.fn() }));
 
 const waiting = { onRoute: true, noteId: "ln", pickListNumber: "LDN-0066", salesOrderId: "so", deliveryNoteFirst: true, deliveryNoteNumber: "DN1310" };
@@ -45,6 +47,16 @@ it("points to a credit note once the invoice is signed", async () => {
   render(<DeliveryNoteDeliveryBanner deliveryNoteId="dn" />);
   expect(await screen.findByText(/make a credit note on INV354172 to the route store/i)).toBeTruthy();
   expect(screen.queryByRole("button", { name: /goods received note back/i })).toBeNull();
+});
+
+it("undoes delivered pressed by mistake", async () => {
+  state.mockResolvedValue({ ...waiting, stockIssued: true, deliveredAt: "2026-12-15T07:05:06.000Z", deliveredByName: "Valentine" });
+  undo.mockResolvedValue({ ...waiting, stockIssued: true });
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  render(<DeliveryNoteDeliveryBanner deliveryNoteId="dn" />);
+  await userEvent.click(await screen.findByRole("button", { name: "Undo delivered" }));
+  expect(undo).toHaveBeenCalledWith("dn");
+  expect(await screen.findByRole("button", { name: /goods received note back/i })).toBeTruthy();
 });
 
 it("says nothing for a customer who is invoiced first", async () => {
