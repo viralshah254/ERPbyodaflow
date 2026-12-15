@@ -139,6 +139,11 @@ interface DocumentLineEditorProps {
    * own defaultTaxCodeId (e.g. to default all lines to KE-VAT0 for a specific org).
    */
   defaultLineTaxCodeId?: string;
+  /**
+   * When non-empty, the line table shows a Tax column so each line's rate can be picked
+   * (e.g. FMCG purchasing, labelled with the org's old-system codes). Values are tax code ids.
+   */
+  lineTaxOptions?: Array<{ taxCodeId: string; label: string }>;
   /** When true, unit prices already include VAT — tax is back-calculated. Default: false (tax-exclusive). */
   linesAreTaxInclusive?: boolean;
   /**
@@ -325,6 +330,7 @@ export function DocumentLineEditor({
   repriceExistingRevision = 0,
   taxCodes = [],
   defaultLineTaxCodeId,
+  lineTaxOptions = [],
   linesAreTaxInclusive = false,
   lineColumnLabels,
   dailyPricesByProductId,
@@ -342,6 +348,7 @@ export function DocumentLineEditor({
   const inlineCatalogue = lineByLine && !fmcgOrg;
   const fixedSheet = sheetFinishedGoods && fixedOrderSheet;
   const denseSheet = denseCatalogue && fixedSheet;
+  const showLineTaxColumn = lineTaxOptions.length > 0;
   const catalogueFinishedOnly = finishedGoodsOnly || packSizeFromName;
   const linesRef = React.useRef(lines);
   linesRef.current = lines;
@@ -2232,6 +2239,7 @@ export function DocumentLineEditor({
                     </th>
                   ) : null}
                   <th className="w-[6rem] px-2 py-2 font-medium">UOM</th>
+                  {showLineTaxColumn ? <th className="w-[11rem] px-2 py-2 font-medium">Tax</th> : null}
                   <th className="w-[7rem] px-2 py-2 font-medium">{useCostPricing ? "Cost" : "Price"}</th>
                   <th className="w-[7.25rem] px-2 py-2 font-medium">Total</th>
                   <th className="w-10 px-1 py-2" />
@@ -2250,7 +2258,7 @@ export function DocumentLineEditor({
             const expanded = Boolean(expandedLineIds[l.id]);
             const taxRateLabel = taxCode ? `${taxCode.rate}%` : null;
             const itemId = (product ? displayItemCode(product) : l.sku) || l.sku;
-            const colSpan = lineColumnLabels ? 8 : 7;
+            const colSpan = (lineColumnLabels ? 8 : 7) + (showLineTaxColumn ? 1 : 0);
             const stockShort = stockShortByProductId?.[l.productId];
             const rowFocused = focusedLineId === l.id;
             return (
@@ -2308,7 +2316,7 @@ export function DocumentLineEditor({
                         >
                           {l.name || product?.name || l.sku}
                         </button>}
-                        {taxRateLabel ? (
+                        {taxRateLabel && !showLineTaxColumn ? (
                           <p className="mt-0.5 truncate text-xs text-muted-foreground">{taxRateLabel}</p>
                         ) : null}
                         {stockShort ? (
@@ -2355,6 +2363,32 @@ export function DocumentLineEditor({
                       onPackagingUpdated={onPackagingUpdated}
                     />
                   </td>
+                  {showLineTaxColumn ? (
+                    <td className="px-2 py-2">
+                      <Select
+                        value={l.taxCodeId ?? "__none__"}
+                        onValueChange={(v) => updateLine(l.id, { taxCodeId: v === "__none__" ? undefined : v })}
+                      >
+                        <SelectTrigger className="h-8 w-full min-w-0 px-2 text-xs" aria-label={`Tax for ${l.name}`}>
+                          <SelectValue placeholder="No tax" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="__none__" className="text-xs">No tax</SelectItem>
+                          {lineTaxOptions.map((o) => (
+                            <SelectItem key={o.taxCodeId} value={o.taxCodeId} className="text-xs">
+                              {o.label}
+                            </SelectItem>
+                          ))}
+                          {/* Keep a rate the options do not list (e.g. a product default) selectable and visible. */}
+                          {l.taxCodeId && taxCode && !lineTaxOptions.some((o) => o.taxCodeId === l.taxCodeId) ? (
+                            <SelectItem value={l.taxCodeId} className="text-xs">
+                              {taxCode.code} ({taxCode.rate}%)
+                            </SelectItem>
+                          ) : null}
+                        </SelectContent>
+                      </Select>
+                    </td>
+                  ) : null}
                   <td className="px-2 py-2">
                     {useCostPricing ? (
                       <FormattedDecimalInput
@@ -2408,7 +2442,7 @@ export function DocumentLineEditor({
                         />
                       </label>
                     ) : null}
-                    {taxCodes.length > 0 ? (
+                    {taxCodes.length > 0 && !showLineTaxColumn ? (
                       <label className="flex flex-col gap-1">
                         <span className="text-xs text-muted-foreground">Tax</span>
                         <Select

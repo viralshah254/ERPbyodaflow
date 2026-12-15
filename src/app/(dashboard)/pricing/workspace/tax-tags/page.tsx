@@ -52,6 +52,8 @@ import Link from "next/link";
 type FormState = {
   name: string;
   code: string;
+  externalSalesCode: string;
+  externalPurchaseCode: string;
   taxCodeId: string;
   pricesAreTaxInclusive: boolean;
   isDefault: boolean;
@@ -60,10 +62,21 @@ type FormState = {
 const emptyForm = (): FormState => ({
   name: "",
   code: "",
+  externalSalesCode: "",
+  externalPurchaseCode: "",
   taxCodeId: "",
   pricesAreTaxInclusive: false,
   isDefault: false,
 });
+
+/** "Sales 1 · Purchases 3" when they differ, "6" when the same, "—" when unset. */
+function externalCodesLabel(row: TaxConfigRow): string {
+  const sales = row.externalSalesCode?.trim() ?? "";
+  const purchase = row.externalPurchaseCode?.trim() ?? "";
+  if (!sales && !purchase) return "—";
+  if (sales === purchase) return sales;
+  return `Sales ${sales || "—"} · Purchases ${purchase || "—"}`;
+}
 
 export default function TaxTagsPage() {
   const templateId = useOrgContextStore((s) => s.templateId);
@@ -115,6 +128,8 @@ export default function TaxTagsPage() {
     setForm({
       name: row.name,
       code: row.code ?? "",
+      externalSalesCode: row.externalSalesCode ?? "",
+      externalPurchaseCode: row.externalPurchaseCode ?? "",
       taxCodeId: row.taxCodeId,
       pricesAreTaxInclusive: row.pricesAreTaxInclusive,
       isDefault: row.isDefault,
@@ -137,6 +152,9 @@ export default function TaxTagsPage() {
         await updateTaxConfigApi(editing.id, {
           name: form.name.trim(),
           code: form.code.trim() || undefined,
+          // Empty string clears the code.
+          externalSalesCode: form.externalSalesCode.trim(),
+          externalPurchaseCode: form.externalPurchaseCode.trim(),
           taxCodeId: form.taxCodeId,
           pricesAreTaxInclusive: form.pricesAreTaxInclusive,
           isDefault: form.isDefault,
@@ -146,6 +164,8 @@ export default function TaxTagsPage() {
         await createTaxConfigApi({
           name: form.name.trim(),
           code: form.code.trim() || undefined,
+          externalSalesCode: form.externalSalesCode.trim() || undefined,
+          externalPurchaseCode: form.externalPurchaseCode.trim() || undefined,
           taxCodeId: form.taxCodeId,
           pricesAreTaxInclusive: form.pricesAreTaxInclusive,
           isDefault: form.isDefault,
@@ -227,6 +247,7 @@ export default function TaxTagsPage() {
               <TableHeader>
                 <TableRow>
                   <TableHead>Name</TableHead>
+                  <TableHead>Old system code</TableHead>
                   <TableHead>Tax code</TableHead>
                   <TableHead>Rate</TableHead>
                   <TableHead>Pricing</TableHead>
@@ -246,6 +267,9 @@ export default function TaxTagsPage() {
                       {row.code ? (
                         <span className="ml-2 text-xs text-muted-foreground">{row.code}</span>
                       ) : null}
+                    </TableCell>
+                    <TableCell className="text-sm tabular-nums">
+                      {externalCodesLabel(row)}
                     </TableCell>
                     <TableCell className="text-sm">
                       {row.taxCode || row.taxName || "—"}
@@ -298,6 +322,28 @@ export default function TaxTagsPage() {
                 onChange={(e) => setForm((f) => ({ ...f, code: e.target.value }))}
                 placeholder="e.g. VAT16-EXCL"
               />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-2">
+                <Label>Old system code · sales</Label>
+                <Input
+                  value={form.externalSalesCode}
+                  onChange={(e) => setForm((f) => ({ ...f, externalSalesCode: e.target.value }))}
+                  placeholder="e.g. 1"
+                />
+              </div>
+              <div className="space-y-2">
+                <Label>Old system code · purchases</Label>
+                <Input
+                  value={form.externalPurchaseCode}
+                  onChange={(e) => setForm((f) => ({ ...f, externalPurchaseCode: e.target.value }))}
+                  placeholder="e.g. 3"
+                />
+              </div>
+              <p className="col-span-2 text-xs text-muted-foreground">
+                The tax code staff knew in the previous system (e.g. Sage). Shown beside the tag; it does not
+                change how tax is calculated.
+              </p>
             </div>
             <div className="space-y-2">
               <Label>Tax code (rate)</Label>

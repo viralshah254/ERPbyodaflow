@@ -749,6 +749,36 @@ export function DocumentCreateWizard({
     if (currentOrgId !== DEFAULT_TAX_ORG_ID) return undefined;
     return taxCodes.find((t) => t.code === DEFAULT_TAX_CODE)?.id;
   }, [currentOrgId, taxCodes, fmcgOrg, effectiveTaxConfig?.taxCodeId]);
+  /**
+   * FMCG purchasing: one per-line tax choice per rate the org's tax tags use, labelled with the
+   * purchase code from the old system (e.g. "3 · VAT 16%", "11 · Input Tax on Fuel 8%").
+   * Tags sharing a rate (VAT 16% inclusive / exclusive) collapse into one option; the
+   * Tax bracket still decides inclusive vs exclusive for the whole document.
+   */
+  const purchaseLineTaxOptions = React.useMemo(() => {
+    if (!fmcgPurchaseDoc) return [];
+    const byTaxCode = new Map<string, TaxConfigRow[]>();
+    for (const tag of taxConfigOptions) {
+      if (!tag.taxCodeId) continue;
+      byTaxCode.set(tag.taxCodeId, [...(byTaxCode.get(tag.taxCodeId) ?? []), tag]);
+    }
+    return [...byTaxCode.entries()]
+      .map(([taxCodeId, tags]) => {
+        const rate = tags[0].rate;
+        const code = tags.map((t) => t.externalPurchaseCode?.trim()).find(Boolean) ?? "";
+        const baseName = tags.length > 1 ? `VAT ${rate}%` : tags[0].name;
+        const name = baseName.includes("%") || rate === 0 ? baseName : `${baseName} ${rate}%`;
+        return { taxCodeId, label: code ? `${code} · ${name}` : name, sortKey: code, rate };
+      })
+      .sort((a, b) => {
+        const an = Number(a.sortKey);
+        const bn = Number(b.sortKey);
+        if (a.sortKey && b.sortKey && Number.isFinite(an) && Number.isFinite(bn) && an !== bn) return an - bn;
+        if (Boolean(a.sortKey) !== Boolean(b.sortKey)) return a.sortKey ? -1 : 1;
+        return b.rate - a.rate || a.label.localeCompare(b.label);
+      })
+      .map(({ taxCodeId, label }) => ({ taxCodeId, label }));
+  }, [fmcgPurchaseDoc, taxConfigOptions]);
   const [packagingByProductId, setPackagingByProductId] = React.useState<Record<string, Awaited<ReturnType<typeof fetchProductPackagingApi>>>>({});
   const [pricingByProductId, setPricingByProductId] = React.useState<Record<string, Awaited<ReturnType<typeof fetchProductPricingApi>>>>({});
   const [costPricingByProductId, setCostPricingByProductId] = React.useState<Record<string, ProductPrice[]>>({});
@@ -3743,11 +3773,14 @@ export function DocumentCreateWizard({
                             <SelectValue placeholder="Select tax tag" />
                           </SelectTrigger>
                           <SelectContent>
-                            {taxConfigOptions.map((tc) => (
-                              <SelectItem key={tc.id} value={tc.id} className="text-xs">
-                                {tc.name}
-                              </SelectItem>
-                            ))}
+                            {taxConfigOptions.map((tc) => {
+                              const oldCode = (fmcgPurchaseDoc ? tc.externalPurchaseCode : tc.externalSalesCode)?.trim();
+                              return (
+                                <SelectItem key={tc.id} value={tc.id} className="text-xs">
+                                  {oldCode ? `${oldCode} · ${tc.name}` : tc.name}
+                                </SelectItem>
+                              );
+                            })}
                           </SelectContent>
                         </Select>
                       </div>
@@ -3831,6 +3864,7 @@ export function DocumentCreateWizard({
               plantCatalogue={plantCatalogue}
               taxCodes={taxCodes}
               defaultLineTaxCodeId={defaultLineTaxCodeId}
+              lineTaxOptions={purchaseLineTaxOptions}
               linesAreTaxInclusive={form.watch("linesAreTaxInclusive") ?? false}
               onProductsAdded={handleProductsAdded}
               onPackagingUpdated={handlePackagingUpdated}

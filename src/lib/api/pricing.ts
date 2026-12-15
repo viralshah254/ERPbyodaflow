@@ -621,6 +621,10 @@ export interface TaxConfigRow {
   id: string;
   name: string;
   code?: string;
+  /** Code in the customer's old system (e.g. Sage) on sales documents. */
+  externalSalesCode?: string;
+  /** Code in the customer's old system (e.g. Sage) on purchase documents. */
+  externalPurchaseCode?: string;
   taxCodeId: string;
   taxCode?: string;
   taxName?: string;
@@ -639,6 +643,8 @@ export async function fetchTaxConfigsApi(): Promise<TaxConfigRow[]> {
 export async function createTaxConfigApi(body: {
   name: string;
   code?: string;
+  externalSalesCode?: string;
+  externalPurchaseCode?: string;
   taxCodeId: string;
   pricesAreTaxInclusive?: boolean;
   isDefault?: boolean;
@@ -653,6 +659,8 @@ export async function updateTaxConfigApi(
   body: Partial<{
     name: string;
     code: string;
+    externalSalesCode: string;
+    externalPurchaseCode: string;
     taxCodeId: string;
     pricesAreTaxInclusive: boolean;
     isDefault: boolean;
