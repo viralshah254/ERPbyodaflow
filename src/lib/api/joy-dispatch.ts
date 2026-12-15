@@ -641,6 +641,15 @@ export async function accountForJoyLoadSurplus(
   return apiRequest(`/api/joy-dispatch/load-notes/${encodeURIComponent(id)}/surplus`, { method: "POST", body: input });
 }
 
+/** The customer took several products of the extra stock: one second invoice on their order for all of them. */
+export async function invoiceJoyLoadSurplusToCustomer(
+  id: string,
+  input: { salesOrderId: string; reason?: string; lines: Array<{ productId: string; quantity: number }> },
+): Promise<JoyLoadNote> {
+  requireLiveApi(LOADS);
+  return apiRequest(`/api/joy-dispatch/load-notes/${encodeURIComponent(id)}/surplus/customer-invoice`, { method: "POST", body: input });
+}
+
 export type RouteStockMovementKind =
   | "LOADED" | "DELIVERED" | "CREDITED" | "RETURNED" | "DAMAGED" | "REP_BILLED" | "CUSTOMER_BILLED" | "REINVOICED";
 export type RouteStockMovement = {

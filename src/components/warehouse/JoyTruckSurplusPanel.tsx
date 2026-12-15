@@ -8,10 +8,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { ResizableSearchSelect } from "@/components/ui/resizable-search-select";
 import { JoyGoodsReceivedNotes } from "@/components/warehouse/JoyGoodsReceivedNotes";
 import {
   accountForJoyLoadSurplus,
   fetchJoySurplusStores,
+  invoiceJoyLoadSurplusToCustomer,
   type JoyLoadNote,
   type JoyLoadSurplusEntry,
   type JoyLoadSurplusLine,
@@ -195,10 +197,18 @@ function AccountForm({
         </div>
         <div className="space-y-1">
           <Label htmlFor={`rep-${line.productId}`}>Bill to sales rep</Label>
-          <select id={`rep-${line.productId}`} className={SELECT} value={rep} onChange={(e) => setRep(e.target.value)}>
-            <option value="">{reps.length ? "Choose the sales rep" : "No sales rep on this load"}</option>
-            {reps.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
-          </select>
+          <ResizableSearchSelect
+            id={`rep-${line.productId}`}
+            storageKey="truck-surplus-rep"
+            defaultWidth={380}
+            value={rep}
+            onValueChange={setRep}
+            disabled={!reps.length}
+            placeholder={reps.length ? "Search the sales rep" : "No sales rep on this load"}
+            searchPlaceholder="Search by name or phone…"
+            emptyMessage="No sales rep on this load matches."
+            options={reps.map((row) => ({ id: row.id, label: row.name, columns: [row.phone] }))}
+          />
         </div>
 
         <div className="space-y-1">
@@ -207,14 +217,26 @@ function AccountForm({
         </div>
         <div className="space-y-1">
           <Label htmlFor={`order-${line.productId}`}>Second invoice to</Label>
-          <select id={`order-${line.productId}`} className={SELECT} value={order} onChange={(e) => setOrder(e.target.value)}>
-            <option value="">Choose the customer order</option>
-            {orders.map((row) => (
-              <option key={row.salesOrderId} value={row.salesOrderId}>
-                {row.customerName}{row.shipTo ? ` · ${row.shipTo}` : ""} · {row.salesOrderNumber}
-              </option>
-            ))}
-          </select>
+          <ResizableSearchSelect
+            id={`order-${line.productId}`}
+            storageKey="truck-surplus-customer"
+            value={order}
+            onValueChange={setOrder}
+            placeholder="Search the customer"
+            searchPlaceholder="Search customer, ship to, order or sales rep…"
+            emptyMessage="No customer on this load matches."
+            options={orders.map((row) => ({
+              id: row.salesOrderId,
+              label: row.customerName,
+              columns: [
+                row.shipTo ? `Ship to ${row.shipTo}` : undefined,
+                row.salesOrderNumber,
+                row.salesRepName ? `Rep ${row.salesRepName}` : undefined,
+                (row.truckCutQty ?? 0) > 0 ? `${qty(row.truckCutQty!)} cut` : undefined,
+              ],
+              keywords: row.branchName,
+            }))}
+          />
         </div>
       </div>
       <p className="text-xs text-muted-foreground">
@@ -247,6 +269,190 @@ function AccountForm({
 }
 
 /**
+ * The customer took several products of the extra stock: pick their order, enter a quantity per product,
+ * and one second invoice goes out for all of them instead of one invoice per product.
+ */
+function CustomerInvoiceForm({
+  note,
+  lines,
+  onDone,
+  onCancel,
+}: {
+  note: JoyLoadNote;
+  lines: JoyLoadSurplusLine[];
+  onDone: () => Promise<void>;
+  onCancel: () => void;
+}) {
+  /** Orders on the load that carry at least one product still to account for. */
+  const orders = React.useMemo(() => {
+    const outstanding = new Set(lines.map((line) => line.productId));
+    const seen = new Map<string, {
+      salesOrderId: string;
+      salesOrderNumber: string;
+      customerName: string;
+      shipTo?: string;
+      salesRepName?: string;
+      products: Set<string>;
+    }>();
+    for (const loadLine of note.lines) {
+      if (!outstanding.has(loadLine.productId)) continue;
+      for (const row of loadLine.allocations ?? []) {
+        const order = seen.get(row.salesOrderId) ?? {
+          salesOrderId: row.salesOrderId,
+          salesOrderNumber: row.salesOrderNumber,
+          customerName: row.customerName,
+          shipTo: row.shipTo,
+          salesRepName: row.salesRepName,
+          products: new Set<string>(),
+        };
+        order.products.add(loadLine.productId);
+        seen.set(row.salesOrderId, order);
+      }
+    }
+    return [...seen.values()].sort((a, b) => b.products.size - a.products.size || a.customerName.localeCompare(b.customerName));
+  }, [note.lines, lines]);
+  const [order, setOrder] = React.useState(orders.length === 1 ? orders[0].salesOrderId : "");
+  const [quantities, setQuantities] = React.useState<Record<string, string>>({});
+  const [reason, setReason] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+
+  const chosen = orders.find((row) => row.salesOrderId === order);
+  const onOrder = chosen ? lines.filter((line) => chosen.products.has(line.productId)) : [];
+  const offOrder = chosen ? lines.length - onOrder.length : 0;
+  const entered = onOrder
+    .map((line) => ({ line, quantity: num(quantities[line.productId] ?? "") }))
+    .filter((row) => Number.isNaN(row.quantity) || row.quantity !== 0);
+  const problem = !chosen
+    ? "Choose the customer order to invoice."
+    : entered.some((row) => Number.isNaN(row.quantity) || row.quantity < 0)
+      ? "Quantities must be zero or more."
+      : !entered.length
+        ? "Enter a quantity for at least one product."
+        : entered.find((row) => row.quantity - row.line.outstandingQty > 0.0001)
+          ? (() => {
+            const over = entered.find((row) => row.quantity - row.line.outstandingQty > 0.0001)!;
+            return `Only ${qty(over.line.outstandingQty)} ${over.line.name} is left to account for.`;
+          })()
+          : null;
+
+  function setQty(productId: string, value: string) {
+    setQuantities((current) => ({ ...current, [productId]: value }));
+  }
+
+  async function save() {
+    if (problem || !chosen) return;
+    setBusy(true);
+    try {
+      await invoiceJoyLoadSurplusToCustomer(note.id, {
+        salesOrderId: chosen.salesOrderId,
+        reason: reason.trim() || undefined,
+        lines: entered.map((row) => ({ productId: row.line.productId, quantity: row.quantity })),
+      });
+      toast.success(`One invoice to ${chosen.customerName} for ${entered.length} ${entered.length === 1 ? "product" : "products"}.`);
+      await onDone();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not invoice the customer.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="space-y-3 rounded-md border bg-muted/30 p-3" data-arrow-nav="">
+      <div className="space-y-1">
+        <Label htmlFor="multi-order">Customer took it: one second invoice to</Label>
+        <ResizableSearchSelect
+          id="multi-order"
+          storageKey="truck-surplus-customer"
+          value={order}
+          onValueChange={(next) => {
+            if (next !== order) setQuantities({});
+            setOrder(next);
+          }}
+          placeholder="Search the customer"
+          searchPlaceholder="Search customer, ship to, order or sales rep…"
+          emptyMessage="No customer on this load matches."
+          options={orders.map((row) => ({
+            id: row.salesOrderId,
+            label: row.customerName,
+            columns: [
+              row.shipTo ? `Ship to ${row.shipTo}` : undefined,
+              row.salesOrderNumber,
+              row.salesRepName ? `Rep ${row.salesRepName}` : undefined,
+              `${row.products.size} ${row.products.size === 1 ? "product" : "products"}`,
+            ],
+          }))}
+        />
+      </div>
+      {chosen ? (
+        <>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs text-muted-foreground">
+              Products on {chosen.customerName}&apos;s order with extra stock. Leave a product blank to keep it out of the invoice.
+            </p>
+            <Button
+              size="sm"
+              variant="ghost"
+              type="button"
+              onClick={() => setQuantities(Object.fromEntries(onOrder.map((line) => [line.productId, qty(line.outstandingQty)])))}
+            >
+              Fill all
+            </Button>
+          </div>
+          <ul className="divide-y rounded-md border bg-background">
+            {onOrder.map((line) => (
+              <li key={line.productId} className="grid grid-cols-[minmax(0,1fr)_7rem] items-center gap-3 px-3 py-2">
+                <label htmlFor={`multi-qty-${line.productId}`} className="min-w-0 text-sm">
+                  {skuOf(note, line.productId) ? (
+                    <span className="mr-2 font-mono text-xs text-muted-foreground">{skuOf(note, line.productId)}</span>
+                  ) : null}
+                  <span className="font-medium">{line.name}</span>
+                  <span className="text-muted-foreground"> · {qty(line.outstandingQty)} {line.unit ?? ""} to account for</span>
+                </label>
+                <Input
+                  id={`multi-qty-${line.productId}`}
+                  inputMode="decimal"
+                  placeholder="0"
+                  value={quantities[line.productId] ?? ""}
+                  onChange={(e) => setQty(line.productId, e.target.value)}
+                />
+              </li>
+            ))}
+          </ul>
+          {offOrder > 0 ? (
+            <p className="text-xs text-muted-foreground">
+              {offOrder} other {offOrder === 1 ? "product is" : "products are"} not on this order, so {offOrder === 1 ? "it has" : "they have"} no
+              price for this customer. Account for {offOrder === 1 ? "it" : "them"} on {offOrder === 1 ? "its" : "their"} own line.
+            </p>
+          ) : null}
+        </>
+      ) : null}
+      <p className="text-xs text-muted-foreground">
+        All the products go on one second invoice to the customer at their order&apos;s prices, issued from{" "}
+        {note.routeWarehouseName}. Their first invoice stays as it is.
+      </p>
+      <div className="space-y-1">
+        <Label htmlFor="multi-reason">What happened (optional)</Label>
+        <Textarea
+          id="multi-reason"
+          rows={2}
+          value={reason}
+          onChange={(e) => setReason(e.target.value)}
+          placeholder="For example: second goods received note from Gacheri for the credited items"
+        />
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" disabled={busy || Boolean(problem)} onClick={() => void save()}>
+          {busy ? "Saving…" : entered.length ? `Send one invoice for ${entered.length} ${entered.length === 1 ? "product" : "products"}` : "Send one invoice"}
+        </Button>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={onCancel}>Cancel</Button>
+        <span className="text-xs text-muted-foreground" role="status">{problem ?? ""}</span>
+      </div>
+    </div>
+  );
+}
+
+/**
  * Stock that went on the truck but is on no delivery note or invoice, e.g. an order cut after loading.
  * The warehouse records what happened to it, and the pick list keeps that record.
  */
@@ -254,6 +460,7 @@ export function JoyTruckSurplusPanel({ note, canEdit, onChanged }: { note: JoyLo
   const lines = note.surplusLines ?? [];
   const history = note.surplus ?? [];
   const [open, setOpen] = React.useState<string | null>(null);
+  const [multi, setMulti] = React.useState(false);
   const [stores, setStores] = React.useState<JoySurplusStores | null>(null);
 
   async function start(productId: string) {
@@ -265,6 +472,7 @@ export function JoyTruckSurplusPanel({ note, canEdit, onChanged }: { note: JoyLo
         return;
       }
     }
+    setMulti(false);
     setOpen(productId);
   }
 
@@ -303,6 +511,35 @@ export function JoyTruckSurplusPanel({ note, canEdit, onChanged }: { note: JoyLo
         ) : null}
       </CardHeader>
       <CardContent className="space-y-4">
+        {canEdit && !blocked && outstanding.length > 1 ? (
+          multi ? (
+            <CustomerInvoiceForm
+              note={note}
+              lines={outstanding}
+              onCancel={() => setMulti(false)}
+              onDone={async () => {
+                setMulti(false);
+                await onChanged();
+              }}
+            />
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed px-3 py-2">
+              <p className="text-xs text-muted-foreground">
+                Did one customer take several of these? Put them all on one second invoice instead of one invoice per product.
+              </p>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setOpen(null);
+                  setMulti(true);
+                }}
+              >
+                Invoice several to one customer
+              </Button>
+            </div>
+          )
+        ) : null}
         {outstanding.map((line) => (
           <div key={line.productId} className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -352,7 +589,7 @@ export function JoyTruckSurplusPanel({ note, canEdit, onChanged }: { note: JoyLo
           <div className="space-y-1">
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Recorded</p>
             <ul className="divide-y rounded-md border text-sm">
-              {history.map((entry) => (
+              {history.map((entry, index) => (
                 <li key={entry.id} className="space-y-0.5 px-3 py-2">
                   <p>
                     <span className="font-medium">
@@ -372,7 +609,8 @@ export function JoyTruckSurplusPanel({ note, canEdit, onChanged }: { note: JoyLo
                       </>
                     ) : null}
                   </p>
-                  {entry.outcome === "CUSTOMER_BILLED" && entry.invoiceId && entry.salesOrderId ? (
+                  {entry.outcome === "CUSTOMER_BILLED" && entry.invoiceId && entry.salesOrderId &&
+                  history.findIndex((row) => row.invoiceId === entry.invoiceId) === index ? (
                     <JoyGoodsReceivedNotes
                       noteId={note.id}
                       salesOrderId={entry.salesOrderId}
