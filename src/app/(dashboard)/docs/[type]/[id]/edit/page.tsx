@@ -8,7 +8,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { DocumentCreateWizard } from "@/components/docs/DocumentCreateWizard";
 import { DocumentEditWizardSkeleton } from "@/components/docs/DocumentEditWizardSkeleton";
 import { fetchDocumentDetailApi } from "@/lib/api/documents";
-import { fetchJoyRouteOrderEditState, type JoyRouteOrderEditState } from "@/lib/api/joy-dispatch";
+import { fetchJoyRouteOrderEditState, type JoyDeliveryNoteDeliveryState, type JoyRouteOrderEditState } from "@/lib/api/joy-dispatch";
 import { getDocTypeConfig } from "@/config/documents";
 import { t } from "@/lib/terminology";
 import { useTerminology } from "@/stores/orgContextStore";
@@ -51,6 +51,12 @@ export default function DocEditPage() {
   const [routeEdit, setRouteEdit] = React.useState<JoyRouteOrderEditState | null>(null);
   /** Naivas-type delivery note not yet delivered: this edit is a correction before the truck left. */
   const [routeDeliveryKind, setRouteDeliveryKind] = React.useState<"GOODS_RECEIVED" | "CORRECTION" | undefined>();
+  /** The Naivas route state of this delivery note, from the box above the form. */
+  const [deliveryState, setDeliveryState] = React.useState<JoyDeliveryNoteDeliveryState | null>(null);
+  const askRouteDeliveryKind =
+    deliveryState?.onRoute && deliveryState.deliveryNoteFirst && deliveryState.stockIssued && !deliveryState.deliveredAt && !deliveryState.invoiceLocked
+      ? { deliveryNoteNumber: deliveryState.deliveryNoteNumber ?? "the delivery note" }
+      : undefined;
 
   React.useEffect(() => {
     let cancelled = false;
@@ -179,6 +185,7 @@ export default function DocEditPage() {
                 deliveryNoteId={type === "delivery-note" ? document.id : routeEdit!.deliveryNoteId!}
                 kind={routeDeliveryKind}
                 onKind={setRouteDeliveryKind}
+                onState={setDeliveryState}
               />
             ) : null}
             {type === "delivery-note" && document.status === "DRAFT" ? (
@@ -191,7 +198,13 @@ export default function DocEditPage() {
                 onUpdated={refreshDocument}
               />
             ) : null}
-            <DocumentCreateWizard type={type} mode="edit" existingDocument={document} routeDeliveryKind={routeDeliveryKind} />
+            <DocumentCreateWizard
+              type={type}
+              mode="edit"
+              existingDocument={document}
+              routeDeliveryKind={routeDeliveryKind}
+              askRouteDeliveryKind={askRouteDeliveryKind}
+            />
           </>
         ) : (
           <div className="flex flex-col items-center justify-center py-24 gap-2 text-muted-foreground">

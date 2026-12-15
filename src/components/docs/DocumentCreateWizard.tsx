@@ -3,6 +3,7 @@
 import { todayNairobiYmd } from "@/lib/format/nairobi-datetime";
 import { fetchJoyOrderRoute, type CollectionRoute } from "@/lib/api/joy-route-orders";
 import { JoyOrderRouteFields } from "./JoyOrderRouteFields";
+import { RouteDeliveryKindDialog } from "./RouteDeliveryKindDialog";
 import type { PickedSalesRep } from "@/components/sales/SfaSalesRepPicker";
 import { createPartySiteApi, fetchPartySiteApi, fetchPartySitesApi, updatePartySiteApi, type PartySiteRow } from "@/lib/api/party-sites";
 import * as React from "react";
@@ -557,6 +558,8 @@ interface DocumentCreateWizardProps {
   existingDocument?: DocumentDetailRecord;
   /** Route order for a delivery-note-first customer not yet delivered: what this edit is. Sent with the save. */
   routeDeliveryKind?: "GOODS_RECEIVED" | "CORRECTION";
+  /** Ask on save whether the edit is a normal edit or the goods received note (Naivas, after Create, before delivery). */
+  askRouteDeliveryKind?: { deliveryNoteNumber: string };
 }
 
 const STEPS = [
@@ -574,6 +577,7 @@ export function DocumentCreateWizard({
   mode = "create",
   existingDocument,
   routeDeliveryKind,
+  askRouteDeliveryKind,
 }: DocumentCreateWizardProps) {
   const isEditMode = mode === "edit" && !!existingDocument;
   const router = useRouter();
@@ -625,6 +629,9 @@ export function DocumentCreateWizard({
   const odaflowPendingRevertRef = React.useRef<{ lineIds: string[]; revertCustomer: boolean } | null>(null);
   const allowLeaveRef = React.useRef(false);
   const submitLockRef = React.useRef(false);
+  /** The answer to "what is this change" for a Naivas-type delivery note, chosen in the dialog on save. */
+  const chosenDeliveryKindRef = React.useRef<"GOODS_RECEIVED" | "CORRECTION" | undefined>(undefined);
+  const [deliveryKindOpen, setDeliveryKindOpen] = React.useState(false);
   const autoFilledPartyRef = React.useRef<string | null>(null);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = React.useState(false);
   const pendingLeaveRef = React.useRef<string | null>(null);
@@ -2501,7 +2508,9 @@ export function DocumentCreateWizard({
         ...buildDraftPayload(),
         ...(corrections ? { odaflowMappingCorrections: corrections } : {}),
         ...(deliveryNoteEdit && editReason.trim() ? { editReason: editReason.trim() } : {}),
-        ...(routeDeliveryKind ? { routeDeliveryKind } : {}),
+        ...((routeDeliveryKind ?? chosenDeliveryKindRef.current)
+          ? { routeDeliveryKind: routeDeliveryKind ?? chosenDeliveryKindRef.current }
+          : {}),
       };
       const patched = await patchDocumentApi(type as DocTypeKey, existingDocument.id, payload);
       toast.success(`${label} updated.`);
@@ -2597,6 +2606,10 @@ export function DocumentCreateWizard({
           toast.error("Choose a reason for each Odaflow customer or product change before saving.");
           return;
         }
+      }
+      if (askRouteDeliveryKind && !routeDeliveryKind && !chosenDeliveryKindRef.current) {
+        setDeliveryKindOpen(true);
+        return;
       }
     }
     submitLockRef.current = true;
@@ -4158,6 +4171,18 @@ export function DocumentCreateWizard({
         confirmLabel="Confirm"
         onConfirm={confirmOdaflowCorrectionReasons}
       />
+      {askRouteDeliveryKind ? (
+        <RouteDeliveryKindDialog
+          open={deliveryKindOpen}
+          deliveryNoteNumber={askRouteDeliveryKind.deliveryNoteNumber}
+          onCancel={() => setDeliveryKindOpen(false)}
+          onChoose={(kind) => {
+            chosenDeliveryKindRef.current = kind;
+            setDeliveryKindOpen(false);
+            void onSubmit().finally(() => { chosenDeliveryKindRef.current = undefined; });
+          }}
+        />
+      ) : null}
       {(!isEditMode || explicitSheetEdit) ? (
         <ConfirmDialog
           open={leaveConfirmOpen}

@@ -20,13 +20,19 @@ export function DeliveryNoteDeliveryBanner({
   deliveryNoteId,
   kind,
   onKind,
+  onState,
 }: {
   deliveryNoteId: string;
   /** The choice for an edit before delivery: a correction, sent with the save. */
   kind?: "GOODS_RECEIVED" | "CORRECTION";
   onKind?: (kind: "GOODS_RECEIVED" | "CORRECTION" | undefined) => void;
+  /** Told the route state each time it loads or changes (the edit page asks on save from it). */
+  onState?: (state: JoyDeliveryNoteDeliveryState | null) => void;
 }) {
   const [state, setState] = React.useState<JoyDeliveryNoteDeliveryState | null>(null);
+  const onStateRef = React.useRef(onState);
+  onStateRef.current = onState;
+  React.useEffect(() => { onStateRef.current?.(state); }, [state]);
   const [busy, setBusy] = React.useState(false);
 
   React.useEffect(() => {

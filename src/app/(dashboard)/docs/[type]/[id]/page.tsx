@@ -1951,12 +1951,6 @@ export default function DocViewPage() {
                     </p>
                   </div>
                 ) : null}
-                {type === "delivery-note" && document?.id && isRouteDispatchMode(document.salesFlow?.mode) ? (
-                  // Naivas-type customers: record the goods received note here, before editing to its quantities.
-                  <div className="mt-4">
-                    <DeliveryNoteDeliveryBanner deliveryNoteId={document.id} />
-                  </div>
-                ) : null}
                 {type === "delivery-note" && document?.status === "DRAFT" && document?.id ? (
                   <DeliveryNoteWarehousePanel
                     documentId={document.id}
@@ -3012,6 +3006,11 @@ export default function DocViewPage() {
         ) : null}
         {odaflowSource ? (
           <OdaflowSourceCard info={odaflowSource} showPdfPreview={false} pdfInAttachments />
+        ) : null}
+        {type === "delivery-note" && document?.id && isRouteDispatchMode(document.salesFlow?.mode) ? (
+          // Naivas-type customers: record the goods received note here, before editing to its quantities.
+          // Kept at the top, not in the collapsed details, so it is seen before Edit.
+          <DeliveryNoteDeliveryBanner deliveryNoteId={document.id} />
         ) : null}
         {type === "sales-order" && packagingBlocksConversion ? (
           <FmcgPackagingConversionBlocker
