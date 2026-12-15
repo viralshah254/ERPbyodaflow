@@ -11,6 +11,8 @@ import { DataTableToolbar } from "@/components/ui/data-table-toolbar";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
 import {
   Select,
   SelectContent,
@@ -58,7 +60,7 @@ export default function MasterCategoriesPage() {
   const [editingId, setEditingId] = React.useState<string | null>(null);
   const [codeManual, setCodeManual] = React.useState(false);
   const [deleteId, setDeleteId] = React.useState<string | null>(null);
-  const [form, setForm] = React.useState({ name: "", code: "", parentId: "" });
+  const [form, setForm] = React.useState({ name: "", code: "", parentId: "", description: "", isActive: true });
   const hasLoadedOnceRef = React.useRef(false);
 
   const reload = React.useCallback(async () => {
@@ -120,14 +122,20 @@ export default function MasterCategoriesPage() {
   const openCreate = (parentId = "") => {
     setEditingId(null);
     setCodeManual(false);
-    setForm({ name: "", code: "", parentId });
+    setForm({ name: "", code: "", parentId, description: "", isActive: true });
     setDrawerOpen(true);
   };
 
   const openEdit = (row: ItemCategoryRow) => {
     setEditingId(row.id);
     setCodeManual(true);
-    setForm({ name: row.name, code: row.code, parentId: row.parentId ?? "" });
+    setForm({
+      name: row.name,
+      code: row.code,
+      parentId: row.parentId ?? "",
+      description: row.description ?? "",
+      isActive: row.isActive !== false,
+    });
     setDrawerOpen(true);
   };
 
@@ -146,6 +154,8 @@ export default function MasterCategoriesPage() {
           name: form.name.trim(),
           code,
           parentId: fmcgOrg ? form.parentId || null : undefined,
+          description: form.description.trim(),
+          isActive: form.isActive,
         });
         toast.success("Category updated. Product lists show the new name automatically.");
       } else {
@@ -153,6 +163,8 @@ export default function MasterCategoriesPage() {
           name: form.name.trim(),
           code,
           parentId: fmcgOrg && form.parentId ? form.parentId : undefined,
+          description: form.description.trim() || undefined,
+          isActive: form.isActive,
         });
         toast.success(form.parentId ? "Subcategory created." : "Category created.");
       }
@@ -296,7 +308,11 @@ export default function MasterCategoriesPage() {
               <Icons.Plus className="mr-2 h-4 w-4" />
               Add category
             </Button>
-          ) : undefined
+          ) : (
+            <span className="text-xs text-muted-foreground">
+              View only — editing categories needs the &quot;catalog.write&quot; permission (ask an Owner).
+            </span>
+          )
         }
       />
       <div className={LIST_PAGE_BODY_PAGINATED_CLASS}>
@@ -479,6 +495,32 @@ export default function MasterCategoriesPage() {
               </p>
             </div>
           ) : null}
+          <div className="space-y-2">
+            <Label>Description (optional)</Label>
+            <Textarea
+              rows={3}
+              placeholder="What belongs in this category"
+              value={form.description}
+              onChange={(event) =>
+                setForm((current) => ({ ...current, description: event.target.value }))
+              }
+            />
+          </div>
+          <div className="flex items-center justify-between gap-4 rounded-md border px-3 py-2">
+            <div>
+              <Label>Active</Label>
+              <p className="text-xs text-muted-foreground">
+                Inactive categories stay on existing products but are hidden when picking a category.
+              </p>
+            </div>
+            <Switch
+              checked={form.isActive}
+              onCheckedChange={(checked) =>
+                setForm((current) => ({ ...current, isActive: checked }))
+              }
+              aria-label="Category active"
+            />
+          </div>
         </div>
       </EntityDrawer>
 

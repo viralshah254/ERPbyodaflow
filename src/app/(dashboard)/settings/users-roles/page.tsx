@@ -120,6 +120,7 @@ export default function UsersRolesPage() {
   const [passwordNew, setPasswordNew] = React.useState("");
   const [passwordConfirm, setPasswordConfirm] = React.useState("");
   const [passwordMustChange, setPasswordMustChange] = React.useState(true);
+  const [passwordReactivate, setPasswordReactivate] = React.useState(true);
   const [settingPassword, setSettingPassword] = React.useState(false);
   const [deletingUser, setDeletingUser] = React.useState(false);
   const [passwordResetRequests, setPasswordResetRequests] = React.useState<
@@ -435,9 +436,12 @@ export default function UsersRolesPage() {
     ? editingUser.roleIds.some((id) => ownerRoleIds.includes(id))
     : false;
 
-  const canAssignOwnerRole = editingUserIsOwner || ownerRoleIds.length === 0;
   const currentUserRoleIds =
     users.find((user) => user.id === currentUserId)?.roleIds ?? [];
+  // Only an Owner may grant Owner (the backend enforces the same rule).
+  const currentUserIsOwner = currentUserRoleIds.some((id) => ownerRoleIds.includes(id));
+  const canAssignOwnerRole =
+    currentUserIsOwner || editingUserIsOwner || ownerRoleIds.length === 0;
   const editingOwnRole =
     editingRole != null && currentUserRoleIds.includes(editingRole.id);
 
@@ -1078,6 +1082,21 @@ export default function UsersRolesPage() {
                     onChange={(e) => setPasswordConfirm(e.target.value)}
                   />
                 </div>
+                {(editingUser.status ?? "ACTIVE") !== "ACTIVE" ? (
+                  <div className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2">
+                    <p className="text-sm text-amber-900 dark:text-amber-100">
+                      This user is {String(editingUser.status).toLowerCase()}. A new
+                      password alone will not let them sign in.
+                    </p>
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <Checkbox
+                        checked={passwordReactivate}
+                        onCheckedChange={(c) => setPasswordReactivate(c === true)}
+                      />
+                      <span className="text-sm">Also reactivate this user</span>
+                    </label>
+                  </div>
+                ) : null}
                 <label className="flex items-center gap-2 cursor-pointer">
                   <Checkbox
                     checked={passwordMustChange}
@@ -1110,8 +1129,21 @@ export default function UsersRolesPage() {
                       await setUserPasswordApi(editingUser.id, {
                         newPassword: passwordNew,
                         mustChangePassword: passwordMustChange,
+                        reactivate:
+                          (editingUser.status ?? "ACTIVE") !== "ACTIVE" &&
+                          passwordReactivate,
                       });
-                      toast.success("Password updated.");
+                      const reactivated =
+                        (editingUser.status ?? "ACTIVE") !== "ACTIVE" &&
+                        passwordReactivate;
+                      if (reactivated) {
+                        setUserForm((p) => ({ ...p, status: "ACTIVE" }));
+                      }
+                      toast.success(
+                        reactivated
+                          ? "Password updated and user reactivated."
+                          : "Password updated.",
+                      );
                       setPasswordNew("");
                       setPasswordConfirm("");
                       clearResetUserFromUrl();

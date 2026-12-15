@@ -8,6 +8,8 @@ export type SettingsHubLink = {
   requiresPlatformOperator?: boolean;
   /** FMCG manufacturer and bakery selling orgs. */
   requiresFmcg?: boolean;
+  /** Extra search words (synonyms people type that are not in the label or description). */
+  keywords?: string[];
 };
 
 export type SettingsHubGroup = {
@@ -179,3 +181,75 @@ export const SETTINGS_HUB_GROUPS: SettingsHubGroup[] = [
     ],
   },
 ];
+
+/** Synonyms for settings search, keyed by href, for words that are not in a link's label or description. */
+export const SETTINGS_SEARCH_KEYWORDS: Record<string, string[]> = {
+  "/settings/users-roles": ["user", "users", "role", "roles", "permission", "permissions", "password", "reset password", "owner", "super admin", "admin", "access", "deactivate", "reactivate", "inactive", "staff", "login"],
+  "/settings/approval-policy": ["approval", "approvals", "approver", "maker checker", "limits", "threshold", "credit note approval", "approval rules"],
+  "/settings/sequences": ["numbering", "prefix", "invoice number", "document number"],
+  "/settings/financial/chart-of-accounts": ["coa", "ledger", "gl", "accounts"],
+  "/settings/financial/taxes": ["vat", "tax rate"],
+  "/settings/tax/kenya": ["kra", "pin", "etims", "kenya"],
+  "/settings/uom": ["unit", "units", "unit of measure", "packaging", "pack", "carton", "bale"],
+  "/settings/products/pricing-rules": ["price", "price list", "discount", "pricing"],
+  "/settings/customer-categories": ["customer group", "channel", "outlet type"],
+  "/settings/branches": ["location", "site", "depot"],
+  "/settings/billing": ["subscription", "seats", "plan", "invoice"],
+  "/settings/org": ["company", "organisation", "organization", "name", "logo", "address"],
+  "/settings/notifications": ["email", "sms", "whatsapp", "alerts"],
+  "/settings/audit-log": ["history", "who changed", "log", "audit trail"],
+  "/settings/customizer/modules": ["sidebar", "menu", "enable module", "features"],
+  "/settings/inventory/costing": ["fifo", "average cost", "valuation", "cost"],
+  "/settings/purchasing/receiving": ["grn", "goods receipt", "receiving"],
+};
+
+function normaliseSearch(text: string): string {
+  return text.toLowerCase().replace(/[^a-z0-9&]+/g, " ").trim();
+}
+
+/** Text a settings link can be found by: label, description, group, path and synonyms. */
+export function settingsLinkSearchText(link: SettingsHubLink, groupTitle = ""): string {
+  return normaliseSearch(
+    [
+      link.label,
+      link.description,
+      groupTitle,
+      link.href.replace(/^\/settings\/?/, "").replace(/[/-]/g, " "),
+      ...(link.keywords ?? []),
+      ...(SETTINGS_SEARCH_KEYWORDS[link.href] ?? []),
+    ].join(" "),
+  );
+}
+
+/**
+ * Filter settings groups by a free-text query. Every word in the query must match somewhere
+ * (label, description, group, path or synonyms). An empty query returns the groups unchanged.
+ */
+export function filterSettingsHubGroups<G extends SettingsHubGroup>(groups: G[], query: string): G[] {
+  const words = normaliseSearch(query).split(" ").filter(Boolean);
+  if (words.length === 0) return groups;
+  return groups
+    .map((group) => ({
+      ...group,
+      links: group.links.filter((link) => {
+        const text = settingsLinkSearchText(link, group.title);
+        return words.every((word) => text.includes(word));
+      }),
+    }))
+    .filter((group) => group.links.length > 0);
+}
+
+/** Settings links as ⌘K palette entries (caller passes groups already filtered for this session). */
+export function settingsHubCommandItems(groups: SettingsHubGroup[]) {
+  return groups.flatMap((group) =>
+    group.links.map((link) => ({
+      id: `nav-settings-${link.href.replace(/^\//, "").replace(/[^a-z0-9]+/gi, "-")}`,
+      label: link.label,
+      group: "nav" as const,
+      href: link.href,
+      icon: link.icon,
+      keywords: ["settings", group.title.toLowerCase(), ...(link.keywords ?? []), ...(SETTINGS_SEARCH_KEYWORDS[link.href] ?? [])],
+      _breadcrumb: `Settings › ${group.title}`,
+    })),
+  );
+}

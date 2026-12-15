@@ -28,7 +28,7 @@ export type UserFormFieldsProps = {
   onChange: React.Dispatch<React.SetStateAction<UserFormState>>;
   sortedRoles: RoleDetailRow[];
   copilotProductEnabled: boolean;
-  /** When false, Owner role is hidden from assignable list unless editingUserIsOwner. */
+  /** When false, the Owner role is hidden: only an Owner can grant it, and a current Owner keeps it visible. */
   canAssignOwnerRole: boolean;
   isEdit: boolean;
   rolesReadOnly?: boolean;

@@ -8,6 +8,9 @@ import { useUIStore } from "@/stores/ui-store";
 import { useCopilotStore } from "@/stores/copilot-store";
 import { useAuthStore } from "@/stores/auth-store";
 import { useOrgContextStore } from "@/stores/orgContextStore";
+import { settingsHubCommandItems } from "@/lib/settings/settings-hub-links";
+import { visibleSettingsHubGroups } from "@/lib/settings/visible-settings-hub";
+import { isFmcgOrg } from "@/lib/fmcg/sfa-customer";
 import { getTutorialForRoute } from "@/config/tutorial";
 import {
   COMMAND_ACTION_ITEMS,
@@ -124,6 +127,7 @@ export function CommandPalette() {
 
   // Auth + org context (mirrors AppSidebar)
   const { user, org, permissions, isAuthenticated, isLoading } = useAuthStore();
+  const isPlatformOperator = useAuthStore((s) => s.isPlatformOperator);
   const {
     orgType: ctxOrgType,
     enabledModules,
@@ -132,6 +136,7 @@ export function CommandPalette() {
     orgRole,
     franchisePersona,
     templateId,
+    industryCategory,
   } = useOrgContextStore();
 
   const [query, setQuery] = React.useState("");
@@ -189,6 +194,13 @@ export function CommandPalette() {
   // Flatten sidebar to nav items for the palette (memoized, won't change unless sidebar changes)
   const { canCorrect: canCorrectStock } = useStockCorrectionAccess();
   const canOpenSiteNetwork = canSeeHubItem(permissions, ["settings.org.read", "admin.settings"]);
+  // Every settings page the user may open is searchable from ⌘K, not only the few in the sidebar.
+  const settingsItems = React.useMemo(() => {
+    const fmcg = industryCategory === "FMCG" || (industryCategory !== "SEAFOOD" && isFmcgOrg(templateId));
+    return settingsHubCommandItems(
+      visibleSettingsHubGroups({ permissions, isPlatformOperator, fmcg }),
+    );
+  }, [permissions, isPlatformOperator, industryCategory, templateId]);
   const navItems = React.useMemo(
     () => flattenNavSectionsToCommandItems(visibleSections, [
       ...COMMAND_NAV_FALLBACK_ITEMS.filter(
@@ -202,8 +214,9 @@ export function CommandPalette() {
         keywords: STOCK_CORRECTION_KEYWORDS,
         icon: "ShieldAlert",
       }] : []),
+      ...settingsItems,
     ]),
-    [visibleSections, canCorrectStock, canOpenSiteNetwork]
+    [visibleSections, canCorrectStock, canOpenSiteNetwork, settingsItems]
   );
 
   // All non-nav items

@@ -2,14 +2,16 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { PageShell } from "@/components/layout/page-shell";
 import { PageHeader } from "@/components/layout/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { useAuthStore } from "@/stores/auth-store";
 import { useOrgContextStore } from "@/stores/orgContextStore";
 import { isFmcgOrg } from "@/lib/fmcg/sfa-customer";
-import { SETTINGS_HUB_GROUPS } from "@/lib/settings/settings-hub-links";
-import { canSeeHubItem } from "@/lib/settings/hub-permissions";
+import { filterSettingsHubGroups } from "@/lib/settings/settings-hub-links";
+import { visibleSettingsHubGroups } from "@/lib/settings/visible-settings-hub";
+import { Input } from "@/components/ui/input";
 import * as Icons from "lucide-react";
 
 function IconByName({ name, className }: { name: string; className?: string }) {
@@ -26,18 +28,32 @@ export default function SettingsHubPage() {
   const industryCategory = useOrgContextStore((s) => s.industryCategory);
   const fmcg = industryCategory === "FMCG" || (industryCategory !== "SEAFOOD" && isFmcgOrg(templateId));
 
-  const visibleGroups = React.useMemo(() => {
-    return SETTINGS_HUB_GROUPS.map((g) => ({
-      ...g,
-      links: g.links.filter((l) => {
-        if (l.requiresFmcg && !fmcg) return false;
-        return canSeeHubItem(permissions, l.requiresPermissions, {
-          isPlatformOperator,
-          requiresPlatformOperator: l.requiresPlatformOperator,
-        });
-      }),
-    })).filter((g) => g.links.length > 0);
-  }, [permissions, isPlatformOperator, fmcg]);
+  const visibleGroups = React.useMemo(
+    () => visibleSettingsHubGroups({ permissions, isPlatformOperator, fmcg }),
+    [permissions, isPlatformOperator, fmcg],
+  );
+  const router = useRouter();
+  const [query, setQuery] = React.useState("");
+  const searchRef = React.useRef<HTMLInputElement>(null);
+  const shownGroups = React.useMemo(
+    () => filterSettingsHubGroups(visibleGroups, query),
+    [visibleGroups, query],
+  );
+  const searching = query.trim().length > 0;
+  const firstMatchHref = shownGroups[0]?.links[0]?.href;
+
+  // "/" focuses the search box, like other list pages.
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      e.preventDefault();
+      searchRef.current?.focus();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   const hasAnySettingsLink = visibleGroups.length > 0;
 
@@ -51,6 +67,29 @@ export default function SettingsHubPage() {
         showCommandHint
       />
       <div className="p-6 space-y-10" data-tutorial-hint="settings-hub">
+        {hasAnySettingsLink ? (
+          <div className="relative max-w-xl">
+            <Icons.Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              ref={searchRef}
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setQuery("");
+                if (e.key === "Enter" && firstMatchHref) {
+                  e.preventDefault();
+                  router.push(firstMatchHref);
+                }
+              }}
+              placeholder="Search settings — e.g. password, approval, tax, units"
+              aria-label="Search settings"
+              className="pl-9"
+            />
+          </div>
+        ) : null}
+
+        {!searching ? (
         <section>
           <h2 className="text-sm font-medium text-muted-foreground mb-3">Help</h2>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -69,13 +108,20 @@ export default function SettingsHubPage() {
             </Link>
           </div>
         </section>
+        ) : null}
+
+        {searching && shownGroups.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            No settings match &ldquo;{query.trim()}&rdquo;. Try another word, or press ⌘K to search the whole app.
+          </p>
+        ) : null}
 
         {!hasAnySettingsLink ? (
           <p className="text-sm text-muted-foreground">
             You do not have access to configuration pages. Contact an administrator if you need changes.
           </p>
         ) : (
-          visibleGroups.map((group) => (
+          shownGroups.map((group) => (
             <section key={group.id}>
               <h2 className="text-sm font-medium text-muted-foreground mb-3">{group.title}</h2>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">

@@ -100,13 +100,23 @@ function mapRole(role: BackendRole): RoleDetailRow {
 
 export async function fetchUsersApi(search?: string): Promise<UserRow[]> {
   requireLiveApi("Users");
-  const params = new URLSearchParams();
-  if (search?.trim()) params.set("search", search.trim());
-  const payload = await apiRequest<{ items: BackendUser[] }>(
-    "/api/settings/users",
-    { params },
-  );
-  return payload.items.map(mapUser);
+  // The API pages at 100 users; load every page so inactive users further down the
+  // list are still visible and editable.
+  const items: BackendUser[] = [];
+  const pageSize = 100;
+  for (let offset = 0; offset < 10_000; offset += pageSize) {
+    const params = new URLSearchParams();
+    if (search?.trim()) params.set("search", search.trim());
+    params.set("limit", String(pageSize));
+    params.set("offset", String(offset));
+    const payload = await apiRequest<{ items: BackendUser[]; hasMore?: boolean }>(
+      "/api/settings/users",
+      { params },
+    );
+    items.push(...payload.items);
+    if (!payload.hasMore || payload.items.length < pageSize) break;
+  }
+  return items.map(mapUser);
 }
 
 export type StagedUserResponse = Omit<UserRow, "id"> & {
@@ -207,7 +217,7 @@ export async function seedStandardRolesApi(): Promise<{
 
 export async function setUserPasswordApi(
   userId: string,
-  body: { newPassword: string; mustChangePassword?: boolean },
+  body: { newPassword: string; mustChangePassword?: boolean; reactivate?: boolean },
 ): Promise<void> {
   requireLiveApi("Set password");
   await apiRequest(
