@@ -147,6 +147,7 @@ type BackendDocumentDetail = {
   accountingDate?: string; costPostingDate?: string;
   adjustmentEffect?: DocumentDetailRecord["adjustmentEffect"];
   returnReason?: string;
+  complaintCredit?: boolean;
   stockAccountingVersion?: number;
   companyAverageCosting?: boolean;
   id: string;
@@ -362,6 +363,8 @@ export type DocumentDraftPayload = {
   coveredInvoiceIds?: string[];
   returnResolution?: "LINKED_SOURCE" | "AMBIGUOUS_ACCEPTED";
   returnReason?: string;
+  /** Credit note from the Credit notes screen for a customer complaint (expiry, mould, damages). */
+  complaintCredit?: boolean;
   lines: Array<{
     productId?: string;
     description?: string;
@@ -501,6 +504,7 @@ function mapDocumentDetail(
     warehouseId: payload.warehouseId,
     adjustmentEffect: payload.adjustmentEffect,
     ...(payload.returnReason ? { returnReason: payload.returnReason } : {}),
+    ...(payload.complaintCredit ? { complaintCredit: true } : {}),
     stockAccountingVersion: payload.stockAccountingVersion,
     companyAverageCosting: payload.companyAverageCosting,
     ...(payload.priceListId ? { priceListId: payload.priceListId } : {}),

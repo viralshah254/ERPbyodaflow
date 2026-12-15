@@ -12,6 +12,16 @@ export const RETURN_ACTION_LABELS: Record<ReturnAction, { label: string; hint: s
 
 export type ReturnReason = { code: string; label: string; action?: ReturnAction; damaged?: boolean; active: boolean };
 
+/**
+ * Reasons on a credit note raised from the Credit notes screen for a customer complaint (bakery).
+ * Credits from an invoice (Convert to credit note) keep their own stock-effect choices.
+ */
+export const COMPLAINT_CREDIT_REASONS: ReturnReason[] = [
+  { code: "EXPIRED", label: "Expiry", action: "NEVER_RESELL", active: true },
+  { code: "MOULD", label: "Mould", action: "NEVER_RESELL", active: true },
+  { code: "DAMAGED", label: "Damages", damaged: true, action: "NEVER_RESELL", active: true },
+];
+
 export type ReturnsPolicy = {
   defaultAction: ReturnAction;
   perishableShelfLifeDays: number;

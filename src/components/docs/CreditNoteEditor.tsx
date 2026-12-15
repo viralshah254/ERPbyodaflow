@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DocumentLineProductDescription } from "@/components/docs/DocumentLineProductDescription";
 import { fetchWarehouseOptions, type LookupOption } from "@/lib/api/lookups";
-import { fetchReturnsPolicyApi, type ReturnReason } from "@/lib/api/returns-policy";
+import { COMPLAINT_CREDIT_REASONS, fetchReturnsPolicyApi, type ReturnReason } from "@/lib/api/returns-policy";
 import { fetchJoyRouteCreditTarget, type JoyRouteCreditTarget } from "@/lib/api/joy-dispatch";
 import { creditQuantityPreview } from "@/lib/docs/credit-quantity-preview";
 import { suggestedReturnWarehouseId } from "@/lib/docs/credit-return-warehouse";
@@ -40,6 +40,8 @@ export function CreditNoteEditor({
   onDate?: (date: string) => void;
 }) {
   const supplier = document.type === "purchase-credit-note";
+  /** Raised from the Credit notes screen for a customer complaint: reasons are expiry, mould, damages. */
+  const complaint = !supplier && document.complaintCredit === true;
   const returnEffect: Effect = supplier ? "SUPPLIER_RETURN" : "PHYSICAL_RETURN";
   const source = document.sourceDocument;
   const covers = document.coveredInvoices?.length
@@ -55,13 +57,13 @@ export function CreditNoteEditor({
   const [routeTarget, setRouteTarget] = React.useState<JoyRouteCreditTarget | null>(null);
   const sourceInvoiceId = source?.typeKey === "invoice" ? source.id : undefined;
   React.useEffect(() => {
-    if (supplier || !sourceInvoiceId) return;
+    if (supplier || complaint || !sourceInvoiceId) return;
     let active = true;
     void fetchJoyRouteCreditTarget(document.id)
       .then((target) => { if (active) setRouteTarget(target && !target.closed ? target : null); })
       .catch(() => {});
     return () => { active = false; };
-  }, [supplier, sourceInvoiceId, document.id]);
+  }, [supplier, complaint, sourceInvoiceId, document.id]);
   const routeMode = Boolean(routeTarget) && document.stockAccountingVersion === 1;
   const needsWarehouse = effect === "SUPPLIER_RETURN" || effect === "PHYSICAL_RETURN";
   const needsReason = !supplier && !routeMode && effect === "PHYSICAL_RETURN";
@@ -90,6 +92,10 @@ export function CreditNoteEditor({
 
   React.useEffect(() => {
     if (supplier || !editable || document.stockAccountingVersion !== 1) return;
+    if (complaint) {
+      setReasons(COMPLAINT_CREDIT_REASONS);
+      return;
+    }
     let active = true;
     void fetchReturnsPolicyApi().then((policy) => {
       if (!active) return;
@@ -104,7 +110,7 @@ export function CreditNoteEditor({
       }
     });
     return () => { active = false; };
-  }, [supplier, editable, document.stockAccountingVersion]);
+  }, [supplier, complaint, editable, document.stockAccountingVersion]);
 
   const previousSuggestion = React.useRef("");
 
@@ -208,12 +214,12 @@ export function CreditNoteEditor({
             </div>
           ) : (
             <div className="grid gap-2 sm:grid-cols-2">
-              <label className={`flex items-start gap-2 rounded-md border px-2.5 py-2 text-sm has-[:disabled]:opacity-70 ${effect === "PRICE_DECREASE" ? "border-primary bg-primary/5" : ""}`}>
+              {!complaint && <label className={`flex items-start gap-2 rounded-md border px-2.5 py-2 text-sm has-[:disabled]:opacity-70 ${effect === "PRICE_DECREASE" ? "border-primary bg-primary/5" : ""}`}>
                 <input type="radio" name="credit-stock-effect" className="mt-1 accent-primary"
                   checked={effect === "PRICE_DECREASE"}
                   onChange={() => { onEffect("PRICE_DECREASE"); onReturnReason(""); onWarehouse(""); }} />
                 <span><span className="block font-medium">Price correction</span><span className="block text-xs text-muted-foreground">Adjusts the credit amount only.</span></span>
-              </label>
+              </label>}
               {routeMode ? (
                 <label className={`flex items-start gap-2 rounded-md border px-2.5 py-2 text-sm has-[:disabled]:opacity-70 ${physicalSelected ? "border-primary bg-primary/5" : ""}`}>
                   <input type="radio" name="credit-stock-effect" className="mt-1 accent-primary"

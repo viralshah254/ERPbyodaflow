@@ -43,6 +43,7 @@ import { AsyncSearchableSelect } from "@/components/ui/async-searchable-select";
 import * as Icons from "lucide-react";
 import Link from "next/link";
 import { CreditNoteInvoicePicker } from "@/components/docs/CreditNoteInvoicePicker";
+import { COMPLAINT_CREDIT_REASONS } from "@/lib/api/returns-policy";
 import {
   creditExceedsInvoiceCover,
   creditInvoiceCover,
@@ -718,6 +719,15 @@ export function DocumentCreateWizard({
   const [creditOverrideReason, setCreditOverrideReason] = React.useState("");
   const [creditOverrideGranted, setCreditOverrideGranted] = React.useState(false);
   const [coveredInvoices, setCoveredInvoices] = React.useState<CreditInvoiceChoice[]>([]);
+  /**
+   * A credit note started from the Credit notes screen is for goods a customer complained about:
+   * it is not tied to a delivery or route, so the user picks why (expiry, mould, damages) and the
+   * warehouse the goods are booked into. Credits converted from an invoice do not use this screen.
+   */
+  const complaintCredit = bakeryCreditNotes && (!isEditMode || existingDocument?.complaintCredit === true);
+  const [complaintReason, setComplaintReason] = React.useState(
+    isEditMode && existingDocument?.complaintCredit ? (existingDocument.returnReason ?? "") : "",
+  );
   const [paymentTermsNameById, setPaymentTermsNameById] = React.useState<Record<string, string>>({});
   const [customerCategoryNameById, setCustomerCategoryNameById] = React.useState<Record<string, string>>({});
   const [taxCodes, setTaxCodes] = React.useState<Array<{ id: string; code: string; name: string; rate: number }>>([]);
@@ -2110,6 +2120,13 @@ export function DocumentCreateWizard({
         currency: selectedCurrency,
         ...(selectedCurrency !== baseCurrency && { exchangeRate }),
         ...(bakeryCreditNotes ? { coveredInvoiceIds: coveredInvoices.map((row) => row.id) } : {}),
+        ...(complaintCredit && complaintReason
+          ? {
+              ...(isEditMode ? {} : { complaintCredit: true }),
+              adjustmentEffect: "PHYSICAL_RETURN" as const,
+              returnReason: complaintReason,
+            }
+          : {}),
         linesAreTaxInclusive: form.getValues("linesAreTaxInclusive") ?? false,
       };
     },
@@ -2140,6 +2157,8 @@ export function DocumentCreateWizard({
       effectiveTaxConfigId,
       bakeryCreditNotes,
       coveredInvoices,
+      complaintCredit,
+      complaintReason,
       bakeryOrg,
     ]
   );
@@ -2225,6 +2244,14 @@ export function DocumentCreateWizard({
 
   const rejectBakeryCreditCover = React.useCallback((when: "header" | "lines") => {
     if (!bakeryCreditNotes) return false;
+    if (complaintCredit && !complaintReason) {
+      toast.error("Choose the reason for this credit note: expiry, mould or damages.");
+      return true;
+    }
+    if (complaintCredit && !String(form.getValues("warehouse") ?? "").trim()) {
+      toast.error("Choose the warehouse the credited goods go to.");
+      return true;
+    }
     if (coveredInvoices.length === 0) {
       toast.error("Choose at least one invoice from the last 30 days.");
       return true;
@@ -2236,7 +2263,7 @@ export function DocumentCreateWizard({
     const moneyCurrency = coveredInvoices[0]?.currency || form.getValues("currency") || baseCurrency;
     toast.error(`These goods total ${formatMoney(goods, moneyCurrency)}. The selected invoices cover ${formatMoney(cover, moneyCurrency)}.`);
     return true;
-  }, [bakeryCreditNotes, baseCurrency, coveredInvoices, form]);
+  }, [bakeryCreditNotes, baseCurrency, coveredInvoices, form, complaintCredit, complaintReason]);
 
   const goToStep = React.useCallback(
     async (targetStep: number) => {
@@ -2639,7 +2666,12 @@ export function DocumentCreateWizard({
       return;
     }
     if (rejectBakeryCreditCover("lines")) {
-      setStep(coveredInvoices.length === 0 ? 1 : 2);
+      setStep(
+        coveredInvoices.length === 0 ||
+          (complaintCredit && (!complaintReason || !String(form.getValues("warehouse") ?? "").trim()))
+          ? 1
+          : 2,
+      );
       return;
     }
     if (stockBlockReason) {
@@ -3487,6 +3519,28 @@ export function DocumentCreateWizard({
                   loading={!!selectedPartyId && !!routeDeliveryDate && !activeRouteLookup}
                   error={activeRouteLookup?.error}
                 />
+              )}
+              {complaintCredit && (
+                <div className="grid gap-4 sm:grid-cols-2 mt-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="credit-note-reason">Reason *</Label>
+                    <Select value={complaintReason} onValueChange={setComplaintReason}>
+                      <SelectTrigger id="credit-note-reason" aria-label="Credit note reason">
+                        <SelectValue placeholder="Select reason" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {COMPLAINT_CREDIT_REASONS.map((reason) => (
+                          <SelectItem key={reason.code} value={reason.code}>
+                            {reason.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <p className="text-xs text-muted-foreground">
+                      Why the customer is credited. The goods are booked into the warehouse above under this reason.
+                    </p>
+                  </div>
+                </div>
               )}
               {type === "delivery-note" ? (
                 <p className="text-xs text-muted-foreground mt-2">

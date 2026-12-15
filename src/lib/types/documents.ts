@@ -218,6 +218,8 @@ export type DocumentDetailRecord = {
   adjustmentEffect?: "SUPPLIER_RETURN" | "PRICE_DECREASE" | "PRICE_INCREASE" | "PHYSICAL_RETURN";
   /** Return reason code for a physical customer credit (damages, not ordered, …). */
   returnReason?: string;
+  /** Credit note raised from the Credit notes screen for a customer complaint: reason is expiry, mould or damages. */
+  complaintCredit?: boolean;
   stockAccountingVersion?: number;
   companyAverageCosting?: boolean;
   id: string;

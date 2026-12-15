@@ -3,7 +3,7 @@ import * as React from "react";
 import { Button } from "@/components/ui/button";
 import { fetchDocumentDetailApi, patchDocumentApi } from "@/lib/api/documents";
 import { fetchWarehouseOptions } from "@/lib/api/lookups";
-import { fetchReturnsPolicyApi, type ReturnReason } from "@/lib/api/returns-policy";
+import { COMPLAINT_CREDIT_REASONS, fetchReturnsPolicyApi, type ReturnReason } from "@/lib/api/returns-policy";
 import { fetchJoyRouteCreditTarget, type JoyRouteCreditTarget } from "@/lib/api/joy-dispatch";
 
 /** Route invoices: the user picks only the store; the server sets the reason from it. */
@@ -26,6 +26,8 @@ export function DocumentAdjustmentEffect({ document, canEdit, onSaved }: { docum
   const editable = canEdit && document.status === "DRAFT" && document.stockAccountingVersion === 1;
   const supplier = document.type === "purchase-credit-note";
   const credit = document.type === "credit-note" || supplier;
+  /** Raised from the Credit notes screen for a customer complaint: reasons are expiry, mould, damages. */
+  const complaint = !supplier && document.complaintCredit === true;
   const needsWarehouse = effect === "SUPPLIER_RETURN" || effect === "PHYSICAL_RETURN";
 
   React.useEffect(() => {
@@ -43,13 +45,13 @@ export function DocumentAdjustmentEffect({ document, canEdit, onSaved }: { docum
 
   const sourceInvoiceId = document.sourceDocument?.typeKey === "invoice" ? document.sourceDocument.id : undefined;
   React.useEffect(() => {
-    if (supplier || !credit || !sourceInvoiceId) return;
+    if (supplier || complaint || !credit || !sourceInvoiceId) return;
     let cancelled = false;
     void fetchJoyRouteCreditTarget(document.id)
       .then((target) => { if (!cancelled) setRouteTarget(target); })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [supplier, credit, sourceInvoiceId, document.id]);
+  }, [supplier, complaint, credit, sourceInvoiceId, document.id]);
   const routeOpen = Boolean(routeTarget && !routeTarget.closed);
   const routeChosen = routeOpen && effect === "PHYSICAL_RETURN";
 
@@ -64,6 +66,10 @@ export function DocumentAdjustmentEffect({ document, canEdit, onSaved }: { docum
 
   React.useEffect(() => {
     if (supplier || !editable || !credit) return;
+    if (complaint) {
+      setReasons(COMPLAINT_CREDIT_REASONS);
+      return;
+    }
     void fetchReturnsPolicyApi()
       .then((policy) => setReasons(policy.reasons.filter((row) => row.active)))
       .catch(() => setReasons([
@@ -72,7 +78,7 @@ export function DocumentAdjustmentEffect({ document, canEdit, onSaved }: { docum
         { code: "OVERSTOCKED", label: "Overstocked", action: "BACK_ON_SALE", active: true },
         { code: "INVOICING_ERROR", label: "Invoicing error (finance)", action: "BACK_ON_SALE", active: true },
       ]));
-  }, [supplier, editable, credit]);
+  }, [supplier, complaint, editable, credit]);
 
   React.useEffect(() => {
     if (routeChosen) {
@@ -122,7 +128,7 @@ export function DocumentAdjustmentEffect({ document, canEdit, onSaved }: { docum
     }}>
       <option value="">Choose the stock effect</option>
       {credit ? <>
-        <option value="PRICE_DECREASE">Price correction only — no stock movement</option>
+        {!complaint && <option value="PRICE_DECREASE">Price correction only — no stock movement</option>}
         {supplier ? (
           <option disabled={!document.companyAverageCosting} value="SUPPLIER_RETURN">Return goods to supplier</option>
         ) : <>
