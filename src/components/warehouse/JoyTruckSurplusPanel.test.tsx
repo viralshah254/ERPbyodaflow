@@ -57,7 +57,7 @@ it("invoices the customer a second time for what their goods received note shows
   await userEvent.click(screen.getByRole("button", { name: "Account for it" }));
   await userEvent.clear(await screen.findByLabelText("Came back good"));
   await userEvent.type(screen.getByLabelText("Customer took it"), "2");
-  expect(screen.getByLabelText("Second invoice to")).toHaveValue("so-n");
+  expect(screen.getByLabelText("Second invoice to")).toHaveTextContent("NAIVAS LIMITED");
   await userEvent.click(screen.getByRole("button", { name: /Record 2/ }));
   expect(account).toHaveBeenCalledWith("n66", {
     productId: "mandazi",

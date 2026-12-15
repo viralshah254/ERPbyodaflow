@@ -31,6 +31,7 @@ import {
   type JoyLoadDocumentPlan,
   type JoyLoadNote,
   type JoyLoadNotes,
+  type JoySecondInvoice,
   type JoyWaitingRoute,
 } from "@/lib/api/joy-dispatch";
 import { documentActionApi, printDocumentPdfApi } from "@/lib/api/documents";
@@ -407,6 +408,123 @@ function InvoicePrintColumn({
         </>
       )}
     </Button>
+  );
+}
+
+/** Second invoices for one order, made from extra stock on the truck. */
+function secondInvoicesFor(note: JoyLoadNote, salesOrderId: string): JoySecondInvoice[] {
+  return (note.secondInvoices ?? []).filter((row) => row.salesOrderId === salesOrderId);
+}
+
+/** Posted or signed second invoices, for Print all. */
+function printableSecondInvoices(note: JoyLoadNote) {
+  return (note.secondInvoices ?? [])
+    .filter((row) => invoiceIsPrintable(row as unknown as LoadInvoiceResult))
+    .map((row) => ({ invoiceId: row.invoiceId, invoiceNumber: row.invoiceNumber }));
+}
+
+/**
+ * Rows under a customer on the route list: each second invoice from extra stock on the truck, with what is on
+ * it, and the same Post & Sign and Print as the first invoice.
+ */
+function SecondInvoiceRows({
+  note,
+  salesOrderId,
+  canFinance,
+  indent,
+  onChanged,
+}: {
+  note: JoyLoadNote;
+  salesOrderId: string;
+  canFinance: boolean;
+  /** Line the text up with the customer column when the list has a checkbox column. */
+  indent?: boolean;
+  onChanged: () => Promise<void>;
+}) {
+  const accountingOnly = useAccountingOnly();
+  const [busy, setBusy] = React.useState<string | null>(null);
+  const [postTarget, setPostTarget] = React.useState<JoySecondInvoice | null>(null);
+  const invoices = secondInvoicesFor(note, salesOrderId);
+  if (!invoices.length) return null;
+  const confirmPost = (date: string) => {
+    const target = postTarget;
+    setPostTarget(null);
+    if (!target) return;
+    setBusy(`post:${target.invoiceId}`);
+    void documentActionApi("invoice", target.invoiceId, "post", undefined, { date })
+      .then(async (result) => {
+        toast.success(result.kraNotice || (accountingOnly ? "Second invoice posted." : "Second invoice signed and posted."));
+        await onChanged();
+      })
+      .catch((error) => toast.error(errorMessage(error, accountingOnly ? "Could not post the invoice" : "Could not sign and post the invoice")))
+      .finally(() => setBusy(null));
+  };
+  const print = (invoice: JoySecondInvoice) => {
+    setBusy(`print:${invoice.invoiceId}`);
+    void printDocumentPdfApi("invoice", invoice.invoiceId, invoice.invoiceNumber || "Invoice", (message) => toast.error(message))
+      .catch((error) => toast.error(errorMessage(error, "Could not print the invoice")))
+      .finally(() => setBusy(null));
+  };
+  return (
+    <>
+      {invoices.map((invoice) => {
+        const row = invoice as unknown as LoadInvoiceResult;
+        const items = invoice.lines.map((line) => `${roundQty(line.quantity)} ${line.unit ?? ""} ${line.name}`.replace(/\s+/g, " ").trim());
+        return (
+          <li
+            key={invoice.invoiceId}
+            className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-l-2 border-l-amber-500/70 bg-amber-500/5 px-3 py-2 text-sm"
+          >
+            {indent ? <span className="h-4 w-4 shrink-0" aria-hidden /> : null}
+            <span className="min-w-[10rem] flex-1 basis-[12rem]">
+              <span className="flex flex-wrap items-center gap-x-2">
+                <Badge variant="outline" className="border-amber-500/60 text-amber-700 dark:text-amber-400">Second invoice</Badge>
+                <Link className="font-mono font-medium text-primary hover:underline" href={`/docs/invoice/${encodeURIComponent(invoice.invoiceId)}`}>
+                  {invoice.invoiceNumber ?? "Invoice"}
+                </Link>
+                <span className="text-xs text-muted-foreground">
+                  KES {invoice.amount.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </span>
+              </span>
+              <span className="mt-0.5 block text-xs text-muted-foreground" title={items.join("\n")}>
+                Extra stock the customer took: {items.length > 3 ? `${items.slice(0, 3).join(", ")} and ${items.length - 3} more` : items.join(", ")}
+              </span>
+            </span>
+            <span className="w-[12rem] shrink-0 sm:w-[16rem]" aria-hidden />
+            {canFinance ? (
+              <InvoiceSignColumn
+                row={row}
+                accountingOnly={accountingOnly}
+                busy={busy === `post:${invoice.invoiceId}`}
+                disabled={busy != null && busy !== `post:${invoice.invoiceId}`}
+                onPost={() => setPostTarget(invoice)}
+              />
+            ) : (
+              <span className="w-[7.5rem] shrink-0" aria-hidden />
+            )}
+            <InvoicePrintColumn
+              row={row}
+              busy={busy === `print:${invoice.invoiceId}`}
+              disabled={busy != null && busy !== `print:${invoice.invoiceId}`}
+              onPrint={() => print(invoice)}
+            />
+          </li>
+        );
+      })}
+      <DocumentBusinessDateDialog
+        open={postTarget != null}
+        onOpenChange={(open) => {
+          if (!open) setPostTarget(null);
+        }}
+        defaultDate={postTarget?.invoiceDate}
+        title={accountingOnly ? "Post second invoice" : "Sign and post second invoice"}
+        description="Confirm the date that prints on the second invoice."
+        dateLabel="Invoice date"
+        confirmLabel={accountingOnly ? "Post" : "Sign and post"}
+        busy={busy != null && busy.startsWith("post:")}
+        onConfirm={confirmPost}
+      />
+    </>
   );
 }
 
@@ -1443,7 +1561,8 @@ function ConfirmedNoteCard({
   const printableInvoices = orders
     .map((order) => resultByOrder.get(order.id))
     .filter((row): row is LoadInvoiceResult & { invoiceId: string } => invoiceIsPrintable(row))
-    .map((row) => ({ invoiceId: row.invoiceId, invoiceNumber: row.invoiceNumber }));
+    .map((row) => ({ invoiceId: row.invoiceId, invoiceNumber: row.invoiceNumber }))
+    .concat(printableSecondInvoices(note));
   const started = note.results.some((row) => row.invoiceId || row.deliveryNoteId);
   const selectedCount = selectedPending.length;
   const many = selectedCount === 1 ? "" : "s";
@@ -1771,8 +1890,8 @@ function ConfirmedNoteCard({
               );
               const checked = selectedIds.has(order.id);
               return (
+                <React.Fragment key={order.id}>
                 <li
-                  key={order.id}
                   className={cn(
                     "flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2.5",
                     selectable && checked && "bg-primary/5",
@@ -1941,6 +2060,8 @@ function ConfirmedNoteCard({
                     }}
                   />
                 </li>
+                <SecondInvoiceRows note={note} salesOrderId={order.id} canFinance={canFinance} indent={showRowSelectors} onChanged={onChanged} />
+                </React.Fragment>
               );
             })}
           </ul>
@@ -2073,7 +2194,8 @@ function DocumentsDoneCard({ note, canLoad, onChanged }: { note: JoyLoadNote; ca
   const printableInvoices = orders
     .map((order) => resultByOrder.get(order.id))
     .filter((row): row is LoadInvoiceResult & { invoiceId: string } => invoiceIsPrintable(row))
-    .map((row) => ({ invoiceId: row.invoiceId, invoiceNumber: row.invoiceNumber }));
+    .map((row) => ({ invoiceId: row.invoiceId, invoiceNumber: row.invoiceNumber }))
+    .concat(printableSecondInvoices(note));
   const toggleOrder = (orderId: string, on: boolean) => {
     setSelectedIds((prev) => {
       const next = new Set(prev);
@@ -2169,8 +2291,8 @@ function DocumentsDoneCard({ note, canLoad, onChanged }: { note: JoyLoadNote; ca
             const selectable = showRowSelectors && invoiceNeedsSignPost(row);
             const checked = selectedIds.has(order.id);
             return (
+              <React.Fragment key={order.id}>
               <li
-                key={order.id}
                 className={cn(
                   "flex flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2.5",
                   selectable && checked && "bg-primary/5",
@@ -2237,6 +2359,8 @@ function DocumentsDoneCard({ note, canLoad, onChanged }: { note: JoyLoadNote; ca
                   onPrint={() => { if (row?.invoiceId) printInvoice(order.id, row.invoiceId, row.invoiceNumber); }}
                 />
               </li>
+              <SecondInvoiceRows note={note} salesOrderId={order.id} canFinance={canFinance} indent={showRowSelectors} onChanged={onChanged} />
+              </React.Fragment>
             );
           })}
         </ul>

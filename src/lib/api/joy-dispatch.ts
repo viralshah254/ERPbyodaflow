@@ -178,6 +178,22 @@ export type LoadSalesRep = { id: string; name: string; phone?: string };
 
 export type JoyLoadNoteStatus = "OPEN" | "AWAITING_FINANCE" | "CONFIRMED" | "INVOICING" | "INVOICED" | "CANCELLED";
 /** "both" sends the invoice with the delivery note. "delivery_note" leaves the invoice on standby. */
+/** A second invoice from extra stock on the truck: the customer took it after all. May carry several products. */
+export type JoySecondInvoice = {
+  invoiceId: string;
+  invoiceNumber?: string;
+  salesOrderId: string;
+  salesOrderNumber?: string;
+  customerName?: string;
+  amount: number;
+  recordedAt?: string;
+  stockIssued: true;
+  invoiceStatus?: string;
+  invoiceDate?: string;
+  kraSigning?: { status?: string; provider?: string; signedAt?: string };
+  lines: Array<{ productId: string; name: string; unit?: string; quantity: number }>;
+};
+
 export type JoyLoadDocumentPlan = "both" | "delivery_note";
 export type JoyLoadStockLine = { productId: string; neededQty: number; availableQty: number; shortQty: number };
 export type JoyLoadAllocation = {
@@ -281,6 +297,8 @@ export type JoyLoadNote = {
   surplusLines?: JoyLoadSurplusLine[];
   /** What was done with that extra stock. */
   surplus?: JoyLoadSurplusEntry[];
+  /** Second invoices to customers from that extra stock, one per invoice, for the route list. */
+  secondInvoices?: JoySecondInvoice[];
   /** Delivery notes made from the sales order screen, for orders this pick list has no documents for. */
   outsideDeliveryNotes?: Array<{ salesOrderId: string; deliveryNoteId: string; deliveryNoteNumber?: string; status: string }>;
   /** Goods received notes kept for delivery-note-first customers (Naivas). */
