@@ -2888,6 +2888,7 @@ export default function DocViewPage() {
                     },
                   ]
                 : []),
+              ...(document.complaintCredit ? [{ label: "Return number", value: document.customerReturnNumber?.trim() || "—" }] : []),
               ...(isAdjustment ? [{ label: "Stock effect", value: <DocumentAdjustmentEffect document={document} canEdit={canWrite && !fiscallySigned && !fiscalUnresolved} onSaved={() => refreshDocument(true)} /> }] : []),
               ...((isAdjustment || isPurchaseDoc) && document.sourceDocument ? [{
                 label: isAdjustment ? "Original document" : "Source document",

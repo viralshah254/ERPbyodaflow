@@ -50,6 +50,11 @@ export type DocListRow = {
   poRef?: string;
   warehouse?: string;
   reference?: string;
+  /** Credit notes: a returned note (RT) raised for a customer complaint. */
+  complaintCredit?: boolean;
+  returnReason?: string;
+  returnReasonLabel?: string;
+  customerReturnNumber?: string;
   /** KRA Control Unit number, or the eTIMS receipt number when that is what KRA returned. */
   cuInvoiceNumber?: string;
   supplierInvoiceNumber?: string;
@@ -220,6 +225,8 @@ export type DocumentDetailRecord = {
   returnReason?: string;
   /** Credit note raised from the Credit notes screen for a customer complaint: reason is expiry, mould or damages. */
   complaintCredit?: boolean;
+  /** Returned notes: the customer's own return number. */
+  customerReturnNumber?: string;
   stockAccountingVersion?: number;
   companyAverageCosting?: boolean;
   id: string;

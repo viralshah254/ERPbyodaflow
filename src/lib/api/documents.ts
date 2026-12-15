@@ -148,6 +148,7 @@ type BackendDocumentDetail = {
   adjustmentEffect?: DocumentDetailRecord["adjustmentEffect"];
   returnReason?: string;
   complaintCredit?: boolean;
+  customerReturnNumber?: string;
   stockAccountingVersion?: number;
   companyAverageCosting?: boolean;
   id: string;
@@ -264,6 +265,11 @@ type ChainNode = {
 };
 
 type BackendDocumentListItem = {
+  /** Credit notes: returned note (RT) raised for a customer complaint, its reason and the customer's return number. */
+  complaintCredit?: boolean;
+  returnReason?: string;
+  returnReasonLabel?: string;
+  customerReturnNumber?: string;
   balance?: number;
   dueDate?: string;
   overdue?: boolean;
@@ -365,6 +371,8 @@ export type DocumentDraftPayload = {
   returnReason?: string;
   /** Credit note from the Credit notes screen for a customer complaint (expiry, mould, damages). */
   complaintCredit?: boolean;
+  /** Returned notes: the customer's own return number. Blank clears it. */
+  customerReturnNumber?: string;
   lines: Array<{
     productId?: string;
     description?: string;
@@ -505,6 +513,7 @@ function mapDocumentDetail(
     adjustmentEffect: payload.adjustmentEffect,
     ...(payload.returnReason ? { returnReason: payload.returnReason } : {}),
     ...(payload.complaintCredit ? { complaintCredit: true } : {}),
+    ...(payload.customerReturnNumber ? { customerReturnNumber: payload.customerReturnNumber } : {}),
     stockAccountingVersion: payload.stockAccountingVersion,
     companyAverageCosting: payload.companyAverageCosting,
     ...(payload.priceListId ? { priceListId: payload.priceListId } : {}),
@@ -785,6 +794,9 @@ function mapDocumentListItem(item: BackendDocumentListItem): DocListRow {
     shipTo: item.shipTo,
     sourceWarehouse: item.sourceWarehouse,
     sourceWarehouseId: item.sourceWarehouseId,
+    ...(item.complaintCredit ? { complaintCredit: true } : {}),
+    ...(item.returnReason ? { returnReason: item.returnReason, returnReasonLabel: item.returnReasonLabel ?? item.returnReason } : {}),
+    ...(item.customerReturnNumber ? { customerReturnNumber: item.customerReturnNumber } : {}),
   };
 }
 
@@ -825,6 +837,10 @@ export async function fetchDocumentDetailApi(
 }
 
 export type FetchDocumentListOpts = {
+  /** Credit notes: returns (RT, customer complaints) or credits (CN, from an invoice). */
+  creditKind?: "returns" | "credits";
+  /** Credit notes: return reason code, e.g. EXPIRED, MOULD, DAMAGED. */
+  returnReason?: string;
   limit?: number;
   offset?: number;
   /** Server offset alias (same as parties / products). */
@@ -902,6 +918,8 @@ export async function fetchDocumentListPageApi(
   if (opts?.sortBy?.trim()) params.set("sortBy", opts.sortBy.trim());
   if (opts?.sortDir === "asc" || opts?.sortDir === "desc") params.set("sortDir", opts.sortDir);
   if (opts?.source) params.set("source", opts.source);
+  if (opts?.creditKind) params.set("creditKind", opts.creditKind);
+  if (opts?.returnReason?.trim()) params.set("returnReason", opts.returnReason.trim());
 
   const payload = await apiRequest<BackendDocumentListResponse>(`/api/documents/${encodeURIComponent(type)}`, {
     params,
@@ -1277,6 +1295,8 @@ export function downloadDocumentExcelApi(
 }
 
 export type DocumentListExportFilters = {
+  creditKind?: "returns" | "credits";
+  returnReason?: string;
   source?: DocumentListSource;
   search?: string;
   status?: string;
@@ -1321,6 +1341,8 @@ export function exportDocumentListApi(
   if (filters?.partyId?.trim()) params.set("partyId", filters.partyId.trim());
   if (filters?.ids?.length) params.set("ids", filters.ids.join(","));
   if (filters?.source) params.set("source", filters.source);
+  if (filters?.creditKind) params.set("creditKind", filters.creditKind);
+  if (filters?.returnReason?.trim()) params.set("returnReason", filters.returnReason.trim());
   if (filters?.sortBy?.trim()) params.set("sortBy", filters.sortBy.trim());
   if (filters?.sortDir) params.set("sortDir", filters.sortDir);
   const qs = params.toString();

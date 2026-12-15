@@ -728,6 +728,10 @@ export function DocumentCreateWizard({
   const [complaintReason, setComplaintReason] = React.useState(
     isEditMode && existingDocument?.complaintCredit ? (existingDocument.returnReason ?? "") : "",
   );
+  /** Optional: the customer's own return number for this returned note. */
+  const [customerReturnNumber, setCustomerReturnNumber] = React.useState(
+    isEditMode && existingDocument?.complaintCredit ? (existingDocument.customerReturnNumber ?? "") : "",
+  );
   const [paymentTermsNameById, setPaymentTermsNameById] = React.useState<Record<string, string>>({});
   const [customerCategoryNameById, setCustomerCategoryNameById] = React.useState<Record<string, string>>({});
   const [taxCodes, setTaxCodes] = React.useState<Array<{ id: string; code: string; name: string; rate: number }>>([]);
@@ -2155,6 +2159,9 @@ export function DocumentCreateWizard({
               ...(isEditMode ? {} : { complaintCredit: true }),
               adjustmentEffect: "PHYSICAL_RETURN" as const,
               returnReason: complaintReason,
+              ...(isEditMode || customerReturnNumber.trim()
+                ? { customerReturnNumber: customerReturnNumber.trim() }
+                : {}),
             }
           : {}),
         linesAreTaxInclusive: form.getValues("linesAreTaxInclusive") ?? false,
@@ -2189,6 +2196,7 @@ export function DocumentCreateWizard({
       coveredInvoices,
       complaintCredit,
       complaintReason,
+      customerReturnNumber,
       bakeryOrg,
     ]
   );
@@ -3568,6 +3576,20 @@ export function DocumentCreateWizard({
                     </Select>
                     <p className="text-xs text-muted-foreground">
                       Why the customer is credited. The goods are booked into the warehouse above under this reason.
+                    </p>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="customer-return-number">Return number (optional)</Label>
+                    <Input
+                      id="customer-return-number"
+                      value={customerReturnNumber}
+                      maxLength={60}
+                      autoComplete="off"
+                      placeholder="The customer's return number"
+                      onChange={(event) => setCustomerReturnNumber(event.target.value)}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      This note is numbered RT (returned). Credit notes from an invoice keep CN.
                     </p>
                   </div>
                 </div>

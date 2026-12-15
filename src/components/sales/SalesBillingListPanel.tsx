@@ -35,6 +35,7 @@ import * as Icons from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { readListFilters, writeListFilters } from "@/lib/list-filters";
+import { COMPLAINT_CREDIT_REASONS } from "@/lib/api/returns-policy";
 
 const PAGE_SIZE = 25;
 
@@ -125,6 +126,22 @@ function BillingColumnMenu({
   );
 }
 
+/** Bakery credit notes: returned notes (RT, customer complaints) vs credit notes converted from an invoice (CN). */
+const CREDIT_KIND_OPTIONS: Array<{ label: string; value: string }> = [
+  { label: "All credit notes", value: "" },
+  { label: "Returned notes (RT)", value: "returns" },
+  { label: "From invoices (CN)", value: "credits" },
+];
+
+const RETURN_REASON_OPTIONS: Array<{ label: string; value: string }> = [
+  { label: "All reasons", value: "" },
+  ...COMPLAINT_CREDIT_REASONS.map((reason) => ({ label: reason.label, value: reason.code })),
+];
+
+function creditKindValue(value: string | undefined): "" | "returns" | "credits" {
+  return value === "returns" || value === "credits" ? value : "";
+}
+
 const INVOICE_STATUS = [
   { label: "All", value: "" },
   { label: "Draft", value: "DRAFT" },
@@ -201,6 +218,8 @@ export function SalesBillingListPanel({
   const routeColumns = useOperatingProfile(orgId).routeCollectionsEnabled || isBakeryTemplate(templateId);
   const showIcu = isFmcgOrg(templateId) && !isDelivery;
   const statusOptions = type === "invoice" ? INVOICE_STATUS : isDelivery ? DELIVERY_STATUS : CREDIT_STATUS;
+  /** Bakery credit notes split into returned notes (RT) and credit notes from invoices (CN). */
+  const returnedNotes = type === "credit-note" && isBakeryTemplate(templateId);
   const filterStorageScope = `${scope}:${orgId ?? "anon"}`;
 
   const [search, setSearch] = React.useState("");
@@ -213,6 +232,8 @@ export function SalesBillingListPanel({
   const [createdFrom, setCreatedFrom] = React.useState("");
   const [createdTo, setCreatedTo] = React.useState("");
   const [sourceFilter, setSourceFilter] = React.useState<"" | Exclude<DocumentListSource, "all">>("");
+  const [creditKind, setCreditKind] = React.useState<"" | "returns" | "credits">("");
+  const [returnReasonFilter, setReturnReasonFilter] = React.useState("");
   const [filterOptions, setFilterOptions] = React.useState<SalesOrderListFilterOptions>(EMPTY_FILTER_OPTIONS);
   const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
   const [currentViewId, setCurrentViewId] = React.useState<string | null>(null);
@@ -241,6 +262,8 @@ export function SalesBillingListPanel({
     setSalesRepName(saved.salesRep ?? "");
     setCreatedFrom(saved.createdFrom ?? "");
     setCreatedTo(saved.createdTo ?? "");
+    setCreditKind(creditKindValue(saved.creditKind));
+    setReturnReasonFilter(saved.returnReason ?? "");
     setFiltersReady(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- hydrate once per org/scope; URL status uses the effect below
   }, [filterStorageScope]);
@@ -260,9 +283,13 @@ export function SalesBillingListPanel({
       salesRep: salesRepName,
       createdFrom,
       createdTo,
+      creditKind,
+      returnReason: returnReasonFilter,
     });
   }, [
     filtersReady,
+    creditKind,
+    returnReasonFilter,
     filterStorageScope,
     search,
     statusFilter,
@@ -323,6 +350,8 @@ export function SalesBillingListPanel({
           sortBy: sort?.columnId,
           sortDir: sort?.dir,
           source: isDelivery ? undefined : sourceFilter || undefined,
+          creditKind: returnedNotes ? creditKind || undefined : undefined,
+          returnReason: returnedNotes ? returnReasonFilter || undefined : undefined,
         });
         if (gen !== generation.current) return;
         setRows((current) => {
@@ -359,6 +388,9 @@ export function SalesBillingListPanel({
       salesRepId,
       salesRepName,
       sort,
+      returnedNotes,
+      creditKind,
+      returnReasonFilter,
     ],
   );
 
@@ -425,6 +457,12 @@ export function SalesBillingListPanel({
     if (sourceFilter) {
       chips.push({ id: "source", label: "Showing", value: SOURCE_OPTIONS.find((o) => o.value === sourceFilter)?.label ?? sourceFilter });
     }
+    if (returnedNotes && creditKind) {
+      chips.push({ id: "creditKind", label: "Type", value: CREDIT_KIND_OPTIONS.find((o) => o.value === creditKind)?.label ?? creditKind });
+    }
+    if (returnedNotes && returnReasonFilter) {
+      chips.push({ id: "returnReason", label: "Reason", value: RETURN_REASON_OPTIONS.find((o) => o.value === returnReasonFilter)?.label ?? returnReasonFilter });
+    }
     if (createdFrom) chips.push({ id: "createdFrom", label: "Created from", value: createdFrom });
     if (createdTo) chips.push({ id: "createdTo", label: "Created to", value: createdTo });
     if (routeFilter) {
@@ -462,6 +500,9 @@ export function SalesBillingListPanel({
     filterOptions,
     documentIds.length,
     label,
+    returnedNotes,
+    creditKind,
+    returnReasonFilter,
   ]);
 
   const columns = React.useMemo(
@@ -572,6 +613,32 @@ export function SalesBillingListPanel({
         sortValue: (r: DocListRow) => (r.total != null ? Number(r.total) : null),
         defaultSortDir: "desc" as const,
       },
+      ...(returnedNotes
+        ? [
+            {
+              id: "returnReason",
+              header: "Reason",
+              accessor: (r: DocListRow) =>
+                r.returnReasonLabel?.trim() ? (
+                  <span className="whitespace-nowrap">{r.returnReasonLabel}</span>
+                ) : (
+                  <span className="text-muted-foreground">—</span>
+                ),
+              sortValue: (r: DocListRow) => r.returnReasonLabel?.trim() || null,
+            },
+            {
+              id: "customerReturnNumber",
+              header: "Return no.",
+              accessor: (r: DocListRow) =>
+                r.customerReturnNumber?.trim() ? (
+                  <span className="font-mono text-xs">{r.customerReturnNumber}</span>
+                ) : (
+                  <span className="text-muted-foreground">—</span>
+                ),
+              sortValue: (r: DocListRow) => r.customerReturnNumber?.trim() || null,
+            },
+          ]
+        : []),
       ...(isDelivery
         ? [
             {
@@ -585,7 +652,7 @@ export function SalesBillingListPanel({
           ]
         : []),
     ],
-    [routeColumns, showIcu, isDelivery],
+    [routeColumns, showIcu, isDelivery, returnedNotes],
   );
 
   const hiddenColumns = React.useMemo(() => new Set(hiddenColumnIds), [hiddenColumnIds]);
@@ -614,12 +681,16 @@ export function SalesBillingListPanel({
     setCreatedFrom("");
     setCreatedTo("");
     setSourceFilter("");
+    setCreditKind("");
+    setReturnReasonFilter("");
     setSearch("");
   };
 
   const handleRemoveFilterChip = (id: string) => {
     if (id === "status") setStatusFilter("");
     if (id === "source") setSourceFilter("");
+    if (id === "creditKind") setCreditKind("");
+    if (id === "returnReason") setReturnReasonFilter("");
     if (id === "route") setRouteFilter("");
     if (id === "warehouse") setWarehouseFilter("");
     if (id === "salesRep") {
@@ -657,6 +728,8 @@ export function SalesBillingListPanel({
         salesRep: salesRepName,
         createdFrom,
         createdTo,
+        creditKind,
+        returnReason: returnReasonFilter,
       },
     });
     setSavedViews(getSavedViews(scope));
@@ -674,6 +747,8 @@ export function SalesBillingListPanel({
       setSalesRepName((v.filters.salesRep as string) ?? "");
       setCreatedFrom((v.filters.createdFrom as string) ?? "");
       setCreatedTo((v.filters.createdTo as string) ?? "");
+      setCreditKind(creditKindValue(v.filters.creditKind as string | undefined));
+      setReturnReasonFilter((v.filters.returnReason as string) ?? "");
     }
     setCurrentViewId(id);
   };
@@ -705,6 +780,24 @@ export function SalesBillingListPanel({
             onChange: setStatusFilter,
           },
           // Delivery notes have no Sage history to choose between.
+          ...(returnedNotes
+            ? [
+                {
+                  id: "creditKind",
+                  label: "Type",
+                  options: CREDIT_KIND_OPTIONS,
+                  value: creditKind,
+                  onChange: (value: string) => setCreditKind(creditKindValue(value)),
+                },
+                {
+                  id: "returnReason",
+                  label: "Reason",
+                  options: RETURN_REASON_OPTIONS,
+                  value: returnReasonFilter,
+                  onChange: setReturnReasonFilter,
+                },
+              ]
+            : []),
           ...(isDelivery
             ? []
             : [
@@ -805,9 +898,14 @@ export function SalesBillingListPanel({
             setCreatedTo(to);
             toast.message(`Exporting ${from} to ${to}.`);
           }
+          const reasonSlug = returnedNotes && returnReasonFilter ? `-${returnReasonFilter.toLowerCase()}` : "";
+          const exportName =
+            returnedNotes && creditKind === "returns"
+              ? `returned-notes${reasonSlug}`
+              : `${type}s${reasonSlug}`;
           exportDocumentListApi(
             type,
-            `${type}s-${new Date().toISOString().slice(0, 10)}.csv`,
+            `${exportName}-${new Date().toISOString().slice(0, 10)}.csv`,
             (msg) => toast.error(msg),
             {
               search: debouncedSearch.trim() || undefined,
@@ -820,6 +918,8 @@ export function SalesBillingListPanel({
               salesRep: routeColumns ? salesRepName || undefined : undefined,
               ids: documentIds.length ? documentIds : undefined,
               source: sourceFilter || undefined,
+              creditKind: returnedNotes ? creditKind || undefined : undefined,
+              returnReason: returnedNotes ? returnReasonFilter || undefined : undefined,
               sortBy: sort?.columnId,
               sortDir: sort?.dir,
             },
@@ -837,6 +937,7 @@ export function SalesBillingListPanel({
               "w-36",
               ...(routeColumns ? ["w-28", "w-32"] : []),
               "w-24",
+              ...(returnedNotes ? ["w-20", "w-24"] : []),
               ...(isDelivery ? ["w-20"] : []),
             ]}
           />
