@@ -266,6 +266,15 @@ export const NAV_SECTIONS_CONFIG: NavSectionConfig[] = [
         requiresPermissions: ["inventory.write"],
         requiresTemplates: [...FMCG_SELLING_TEMPLATE_IDS],
       },
+      {
+        key: "warehouse-customer-returns",
+        label: "Customer returns",
+        href: "/warehouse/customer-returns",
+        icon: "PackageX",
+        moduleKey: "inventory",
+        requiresPermissions: ["inventory.read"],
+        requiresTemplates: [...FMCG_SELLING_TEMPLATE_IDS],
+      },
       { key: "warehouse-dispatch-returns", label: "Driver returns", href: "/warehouse/dispatch-returns", icon: "Undo2", moduleKey: "inventory", requiresPermissions: ["inventory.write"] },
       { key: "warehouse-route-settlement", label: "Route close", href: "/warehouse/route-settlement", icon: "Wallet", moduleKey: "inventory", requiresPermissions: ["finance.read"], requiresTemplates: [...FMCG_SELLING_TEMPLATE_IDS] },
       {

@@ -11,6 +11,54 @@ import { fetchUsersApi } from "@/lib/api/users-roles";
 import type { UserRow } from "@/lib/types/users-roles";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
+import { Switch } from "@/components/ui/switch";
+import { fetchApprovalSwitchesApi, saveApprovalSwitchesApi } from "@/lib/api/customer-returns";
+import { useHasPermission } from "@/lib/rbac/use-write-guard";
+
+function CreditNoteApprovalSwitch() {
+  const canEdit = useHasPermission("admin.settings");
+  const [on, setOn] = React.useState<boolean | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  React.useEffect(() => {
+    void fetchApprovalSwitchesApi()
+      .then((r) => setOn(r.creditNoteApproval))
+      .catch(() => setOn(null));
+  }, []);
+  if (on === null) return null;
+  return (
+    <Card className="mb-4">
+      <CardHeader>
+        <CardTitle>Credit notes need approval</CardTitle>
+        <CardDescription>
+          When on, a sales credit note goes Draft → Pending approval → Approved → Posted, and nobody approves their own.
+          Credit notes for SFA customer returns are sent for approval automatically once the warehouse has verified the goods.
+          Add a rule below for document type &quot;credit-note&quot; to set amount limits or a named approver.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex items-center gap-3">
+        <Switch
+          checked={on}
+          disabled={!canEdit || busy}
+          aria-label="Credit notes need approval"
+          onCheckedChange={async (next) => {
+            setBusy(true);
+            try {
+              const saved = await saveApprovalSwitchesApi({ creditNoteApproval: next });
+              setOn(saved.creditNoteApproval);
+              toast.success(saved.creditNoteApproval ? "Credit notes now need approval." : "Credit notes no longer need approval.");
+            } catch (error) {
+              toast.error(error instanceof Error ? error.message : "Could not save.");
+            } finally {
+              setBusy(false);
+            }
+          }}
+        />
+        <span className="text-sm">{on ? "On" : "Off"}</span>
+        {!canEdit ? <span className="text-xs text-muted-foreground">Only admins can change this.</span> : null}
+      </CardContent>
+    </Card>
+  );
+}
 
 export default function ApprovalPolicyPage() {
   const [rules, setRules] = React.useState<ApprovalPolicyRule[]>([]);
@@ -71,6 +119,7 @@ export default function ApprovalPolicyPage() {
         }
       />
       <div className="p-6">
+        <CreditNoteApprovalSwitch />
         {loadError ? <div role="alert" className="mb-4 rounded border border-destructive p-3">
           <p>Approval policy is unavailable. Changes cannot be saved.</p>
           <p className="text-sm">{loadError}</p>
