@@ -1359,11 +1359,15 @@ export default function DocViewPage() {
 
   const saveCreditQuantities = React.useCallback(async () => {
     if (!document || !creditEditable) return;
+    // The reason is not checked here: a route-invoice credit asks only for the store and the server
+    // derives the reason. CreditNoteEditor blocks the button when a non-route credit lacks one.
     if (document.stockAccountingVersion === 1 && (
       !creditEffect ||
-      (creditEffect === "SUPPLIER_RETURN" && !creditWarehouse) ||
-      (creditEffect === "PHYSICAL_RETURN" && (!creditReason || !creditWarehouse))
-    )) return;
+      ((creditEffect === "SUPPLIER_RETURN" || creditEffect === "PHYSICAL_RETURN") && !creditWarehouse)
+    )) {
+      toast.error(!creditEffect ? "Choose a stock effect to save." : "Choose a warehouse to save.");
+      return;
+    }
     if (creditPreview.error) { toast.error(creditPreview.error); return; }
     setCreditQtySaving(true);
     try {
