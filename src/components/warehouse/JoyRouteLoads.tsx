@@ -340,6 +340,35 @@ function invoiceNeedsSignPost(row?: LoadInvoiceResult) {
   return Boolean(row.stockIssued);
 }
 
+/** After an order's invoice: its credit notes and the invoice it was invoiced again on (a credited, corrected invoice). */
+function InvoiceCorrectionLinks({ note, orderId, newTab }: { note: JoyLoadNote; orderId: string; newTab?: boolean }) {
+  const row = (note.invoiceCorrections ?? []).find((item) => item.salesOrderId === orderId);
+  if (!row) return null;
+  const target = newTab ? { target: "_blank", rel: "noopener noreferrer" } : {};
+  const corrected = row.correctedInvoice;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5 text-xs">
+      {row.creditNotes.length ? <span className="text-muted-foreground">credited on</span> : null}
+      {row.creditNotes.map((cn) => (
+        <Link key={cn.id} className="text-primary hover:underline" href={`/docs/credit-note/${cn.id}`} {...target}>
+          {cn.number}
+        </Link>
+      ))}
+      {corrected ? (
+        <>
+          <span className="text-muted-foreground">→ invoiced again on</span>
+          <Link className="font-medium text-primary hover:underline" href={`/docs/invoice/${corrected.id}`} {...target}>
+            {corrected.number}
+          </Link>
+          <span className={corrected.signed ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground"}>
+            {corrected.signed ? "Signed" : corrected.status === "DRAFT" ? "Draft" : corrected.status.toLowerCase()}
+          </span>
+        </>
+      ) : null}
+    </span>
+  );
+}
+
 /** Post & Sign column: Signed when ICU signed, else a post action while the invoice is still open. */
 function InvoiceSignColumn({
   row,
@@ -1929,6 +1958,7 @@ function ConfirmedNoteCard({
                       {row.invoiceNumber ?? "Invoice"}
                     </Link>
                   ) : null}
+                  {row?.invoiceId ? <InvoiceCorrectionLinks note={note} orderId={order.id} newTab /> : null}
                   {row?.deliveryNoteId ? (
                     <Link className="text-primary hover:underline" href={`/docs/delivery-note/${row.deliveryNoteId}`} target="_blank" rel="noopener noreferrer">
                       {row.deliveryNoteNumber ?? "Delivery note"}
@@ -2327,6 +2357,7 @@ function DocumentsDoneCard({ note, canLoad, onChanged }: { note: JoyLoadNote; ca
                     {row.invoiceNumber}
                   </Link>
                 ) : null}
+                {row?.invoiceId ? <InvoiceCorrectionLinks note={note} orderId={order.id} /> : null}
                 {row?.deliveryNoteId ? (
                   <Link className="text-primary hover:underline" href={`/docs/delivery-note/${row.deliveryNoteId}`}>
                     {row.deliveryNoteNumber}

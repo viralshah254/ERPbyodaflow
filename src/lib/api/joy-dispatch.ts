@@ -301,6 +301,13 @@ export type JoyLoadNote = {
   secondInvoices?: JoySecondInvoice[];
   /** Delivery notes made from the sales order screen, for orders this pick list has no documents for. */
   outsideDeliveryNotes?: Array<{ salesOrderId: string; deliveryNoteId: string; deliveryNoteNumber?: string; status: string }>;
+  /** Credited invoices on this pick list: their credit notes and the invoice that replaced them. */
+  invoiceCorrections?: Array<{
+    salesOrderId: string;
+    invoiceId: string;
+    creditNotes: Array<{ id: string; number: string }>;
+    correctedInvoice?: { id: string; number: string; status: string; signed: boolean };
+  }>;
   /** Goods received notes kept for delivery-note-first customers (Naivas). */
   goodsReceivedNotes?: JoyGoodsReceivedNote[];
   /**
