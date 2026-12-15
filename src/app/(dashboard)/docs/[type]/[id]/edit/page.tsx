@@ -2,7 +2,7 @@
 
 import { useOperatingProfile } from "@/lib/fmcg/operating-profile";
 import * as React from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { PageShell } from "@/components/layout/page-shell";
 import { PageHeader } from "@/components/layout/page-header";
 import { DocumentCreateWizard } from "@/components/docs/DocumentCreateWizard";
@@ -50,7 +50,11 @@ export default function DocEditPage() {
   const [error, setError] = React.useState<string | null>(null);
   const [routeEdit, setRouteEdit] = React.useState<JoyRouteOrderEditState | null>(null);
   /** Naivas-type delivery note not yet delivered: this edit is a correction before the truck left. */
-  const [routeDeliveryKind, setRouteDeliveryKind] = React.useState<"GOODS_RECEIVED" | "CORRECTION" | undefined>();
+  // "Normal edit" was already chosen on the delivery note page before Edit: do not ask again on save.
+  const changeParam = useSearchParams().get("change");
+  const [routeDeliveryKind, setRouteDeliveryKind] = React.useState<"GOODS_RECEIVED" | "CORRECTION" | undefined>(
+    changeParam === "normal" ? "CORRECTION" : undefined
+  );
   /** The Naivas route state of this delivery note, from the box above the form. */
   const [deliveryState, setDeliveryState] = React.useState<JoyDeliveryNoteDeliveryState | null>(null);
   const askRouteDeliveryKind =

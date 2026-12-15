@@ -5,8 +5,8 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { Button } from "@/components/ui/button";
 
 /**
- * Asked when a delivery-note-first customer's (Naivas) delivery note or order is saved before its goods received
- * note was recorded: is this a normal edit, or are these the quantities from their goods received note?
+ * Asked when a delivery-note-first customer's (Naivas) delivery note is opened for Edit, or saved, before its goods
+ * received note was recorded: is this a normal edit, or are these the quantities from their goods received note?
  */
 export function RouteDeliveryKindDialog({
   open,
@@ -32,8 +32,8 @@ export function RouteDeliveryKindDialog({
                 removed included). A cut goes back to the route store.
               </p>
               <p>
-                <span className="font-medium text-foreground">Goods received note back:</span> {deliveryNoteNumber} as it is
-                saved now counts as delivered, and these quantities are what the customer received and is invoiced for.
+                <span className="font-medium text-foreground">Goods received note back:</span> {deliveryNoteNumber} as it was
+                last saved counts as delivered. The quantities you enter are what the customer received and is invoiced for.
                 What they did not take stays on the truck to account for.
               </p>
             </div>

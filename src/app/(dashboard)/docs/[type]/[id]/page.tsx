@@ -138,11 +138,12 @@ import { formatDocumentCreatedLabel, todayNairobiYmd } from "@/lib/format/nairob
 import { ODAFLOW_SALES_REP_ROLE, odaflowBuyerTypeLabel } from "@/lib/odaflow/channel-labels";
 import { useOperatingProfile } from "@/lib/fmcg/operating-profile";
 import { isRouteDispatchMode } from "@/lib/api/sales-document-flow";
-import { fetchJoyLoadNoteForDeliveryNote, fetchJoyLoadNoteForOrder, fetchJoyRouteOrderEditState, type JoyRouteOrderEditState } from "@/lib/api/joy-dispatch";
+import { fetchJoyLoadNoteForDeliveryNote, fetchJoyLoadNoteForOrder, fetchJoyRouteOrderEditState, markJoyDeliveryNoteDelivered, type JoyDeliveryNoteDeliveryState, type JoyRouteOrderEditState } from "@/lib/api/joy-dispatch";
 import { setJoyOrderSalesRep, type JoyOrderAssignment } from "@/lib/api/joy-route-orders";
 import { JoyOrderRouteField, JoyOrderShipToField } from "@/components/docs/JoyOrderAssignmentFields";
 import { EditableSalesRep } from "@/components/sales/SfaSalesRepPicker";
 import { DeliveryNoteDeliveryBanner } from "@/components/docs/DeliveryNoteDeliveryBanner";
+import { RouteDeliveryKindDialog } from "@/components/docs/RouteDeliveryKindDialog";
 import {
   FmcgPackagingConversionBlocker,
   packagingMissingLineLabel,
@@ -1566,6 +1567,17 @@ export default function DocViewPage() {
   }, [odaflowApprovalOpen, needsRouteWarehouse]);
 
   const [joyLoadNote, setJoyLoadNote] = React.useState<{ id: string; number: string; status: string } | null>(null);
+  /** Naivas-type delivery note: its route state, from the box at the top. Edit asks what the change is first. */
+  const [deliveryState, setDeliveryState] = React.useState<JoyDeliveryNoteDeliveryState | null>(null);
+  const [editAskOpen, setEditAskOpen] = React.useState(false);
+  const editAsks = Boolean(
+    type === "delivery-note" && deliveryState?.onRoute && deliveryState.deliveryNoteFirst && deliveryState.stockIssued &&
+      !deliveryState.deliveredAt && !deliveryState.invoiceLocked
+  );
+  const openEdit = () => {
+    if (editAsks) setEditAskOpen(true);
+    else router.push(`/docs/${type}/${id}/edit`);
+  };
   const yardDeliveryId =
     type === "delivery-note" &&
     document?.id &&
@@ -2289,12 +2301,33 @@ export default function DocViewPage() {
             <Button
               size="sm"
               variant="outline"
-              onClick={() => router.push(`/docs/${type}/${id}/edit`)}
+              onClick={openEdit}
             >
               <Icons.Pencil className="mr-2 h-4 w-4" />
               Edit
             </Button>
           )}
+          {editAsks && deliveryState?.onRoute ? (
+            <RouteDeliveryKindDialog
+              open={editAskOpen}
+              deliveryNoteNumber={deliveryState.deliveryNoteNumber ?? document?.number ?? "this delivery note"}
+              onCancel={() => setEditAskOpen(false)}
+              onChoose={async (kind) => {
+                setEditAskOpen(false);
+                if (kind === "CORRECTION") {
+                  router.push(`/docs/${type}/${id}/edit?change=normal`);
+                  return;
+                }
+                try {
+                  await markJoyDeliveryNoteDelivered(id);
+                  toast.success("Marked delivered. Now enter the goods received note quantities.");
+                  router.push(`/docs/${type}/${id}/edit`);
+                } catch (error) {
+                  toast.error(error instanceof Error ? error.message : "Could not mark it delivered");
+                }
+              }}
+            />
+          ) : null}
           {type === "sales-order" && packagingBlocksConversion
             ? packagingMissingLines.map((missing) => (
                 <Button key={`${missing.productId}-${missing.unit}`} size="sm" variant="default" asChild>
@@ -3010,7 +3043,7 @@ export default function DocViewPage() {
         {type === "delivery-note" && document?.id && isRouteDispatchMode(document.salesFlow?.mode) ? (
           // Naivas-type customers: record the goods received note here, before editing to its quantities.
           // Kept at the top, not in the collapsed details, so it is seen before Edit.
-          <DeliveryNoteDeliveryBanner deliveryNoteId={document.id} />
+          <DeliveryNoteDeliveryBanner deliveryNoteId={document.id} onState={setDeliveryState} />
         ) : null}
         {type === "sales-order" && packagingBlocksConversion ? (
           <FmcgPackagingConversionBlocker
@@ -3047,6 +3080,13 @@ export default function DocViewPage() {
             onSave={() => void saveCreditQuantities()}
             formatAmount={(value) => formatMoney(value, document.currency)}
             fmcgOrg={fmcgOrg}
+            onDate={(next) => {
+              setDocument((prev) => (prev ? { ...prev, date: next } : prev));
+              void patchDocumentApi(type as DocTypeKey, id, { date: next }).catch((error) => {
+                toast.error(error instanceof Error ? error.message : "Could not save the date.");
+                void refreshDocument(true);
+              });
+            }}
           />
         )}
         {stampRequired && type === "delivery-note" && document?.status === "DRAFT" && isRouteDispatchMode(document.salesFlow?.mode) && !document.podConfirmation?.confirmedAt ? (
