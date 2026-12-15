@@ -4,7 +4,7 @@ import type { DocumentLine } from "./DocumentLineEditor";
 export function documentLinesOperational(lines: DocumentLine[]): boolean {
   if (lines.length === 0) return false;
   for (const line of lines) {
-    if (!line.productId?.trim()) return false;
+    if (line.isGl ? !line.accountId?.trim() : !line.productId?.trim()) return false;
     if (!Number.isFinite(line.qty) || line.qty <= 0) return false;
     if (!Number.isFinite(line.price) || line.price <= 0) return false;
   }
@@ -30,14 +30,16 @@ export function documentLinesOperationalErrorMessage(
     if (context === "submit") return "Add at least one line item before submitting.";
     return "Add at least one line item before continuing.";
   }
-  const missingProduct = lines.filter((line) => !line.productId?.trim()).map(lineLabel);
+  const ready = (line: DocumentLine) => Boolean(line.isGl ? line.accountId?.trim() : line.productId?.trim());
+  const missingProduct = lines.filter((line) => !line.isGl && !line.productId?.trim()).map(lineLabel);
+  const missingAccount = lines.filter((line) => line.isGl && !line.accountId?.trim()).map((line) => line.name?.trim() || "An expense line");
   const missingQty = lines
-    .filter((line) => line.productId?.trim() && (!Number.isFinite(line.qty) || line.qty <= 0))
+    .filter((line) => ready(line) && (!Number.isFinite(line.qty) || line.qty <= 0))
     .map(lineLabel);
   const missingPrice = lines
     .filter(
       (line) =>
-        line.productId?.trim() &&
+        ready(line) &&
         Number.isFinite(line.qty) &&
         line.qty > 0 &&
         (!Number.isFinite(line.price) || line.price <= 0)
@@ -45,6 +47,7 @@ export function documentLinesOperationalErrorMessage(
     .map(lineLabel);
   const parts: string[] = [];
   if (missingProduct.length) parts.push(`${joinNames(missingProduct)} needs a product.`);
+  if (missingAccount.length) parts.push(`${joinNames(missingAccount)} needs a ledger account.`);
   if (missingQty.length) parts.push(`${joinNames(missingQty)} needs a quantity above 0.`);
   if (missingPrice.length) {
     parts.push(

@@ -62,6 +62,7 @@ import { fetchProductVariantsApi, fetchDocumentProductDataApi } from "@/lib/api/
 import type { ProductVariant } from "@/lib/products/types";
 import { resolveFmcgProductSizeLabel } from "@/lib/products/fmcg-size";
 import { formatMoney } from "@/lib/money";
+import { lastPurchasePriceReason, pickLastPurchasePrice, type LastPurchasePrice } from "@/lib/api/documents";
 import * as Icons from "lucide-react";
 
 export interface DocumentLine {
@@ -91,6 +92,12 @@ export interface DocumentLine {
    * Used on GRN to show the user what was ordered, independent of received qty or UOM changes.
    */
   poQty?: number;
+  /**
+   * Ledger ("GL") line on a supplier bill / supplier credit or debit note: no stock item,
+   * the cost posts to `accountId` (e.g. vehicle repairs, security). `productId` stays "".
+   */
+  isGl?: boolean;
+  accountId?: string;
 }
 
 interface DocumentLineEditorProps {
@@ -190,6 +197,11 @@ interface DocumentLineEditorProps {
   onDocumentProductData?: (data: Awaited<ReturnType<typeof fetchDocumentProductDataApi>>) => void;
   /** Products the chosen store cannot cover. Those rows are outlined in red. */
   stockShortByProductId?: Record<string, { need: number; available: number }>;
+  /**
+   * Purchasing: remembered cost per product from earlier bills / POs / GRNs.
+   * Used when no cost list prices the item, and fills lines still at 0 when it arrives.
+   */
+  lastPurchasePricesByProductId?: Record<string, LastPurchasePrice[]>;
 }
 
 const defaultPriceListId = "pl-retail";
@@ -344,6 +356,7 @@ export function DocumentLineEditor({
   onCatalogReadyChange,
   onDocumentProductData,
   stockShortByProductId,
+  lastPurchasePricesByProductId,
 }: DocumentLineEditorProps) {
   const inlineCatalogue = lineByLine && !fmcgOrg;
   const fixedSheet = sheetFinishedGoods && fixedOrderSheet;
@@ -742,8 +755,23 @@ export function DocumentLineEditor({
     [fmcgOrg, packSizeFromName, fmcgCatalogByProductId, packagingByProductId, products]
   );
 
+  // Purchasing: the cost typed on the latest bill / PO / GRN for this item (Sage-style last cost).
+  const lastCost = React.useCallback(
+    (productId: string, uom: string): { price: number; reason: string } | null => {
+      if (mode !== "purchasing") return null;
+      const picked = pickLastPurchasePrice(
+        lastPurchasePricesByProductId?.[productId],
+        uom,
+        linesAreTaxInclusive,
+        computeBaseQty(productId, uom, 1)
+      );
+      return picked ? { price: picked.price, reason: lastPurchasePriceReason(picked.row) } : null;
+    },
+    [mode, lastPurchasePricesByProductId, linesAreTaxInclusive, computeBaseQty]
+  );
+
   // Resolve price: daily (seafood) → FMCG piece×pack → flat catalog → tiered product_pricing.
-  const resolvePrice = React.useCallback(
+  const resolveListPrice = React.useCallback(
     (
       productId: string,
       qty: number,
@@ -821,6 +849,38 @@ export function DocumentLineEditor({
       products,
     ]
   );
+
+  const resolvePrice = React.useCallback(
+    (
+      productId: string,
+      qty: number,
+      uom: string,
+      discountOverride?: number
+    ): { price: number; reason: string; discount?: number } => {
+      const listed = resolveListPrice(productId, qty, uom, discountOverride);
+      if (listed.price > 0) return listed;
+      return lastCost(productId, uom) ?? listed;
+    },
+    [resolveListPrice, lastCost]
+  );
+
+  /** Remembered costs arrive after the line was added: fill only lines still at 0, never a typed price. */
+  React.useEffect(() => {
+    if (mode !== "purchasing" || !lastPurchasePricesByProductId) return;
+    onLinesChangeRef.current((prev) => {
+      let changed = false;
+      const next = prev.map((l) => {
+        if (!l.productId || l.isGl || l.price > 0) return l;
+        const remembered = lastCost(l.productId, l.uom);
+        if (!remembered) return l;
+        changed = true;
+        const merged = { ...l, price: remembered.price, priceReason: remembered.reason, amount: l.qty * remembered.price };
+        const taxed = applyLineTax(merged, taxCodes, linesAreTaxInclusive);
+        return { ...merged, tax: taxed.tax, amount: taxed.amount };
+      });
+      return changed ? next : prev;
+    });
+  }, [mode, lastPurchasePricesByProductId, lastCost, taxCodes, linesAreTaxInclusive]);
 
   const resolvePriceRef = React.useRef(resolvePrice);
   resolvePriceRef.current = resolvePrice;
@@ -1016,8 +1076,9 @@ export function DocumentLineEditor({
         const qty = patch.qty ?? prev.qty;
         next.baseQty = patch.baseQty ?? computeBaseQty(productId, uom, qty);
         if (useCostPricing && patch.productId != null) {
-          next.price = 0;
-          next.priceReason = "Manual";
+          const remembered = patch.price == null ? lastCost(productId, uom) : null;
+          next.price = patch.price ?? remembered?.price ?? 0;
+          next.priceReason = remembered?.reason ?? "Manual";
           next.discount = undefined;
         } else if (!useCostPricing && patch.price == null && !isPreservedCommercialLine(next)) {
           // Only auto-resolve when caller did not already set a pack-aware price.

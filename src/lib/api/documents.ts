@@ -1477,3 +1477,76 @@ export function downloadDocumentAttachmentApi(
     onNotAvailable
   );
 }
+
+/** Most recent purchase cost per item ("<productId>") or ledger account ("acct:<accountId>"). */
+export type LastPurchasePrice = {
+  key: string;
+  unit?: string;
+  baseFactor?: number;
+  priceExclusive: number;
+  priceInclusive: number;
+  taxCodeId?: string;
+  description?: string;
+  sameSupplier: boolean;
+  documentType: string;
+  documentNumber?: string;
+  date?: string;
+};
+
+export async function fetchLastPurchasePricesApi(input: {
+  productIds?: string[];
+  accountIds?: string[];
+  supplierId?: string;
+  excludeDocumentId?: string;
+}): Promise<LastPurchasePrice[]> {
+  if (!isApiConfigured()) return [];
+  const params = new URLSearchParams();
+  if (input.productIds?.length) params.set("productIds", input.productIds.join(","));
+  if (input.accountIds?.length) params.set("accountIds", input.accountIds.join(","));
+  if (input.supplierId) params.set("supplierId", input.supplierId);
+  if (input.excludeDocumentId) params.set("excludeDocumentId", input.excludeDocumentId);
+  if (!params.has("productIds") && !params.has("accountIds")) return [];
+  const res = await apiRequest<{ items: LastPurchasePrice[] }>(`/api/documents/purchase-last-prices?${params.toString()}`);
+  return res.items ?? [];
+}
+
+/**
+ * Pick the remembered cost for a line: same supplier first, then latest from anyone.
+ * Exact unit wins; otherwise convert through base units when both sides know their factor.
+ */
+export function pickLastPurchasePrice(
+  rows: LastPurchasePrice[] | undefined,
+  unit: string | undefined,
+  inclusive: boolean,
+  unitsPerBase?: number
+): { price: number; row: LastPurchasePrice } | null {
+  if (!rows?.length) return null;
+  const ordered = [...rows].sort(
+    (a, b) => Number(b.sameSupplier) - Number(a.sameSupplier) || String(b.date ?? "").localeCompare(String(a.date ?? ""))
+  );
+  const priceOf = (row: LastPurchasePrice) => (inclusive ? row.priceInclusive : row.priceExclusive);
+  const wanted = (unit ?? "").trim().toUpperCase();
+  for (const sameSupplier of [true, false]) {
+    const pool = ordered.filter((row) => row.sameSupplier === sameSupplier);
+    const exact = pool.find((row) => (row.unit ?? "").trim().toUpperCase() === wanted);
+    if (exact && priceOf(exact) > 0) return { price: priceOf(exact), row: exact };
+    if (unitsPerBase && unitsPerBase > 0) {
+      const convertible = pool.find((row) => (row.baseFactor ?? 0) > 0 && priceOf(row) > 0);
+      if (convertible) {
+        const price = Math.round((priceOf(convertible) / convertible.baseFactor!) * unitsPerBase * 10000) / 10000;
+        return { price, row: convertible };
+      }
+    }
+  }
+  // Ledger lines have no unit: take the latest at all.
+  if (!wanted) {
+    const any = ordered.find((row) => priceOf(row) > 0);
+    if (any) return { price: priceOf(any), row: any };
+  }
+  return null;
+}
+
+export function lastPurchasePriceReason(row: LastPurchasePrice): string {
+  const ref = row.documentNumber ? ` ${row.documentNumber}` : "";
+  return row.sameSupplier ? `Last cost${ref}` : `Last cost (other supplier)${ref}`;
+}

@@ -71,7 +71,10 @@ import {
   uploadDocumentAttachmentApi,
   type DocumentPostingPreviewLine,
   type PurchaseOrderLookupOption,
+  fetchLastPurchasePricesApi,
+  type LastPurchasePrice,
 } from "@/lib/api/documents";
+import { DocumentGlLinesEditor } from "@/components/docs/DocumentGlLinesEditor";
 import type { DocumentDetailRecord } from "@/lib/types/documents";
 import {
   fetchPartyByIdApi,
@@ -1400,6 +1403,9 @@ export function DocumentCreateWizard({
         tax: l.tax ?? 0,
         taxCodeId: l.taxCodeId ?? l.effectiveTaxCodeId ?? undefined,
         sourceLineId: l.id,
+        ...(!l.productId && l.accountId
+          ? { isGl: true, accountId: l.accountId, sku: l.accountCode ?? "", uom: l.unit ?? "" }
+          : {}),
       };
     });
     setLines(prefilled);
@@ -1811,6 +1817,30 @@ export function DocumentCreateWizard({
     [form, skipEmptyQuantities]
   );
 
+  /** Supplier bills and supplier credit/debit notes also take expense (GL) lines. */
+  const glLinesEnabled = type === "bill" || type === "purchase-credit-note" || type === "purchase-debit-note";
+  const productLines = React.useMemo(() => lines.filter((line) => !line.isGl), [lines]);
+  const glLines = React.useMemo(() => lines.filter((line) => line.isGl), [lines]);
+  // Each editor sees only its own rows; the document keeps one list for totals and saving.
+  const handleProductLinesChange = React.useCallback(
+    (next: DocumentLine[] | ((prev: DocumentLine[]) => DocumentLine[])) =>
+      handleLinesChange((prev) => {
+        const products = prev.filter((line) => !line.isGl);
+        const resolved = typeof next === "function" ? next(products) : next;
+        return resolved === products ? prev : [...resolved, ...prev.filter((line) => line.isGl)];
+      }),
+    [handleLinesChange]
+  );
+  const handleGlLinesChange = React.useCallback(
+    (next: DocumentLine[] | ((prev: DocumentLine[]) => DocumentLine[])) =>
+      handleLinesChange((prev) => {
+        const gl = prev.filter((line) => line.isGl);
+        const resolved = typeof next === "function" ? next(gl) : next;
+        return resolved === gl ? prev : [...prev.filter((line) => !line.isGl), ...resolved];
+      }),
+    [handleLinesChange]
+  );
+
   const handlePackagingUpdated = React.useCallback((productId: string, items: ProductPackaging[]) => {
     setPackagingByProductId((prev) => ({ ...prev, [productId]: items }));
   }, []);
@@ -2136,7 +2166,17 @@ export function DocumentCreateWizard({
                 sourceDocumentNumber: form.getValues("poRef") || undefined,
               }
             : {}),
-        lines: billableLines.map((line) => ({
+        lines: billableLines.map((line) => line.isGl ? ({
+          accountId: line.accountId,
+          description: line.name,
+          quantity: line.qty,
+          ...(line.uom ? { unit: line.uom } : {}),
+          unitPrice: line.price,
+          ...(line.taxCodeId && { taxCodeId: line.taxCodeId }),
+          ...(line.tax != null && line.tax > 0 && { tax: line.tax }),
+          amount: line.amount,
+          ...(line.sourceLineId ? { lineId: line.sourceLineId } : {}),
+        }) : ({
           productId: line.productId,
           description: line.name,
           quantity: line.qty,
@@ -2847,6 +2887,36 @@ export function DocumentCreateWizard({
   const lineEditorPricingByProductId = lineEditorMode === "purchasing" && supplierCostListId
     ? costPricingByProductId
     : pricingByProductId;
+
+  // Purchasing: remember the last cost typed for each item (same supplier first), like Sage.
+  const [lastPurchasePricesByProductId, setLastPurchasePricesByProductId] = React.useState<Record<string, LastPurchasePrice[]>>({});
+  const lastPriceProductKey = React.useMemo(
+    () => [...new Set(productLines.map((line) => line.productId).filter(Boolean))].sort().join(","),
+    [productLines]
+  );
+  const existingDocumentId = existingDocument?.id;
+  React.useEffect(() => {
+    if (lineEditorMode !== "purchasing" || step !== 2 || !lastPriceProductKey || !isApiConfigured()) return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      fetchLastPurchasePricesApi({
+        productIds: lastPriceProductKey.split(","),
+        supplierId: selectedPartyId || undefined,
+        excludeDocumentId: isEditMode ? existingDocumentId : undefined,
+      })
+        .then((rows) => {
+          if (cancelled) return;
+          const grouped: Record<string, LastPurchasePrice[]> = {};
+          for (const row of rows) (grouped[row.key] ??= []).push(row);
+          setLastPurchasePricesByProductId(grouped);
+        })
+        .catch(() => {});
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [lineEditorMode, step, lastPriceProductKey, selectedPartyId, isEditMode, existingDocumentId]);
 
   // Pricing load: FMCG uses piece-based catalog; seafood/CoolCatch uses daily prices only.
   React.useEffect(() => {
@@ -3866,9 +3936,10 @@ export function DocumentCreateWizard({
               priceListId={lineEditorPriceListId}
               useCostPricing={useCostPricing}
               currency={selectedCurrency}
-              lines={lines}
-              onLinesChange={handleLinesChange}
+              lines={productLines}
+              onLinesChange={handleProductLinesChange}
               mode={lineEditorMode}
+              lastPurchasePricesByProductId={lineEditorMode === "purchasing" ? lastPurchasePricesByProductId : undefined}
               productFilter={lineEditorMode === "purchasing" ? "purchasable" : "sellable"}
               packagingByProductId={packagingByProductId}
               pricingByProductId={lineEditorPricingByProductId}
@@ -3907,6 +3978,19 @@ export function DocumentCreateWizard({
                   : undefined
               }
             /> : null}
+            {glLinesEnabled && salesLayoutReady ? (
+              <DocumentGlLinesEditor
+                lines={glLines}
+                onLinesChange={handleGlLinesChange}
+                currency={selectedCurrency}
+                supplierId={selectedPartyId || undefined}
+                excludeDocumentId={isEditMode ? existingDocument?.id : undefined}
+                taxCodes={taxCodes}
+                lineTaxOptions={purchaseLineTaxOptions}
+                defaultLineTaxCodeId={defaultLineTaxCodeId}
+                linesAreTaxInclusive={form.watch("linesAreTaxInclusive") ?? false}
+              />
+            ) : null}
             </div>
             {denseLines ? null : fmcgOrg && effectiveTaxConfig ? (
               <div className="mt-4 flex items-center gap-1 text-sm">
