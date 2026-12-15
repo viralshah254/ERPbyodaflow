@@ -168,6 +168,7 @@ type BackendDocumentDetail = {
   createdByName?: string;
   availableActions?: Array<"submit" | "approve" | "post" | "cancel" | "reverse">;
   availableConversionTargets?: DocTypeKey[];
+  invoiceEditLock?: { invoiceId: string; invoiceNumber: string; signed: boolean };
   outputTemplateId?: string;
   packagingBlockingConversion?: boolean;
   packagingMissingLines?: Array<{
@@ -519,6 +520,7 @@ function mapDocumentDetail(
     }),
     availableActions: payload.availableActions ?? [],
     availableConversionTargets: payload.availableConversionTargets ?? [],
+    ...(payload.invoiceEditLock ? { invoiceEditLock: payload.invoiceEditLock } : {}),
     packagingBlockingConversion: payload.packagingBlockingConversion,
     packagingMissingLines: payload.packagingMissingLines,
     outputTemplateId: payload.outputTemplateId,

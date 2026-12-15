@@ -245,6 +245,8 @@ export type DocumentDetailRecord = {
   status: string;
   availableActions?: Array<"submit" | "approve" | "post" | "cancel" | "reverse">;
   availableConversionTargets?: DocTypeKey[];
+  /** Delivery note or sales order made final by its signed or posted invoice: no edits, only a credit note. */
+  invoiceEditLock?: { invoiceId: string; invoiceNumber: string; signed: boolean };
   outputTemplateId?: string;
   /** FMCG: pack UOM lines missing pieces-per-pack — convert to DN blocked. */
   packagingBlockingConversion?: boolean;

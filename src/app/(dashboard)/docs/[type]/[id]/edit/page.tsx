@@ -74,6 +74,14 @@ export default function DocEditPage() {
           setError("Document not found.");
           return;
         }
+        if (doc.invoiceEditLock) {
+          toast.error(
+            `Invoice ${doc.invoiceEditLock.invoiceNumber} is already ${doc.invoiceEditLock.signed ? "signed" : "posted"}. ` +
+              `Correct it with a credit note on ${doc.invoiceEditLock.invoiceNumber}.`,
+          );
+          router.replace(`/docs/${type}/${id}`);
+          return;
+        }
         if (doc.kraSigning?.status === "signed" || ["PREPARED", "DISPATCHING", "UNCERTAIN", "SIGNED"].includes(doc.fiscalState ?? "")) {
           toast.error("Fiscal values are frozen. Review fiscal recovery before editing this document.");
           router.replace(`/docs/${type}/${id}`);

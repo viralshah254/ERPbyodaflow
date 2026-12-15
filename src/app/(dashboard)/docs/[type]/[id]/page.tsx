@@ -1890,7 +1890,7 @@ export default function DocViewPage() {
     : joyAssignmentStatus === "PARTIALLY_FULFILLED"
       ? "Already being fulfilled."
       : undefined;
-  const showDocumentEdit = canWrite && !fiscallySigned && !fiscalUnresolved && (
+  const showDocumentEdit = canWrite && !fiscallySigned && !fiscalUnresolved && !document.invoiceEditLock && (
     document.status === "DRAFT" ||
     (type === "sales-order" && ["PENDING_APPROVAL", "APPROVED"].includes(document.status)) ||
     (type === "sales-order" && routeOrderEdit?.editable === true)
@@ -1963,7 +1963,7 @@ export default function DocViewPage() {
                     </p>
                   </div>
                 ) : null}
-                {type === "delivery-note" && document?.status === "DRAFT" && document?.id ? (
+                {type === "delivery-note" && document?.status === "DRAFT" && document?.id && !document.invoiceEditLock ? (
                   <DeliveryNoteWarehousePanel
                     documentId={document.id}
                     branchId={document.branchId}
@@ -3039,6 +3039,21 @@ export default function DocViewPage() {
         ) : null}
         {odaflowSource ? (
           <OdaflowSourceCard info={odaflowSource} showPdfPreview={false} pdfInAttachments />
+        ) : null}
+        {document?.invoiceEditLock ? (
+          <div className="rounded-md border border-border bg-muted/40 px-4 py-3 text-sm">
+            <p className="font-medium">
+              Final: invoice{" "}
+              <Link className="text-primary hover:underline" href={`/docs/invoice/${document.invoiceEditLock.invoiceId}`}>
+                {document.invoiceEditLock.invoiceNumber}
+              </Link>{" "}
+              is already {document.invoiceEditLock.signed ? "signed" : "posted"}.
+            </p>
+            <p className="mt-1 text-muted-foreground">
+              This {type === "sales-order" ? "sales order" : "delivery note"} can no longer be edited. To correct it, make a credit
+              note on {document.invoiceEditLock.invoiceNumber}.
+            </p>
+          </div>
         ) : null}
         {type === "delivery-note" && document?.id && isRouteDispatchMode(document.salesFlow?.mode) ? (
           // Naivas-type customers: record the goods received note here, before editing to its quantities.
