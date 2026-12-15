@@ -40,6 +40,13 @@ it("marks the delivery note delivered when the goods received note is back", asy
   expect(onKind).toHaveBeenLastCalledWith(undefined);
 });
 
+it("points to a credit note once the invoice is signed", async () => {
+  state.mockResolvedValue({ ...waiting, stockIssued: true, invoiceNumber: "INV354172", invoiceLocked: true });
+  render(<DeliveryNoteDeliveryBanner deliveryNoteId="dn" />);
+  expect(await screen.findByText(/make a credit note on INV354172 to the route store/i)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /goods received note back/i })).toBeNull();
+});
+
 it("says nothing for a customer who is invoiced first", async () => {
   state.mockResolvedValue({ ...waiting, deliveryNoteFirst: false });
   const { container } = render(<DeliveryNoteDeliveryBanner deliveryNoteId="dn" />);

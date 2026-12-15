@@ -142,6 +142,7 @@ import { fetchJoyLoadNoteForDeliveryNote, fetchJoyLoadNoteForOrder, fetchJoyRout
 import { setJoyOrderSalesRep, type JoyOrderAssignment } from "@/lib/api/joy-route-orders";
 import { JoyOrderRouteField, JoyOrderShipToField } from "@/components/docs/JoyOrderAssignmentFields";
 import { EditableSalesRep } from "@/components/sales/SfaSalesRepPicker";
+import { DeliveryNoteDeliveryBanner } from "@/components/docs/DeliveryNoteDeliveryBanner";
 import {
   FmcgPackagingConversionBlocker,
   packagingMissingLineLabel,
@@ -1948,6 +1949,12 @@ export default function DocViewPage() {
                           ? "Upload the stamped delivery note here to confirm delivery. The invoice can be posted after this stamp."
                           : "Use Edit to update draft lines. After dispatch, invoice from the quantities confirmed in proof of delivery."}
                     </p>
+                  </div>
+                ) : null}
+                {type === "delivery-note" && document?.id && isRouteDispatchMode(document.salesFlow?.mode) ? (
+                  // Naivas-type customers: record the goods received note here, before editing to its quantities.
+                  <div className="mt-4">
+                    <DeliveryNoteDeliveryBanner deliveryNoteId={document.id} />
                   </div>
                 ) : null}
                 {type === "delivery-note" && document?.status === "DRAFT" && document?.id ? (

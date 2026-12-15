@@ -933,6 +933,8 @@ export type JoyDeliveryNoteDeliveryState =
       /** Create issued the stock: only then can the goods received note be recorded. */
       stockIssued?: boolean;
       invoiceNumber?: string;
+      /** The invoice is signed or posted: a difference from the goods received note is a credit note now. */
+      invoiceLocked?: boolean;
       goodsReceivedNotes?: JoyGoodsReceivedNote[];
     };
 
