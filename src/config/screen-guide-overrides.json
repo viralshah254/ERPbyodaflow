@@ -740,5 +740,23 @@
       "Open New team or edit an existing crew and confirm the branch, name and purpose.",
       "Select the team lead and members, save and check the resulting team in the list."
     ]
+  },
+  "/warehouse/customer-returns": {
+    "title": "Customer returns",
+    "summary": "SFA returns approved by a supervisor, head of sales or admin, waiting for the goods to arrive and be credited.",
+    "tasks": [
+      "Open To receive to see returns whose goods have not yet been counted at the warehouse.",
+      "Open a return when the goods arrive to count them and record their condition.",
+      "Follow Credit in progress to see credit notes waiting for approval or posting."
+    ]
+  },
+  "/warehouse/customer-returns/[id]": {
+    "title": "Customer return",
+    "summary": "Count the returned goods, record their condition and raise a credit note for what was received.",
+    "tasks": [
+      "Match the ERP customer and choose the original invoice so KRA can sign the credit note.",
+      "Enter the quantity that physically arrived for every line and choose its condition.",
+      "Verify the goods; the credit note is created for the verified quantities and sent for approval when that is switched on."
+    ]
   }
 }

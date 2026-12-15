@@ -95,7 +95,10 @@ function itemPasses(item: NavItemConfig, input: BuildVisibleNavInput): boolean {
 function sectionPasses(section: NavSectionConfig, input: BuildVisibleNavInput): boolean {
   if (section.moduleKey && !input.enabledModules.includes(section.moduleKey)) return false;
   if (section.requiresOrgTypes?.length) {
-    if (!input.orgType || !section.requiresOrgTypes.includes(input.orgType)) return false;
+    const typeOk = Boolean(input.orgType && section.requiresOrgTypes.includes(input.orgType));
+    const templateId = canonicalIndustryTemplateId(input.templateId);
+    const templateOk = Boolean(templateId && section.alsoAllowTemplates?.includes(templateId));
+    if (!typeOk && !templateOk) return false;
   }
   return true;
 }

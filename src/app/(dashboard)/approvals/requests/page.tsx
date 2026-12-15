@@ -42,10 +42,10 @@ export default function ApprovalsRequestsPage() {
 
   const handleApprove = async (id: string, comment?: string) => {
     try {
-      await approveApprovalApi(id, comment);
+      const result = await approveApprovalApi(id, comment);
       await refreshItems();
       if (selected?.id === id) setSheetOpen(false);
-      toast.success("Credit override approved.");
+      toast.success(result.status === "PENDING" ? result.message ?? "Approval recorded; another approver is needed." : "Credit override approved.");
     } catch (error) {
       toast.error((error as Error).message);
     }

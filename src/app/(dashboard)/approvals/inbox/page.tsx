@@ -59,10 +59,10 @@ function ApprovalsInboxContent() {
 
   const handleApprove = async (id: string, comment?: string) => {
     try {
-      await approveApprovalApi(id, comment);
+      const result = await approveApprovalApi(id, comment);
       await refreshItems();
       if (selected?.id === id) setSheetOpen(false);
-      toast.success("Approved.");
+      toast.success(result.status === "PENDING" ? result.message ?? "Approval recorded; another approver is needed." : "Approved.");
     } catch (e) {
       toast.error((e as Error).message);
     }
@@ -173,6 +173,16 @@ function ApprovalsInboxContent() {
                         <p className="text-xs text-muted-foreground">
                           Requested by {a.requester} · {new Date(a.requestedAt).toLocaleString()}
                         </p>
+                        {(a.requiredApprovals ?? 1) > 1 ? (
+                          <p className="text-xs text-muted-foreground">
+                            Approval {Math.min((a.approvalsGiven ?? 0) + 1, a.requiredApprovals ?? 1)} of {a.requiredApprovals}
+                          </p>
+                        ) : null}
+                        {a.canDecide === false ? (
+                          <p className="text-xs text-muted-foreground">
+                            Waiting for another approver (role or level set in Approval rules).
+                          </p>
+                        ) : null}
                         {a.creditBreachReason && (
                           <p className="mt-1 text-xs rounded bg-amber-500/10 text-amber-800 dark:text-amber-200 px-2 py-1 inline-block">
                             Credit breach: review reason before decision

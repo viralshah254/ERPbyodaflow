@@ -298,6 +298,8 @@ export const NAV_SECTIONS_CONFIG: NavSectionConfig[] = [
     moduleKey: "distribution",
     tier: "primary",
     requiresOrgTypes: ["DISTRIBUTOR"],
+    // FMCG manufacturers (Top Food) run their own trucks: trips, fleet, routes and proof of delivery.
+    alsoAllowTemplates: ["fmcg-manufacturer"],
     order: 7.5,
     items: [
       {
@@ -455,6 +457,7 @@ export const NAV_SECTIONS_CONFIG: NavSectionConfig[] = [
     moduleKey: "distribution",
     tier: "secondary",
     requiresOrgTypes: ["DISTRIBUTOR"],
+    alsoAllowTemplates: ["fmcg-manufacturer"],
     order: 8,
     items: [
       { key: "distribution-routes", label: "Routes", href: "/distribution/routes", icon: "MapPin", moduleKey: "distribution", termKey: "route", requiresPermissions: ["distribution.routes.read"] },

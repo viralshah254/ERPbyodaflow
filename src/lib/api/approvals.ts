@@ -14,6 +14,9 @@ type BackendApprovalItem = {
   requestedAt: string;
   status: BackendApprovalStatus;
   comment?: string;
+  requiredApprovals?: number;
+  approvals?: Array<{ userId: string; userName?: string; at: string }>;
+  canDecide?: boolean;
 };
 
 function mapStatus(status: BackendApprovalStatus): ApprovalItem["status"] {
@@ -41,6 +44,9 @@ function mapApprovalItem(item: BackendApprovalItem, isMine = false): ApprovalIte
     creditBreachReason,
     status: mapStatus(item.status),
     isMine,
+    requiredApprovals: item.requiredApprovals ?? 1,
+    approvalsGiven: item.approvals?.length ?? 0,
+    canDecide: item.canDecide ?? true,
   };
 }
 
@@ -56,12 +62,20 @@ export async function fetchApprovalRequests(): Promise<ApprovalItem[]> {
   return data.items.map((item) => mapApprovalItem(item, true));
 }
 
-export async function approveApprovalApi(id: string, comment?: string): Promise<void> {
+/** Approve; on a multi-level rule the request can stay PENDING until the next approver. */
+export async function approveApprovalApi(
+  id: string,
+  comment?: string,
+): Promise<{ status?: "APPROVED" | "PENDING"; message?: string }> {
   requireLiveApi("Approve workflow item");
-  await apiRequest(`/api/approvals/${encodeURIComponent(id)}/approve`, {
-    method: "POST",
-    body: comment != null ? { comment } : {},
-  });
+  const res = await apiRequest<{ status?: "APPROVED" | "PENDING"; message?: string } | undefined>(
+    `/api/approvals/${encodeURIComponent(id)}/approve`,
+    {
+      method: "POST",
+      body: comment != null ? { comment } : {},
+    },
+  );
+  return res ?? {};
 }
 
 export async function rejectApprovalApi(id: string, comment?: string): Promise<void> {

@@ -5891,5 +5891,52 @@
     "sections": [],
     "fields": [],
     "hints": []
+  },
+  {
+    "route": "/warehouse/customer-returns",
+    "title": "Customer returns",
+    "description": "Returns approved in the SFA waiting for the goods to reach the warehouse, and the credit notes raised from them.",
+    "sections": [
+      {
+        "title": "To receive"
+      },
+      {
+        "title": "Credit in progress"
+      },
+      {
+        "title": "Done"
+      }
+    ],
+    "fields": [],
+    "hints": []
+  },
+  {
+    "route": "/warehouse/customer-returns/[id]",
+    "title": "Customer return",
+    "description": "Count and check returned goods, then raise the credit note for what was actually received.",
+    "sections": [
+      {
+        "title": "Approved in the SFA"
+      },
+      {
+        "title": "Customer & invoice"
+      },
+      {
+        "title": "Credit"
+      },
+      {
+        "title": "Count and check the goods"
+      }
+    ],
+    "fields": [
+      "ERP customer",
+      "Original invoice",
+      "Received into warehouse",
+      "Received",
+      "Condition",
+      "Credit price",
+      "Note"
+    ],
+    "hints": []
   }
 ]

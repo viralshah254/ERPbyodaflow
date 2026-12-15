@@ -32,6 +32,8 @@ export interface NavSectionConfig {
   labelTermKey?: TerminologyKey;
   moduleKey?: ModuleKey;
   requiresOrgTypes?: TemplateOrgType[];
+  /** Templates that may see this section even when their org type is not in requiresOrgTypes. */
+  alsoAllowTemplates?: string[];
   order: number;
   items: NavItemConfig[];
   /** Determines render group: primary sections appear first, secondary sections appear below the divider sorted A–Z */

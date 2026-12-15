@@ -67,7 +67,7 @@ export const SETTINGS_HUB_GROUPS: SettingsHubGroup[] = [
       { href: "/settings/teams", label: "Teams", description: "Groups of users with a lead, by branch", icon: "UsersRound", requiresPermissions: ["settings.users.read"] },
       { href: "/settings/preferences", label: "Preferences", description: "Org-wide preferences", icon: "Settings", requiresPermissions: ["settings.preferences.read"] },
       { href: "/settings/sequences", label: "Numbering sequences", description: "Document and reference numbering", icon: "Hash", requiresPermissions: ["settings.sequences.read"] },
-      { href: "/settings/approval-policy", label: "Approval policy", description: "Maker-checker rules by document type", icon: "CheckCircle2", requiresPermissions: ["settings.org.read"] },
+      { href: "/settings/approval-policy", label: "Approval rules", description: "Who approves what: document type, amount, roles and levels; credit note approval", icon: "CheckCircle2", requiresPermissions: ["settings.org.read"] },
     ],
   },
   {

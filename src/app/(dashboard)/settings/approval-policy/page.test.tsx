@@ -5,7 +5,7 @@ import Page from "./page";
 import { fetchApprovalPolicyApi, saveApprovalPolicyApi } from "@/lib/api/approval-policy";
 import { fetchUsersApi } from "@/lib/api/users-roles";
 vi.mock("@/lib/api/approval-policy", () => ({ fetchApprovalPolicyApi: vi.fn(), saveApprovalPolicyApi: vi.fn() }));
-vi.mock("@/lib/api/users-roles", () => ({ fetchUsersApi: vi.fn() }));
+vi.mock("@/lib/api/users-roles", () => ({ fetchUsersApi: vi.fn(), fetchRolesApi: vi.fn().mockResolvedValue([]) }));
 vi.mock("@/components/layout/page-header", () => ({ PageHeader: ({ actions }: any) => <header>{actions}</header> }));
 vi.mock("@/components/layout/page-shell", () => ({ PageShell: ({ children }: any) => <main>{children}</main> }));
 beforeEach(() => { vi.resetAllMocks(); vi.mocked(fetchUsersApi).mockResolvedValue([]); });

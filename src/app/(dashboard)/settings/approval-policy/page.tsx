@@ -6,8 +6,8 @@ import { PageHeader } from "@/components/layout/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { fetchApprovalPolicyApi, saveApprovalPolicyApi, type ApprovalPolicyRule } from "@/lib/api/approval-policy";
-import { fetchUsersApi } from "@/lib/api/users-roles";
+import { APPROVAL_DOCUMENT_TYPES, fetchApprovalPolicyApi, saveApprovalPolicyApi, type ApprovalPolicyRule } from "@/lib/api/approval-policy";
+import { fetchRolesApi, fetchUsersApi } from "@/lib/api/users-roles";
 import type { UserRow } from "@/lib/types/users-roles";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
@@ -64,6 +64,16 @@ export default function ApprovalPolicyPage() {
   const [rules, setRules] = React.useState<ApprovalPolicyRule[]>([]);
   const [version, setVersion] = React.useState(1);
   const [users, setUsers] = React.useState<UserRow[]>([]);
+  const [roles, setRoles] = React.useState<Array<{ id: string; name: string }>>([]);
+  React.useEffect(() => {
+    // Roles only feed the optional "approver roles" choice; the policy still loads without them.
+    Promise.resolve()
+      .then(() => fetchRolesApi())
+      .then((rows) => setRoles((rows ?? []).map((r) => ({ id: r.id, name: r.name })).sort((a, b) => a.name.localeCompare(b.name))))
+      .catch(() => setRoles([]));
+  }, []);
+  const updateRule = (index: number, patch: Partial<ApprovalPolicyRule>) =>
+    setRules((current) => current.map((rule, i) => (i === index ? { ...rule, ...patch } : rule)));
   const [saving, setSaving] = React.useState(false);
 
   const [ready, setReady] = React.useState(false);
@@ -86,7 +96,7 @@ export default function ApprovalPolicyPage() {
   return (
     <PageShell>
       <PageHeader
-        title="Approval policy configurator"
+        title="Approval rules"
         description="Configure maker-checker rules by document type, amount threshold, and branch."
         breadcrumbs={[{ label: "Settings", href: "/settings" }, { label: "Approval policy" }]}
         sticky
@@ -134,14 +144,26 @@ export default function ApprovalPolicyPage() {
           <CardContent className="space-y-3">
             {rules.map((rule, index) => (
               <div key={rule.id || index} className="grid gap-3 rounded border p-3 md:grid-cols-2">
-                <Input
-                  placeholder="Document type"
+                <select
+                  aria-label="Document type"
+                  className="h-9 rounded-md border border-input bg-background px-2 text-sm"
                   value={rule.documentType}
-                  onChange={(event) => {
-                    const updated = [...rules];
-                    updated[index] = { ...updated[index], documentType: event.target.value };
-                    setRules(updated);
-                  }}
+                  onChange={(event) => updateRule(index, { documentType: event.target.value })}
+                >
+                  {APPROVAL_DOCUMENT_TYPES.some((t) => t.value === rule.documentType) ? null : (
+                    <option value={rule.documentType}>{rule.documentType}</option>
+                  )}
+                  {APPROVAL_DOCUMENT_TYPES.map((t) => (
+                    <option key={t.value} value={t.value}>
+                      {t.label}
+                    </option>
+                  ))}
+                </select>
+                <Input
+                  placeholder="Rule name (optional), e.g. Credit notes over 50,000"
+                  aria-label="Rule name"
+                  value={rule.label ?? ""}
+                  onChange={(event) => updateRule(index, { label: event.target.value })}
                 />
                 <Input
                   placeholder="Min amount"
@@ -179,6 +201,49 @@ export default function ApprovalPolicyPage() {
                     </option>
                   ))}
                 </select>
+                <label className="flex items-center gap-2 text-sm">
+                  Approvals needed
+                  <select
+                    aria-label="Approvals needed"
+                    className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+                    value={rule.designatedApproverId ? 1 : rule.requiredApprovals ?? 1}
+                    disabled={Boolean(rule.designatedApproverId)}
+                    onChange={(event) => updateRule(index, { requiredApprovals: Number(event.target.value) })}
+                  >
+                    <option value={1}>1 approver</option>
+                    <option value={2}>2 different approvers</option>
+                    <option value={3}>3 different approvers</option>
+                  </select>
+                  {rule.designatedApproverId ? (
+                    <span className="text-xs text-muted-foreground">A named approver decides alone.</span>
+                  ) : null}
+                </label>
+                {roles.length ? (
+                  <div className="space-y-1 md:col-span-2">
+                    <p className="text-sm">
+                      Who may approve{" "}
+                      <span className="text-muted-foreground">
+                        {rule.approverRoleIds?.length ? "(only these roles)" : "(any role with the approve permission)"}
+                      </span>
+                    </p>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1">
+                      {roles.map((role) => (
+                        <label key={role.id} className="flex items-center gap-2 text-sm">
+                          <Checkbox
+                            checked={rule.approverRoleIds?.includes(role.id) ?? false}
+                            onCheckedChange={(checked) => {
+                              const current = rule.approverRoleIds ?? [];
+                              updateRule(index, {
+                                approverRoleIds: checked === true ? [...current, role.id] : current.filter((id) => id !== role.id),
+                              });
+                            }}
+                          />
+                          {role.name}
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
                 <div className="flex flex-wrap items-center gap-5">
                   <label className="flex items-center gap-2 text-sm">
                     <Checkbox
@@ -222,9 +287,10 @@ export default function ApprovalPolicyPage() {
                   ...rules,
                   {
                     id: `rule-${Date.now()}`,
-                    documentType: "invoice",
+                    documentType: "credit-note",
                     minAmount: 0,
                     makerCheckerRequired: true,
+                    requiredApprovals: 1,
                     isActive: true,
                   },
                 ])
