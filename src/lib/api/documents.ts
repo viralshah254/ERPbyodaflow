@@ -191,6 +191,8 @@ type BackendDocumentDetail = {
     status: string;
     date: string;
     total?: number;
+    /** KRA control unit invoice number of a source invoice (null when it has none, e.g. Sage imports). */
+    cuInvoiceNumber?: string | null;
   } | null;
   coveredInvoices?: Array<{
     id: string;
@@ -1358,6 +1360,15 @@ export function exportDocumentListApi(
   if (filters?.sortDir) params.set("sortDir", filters.sortDir);
   const qs = params.toString();
   downloadFile(`/api/documents/${type}/export${qs ? `?${qs}` : ""}`, fileName, onNotAvailable);
+}
+
+/** Saves the KRA CU number of a posted invoice that has none, typed from the printed copy. */
+export async function saveInvoiceCuNumberApi(invoiceId: string, cuInvoiceNumber: string): Promise<{ id: string; number: string; cuInvoiceNumber: string }> {
+  requireLiveApi("Invoice CU number");
+  return apiRequest(`/api/documents/invoice/${encodeURIComponent(invoiceId)}/cu-number`, {
+    method: "PUT",
+    body: { cuInvoiceNumber },
+  });
 }
 
 export async function patchDocumentApi(

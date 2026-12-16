@@ -118,6 +118,7 @@ import { numericItemCodeSort } from "@/lib/products/item-code";
 import { fetchPickPackTasks, fetchPutawayTasks } from "@/lib/api/warehouse-execution";
 import { WarehouseProductPicker } from "@/components/warehouse/warehouse-product-picker";
 import { toast } from "sonner";
+import { InvoiceCuNumberField } from "@/components/docs/InvoiceCuNumberField";
 import * as Icons from "lucide-react";
 import { downloadProgressLabel } from "@/lib/api/client";
 import SignatureCanvas from "react-signature-canvas";
@@ -2892,7 +2893,9 @@ export default function DocViewPage() {
               ...(isAdjustment ? [{ label: "Stock effect", value: <DocumentAdjustmentEffect document={document} canEdit={canWrite && !fiscallySigned && !fiscalUnresolved} onSaved={() => refreshDocument(true)} /> }] : []),
               ...((isAdjustment || isPurchaseDoc) && document.sourceDocument ? [{
                 label: isAdjustment ? "Original document" : "Source document",
-                value: <Link className="text-primary underline-offset-2 hover:underline" href={`/docs/${document.sourceDocument.typeKey}/${document.sourceDocument.id}`}>{document.sourceDocument.number}</Link>,
+                value: type === "credit-note" && document.sourceDocument.typeKey === "invoice"
+                  ? <InvoiceCuNumberField invoice={document.sourceDocument} canEdit={canWrite && !fiscallySigned} onSaved={() => refreshDocument(true)} />
+                  : <Link className="text-primary underline-offset-2 hover:underline" href={`/docs/${document.sourceDocument.typeKey}/${document.sourceDocument.id}`}>{document.sourceDocument.number}</Link>,
               }] : []),
               ...(type === "bill" && document.dueDate ? [{
                 label: "Due date",

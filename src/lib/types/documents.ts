@@ -331,6 +331,8 @@ export type DocumentDetailRecord = {
     status: string;
     date: string;
     total?: number;
+    /** KRA control unit invoice number of a source invoice (null when it has none, e.g. Sage imports). */
+    cuInvoiceNumber?: string | null;
   } | null;
   coveredInvoices?: Array<{
     id: string;
