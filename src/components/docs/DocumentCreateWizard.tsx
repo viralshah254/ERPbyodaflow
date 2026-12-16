@@ -1471,7 +1471,7 @@ export function DocumentCreateWizard({
       setCoveredInvoices((prev) =>
         prev.map((row) => {
           const hit = fresh.find((item) => item?.id === row.id);
-          return hit ? { ...row, date: hit.date.slice(0, 10), total: hit.total, remaining: hit.remaining, currency: hit.currency || row.currency } : row;
+          return hit ? { ...row, date: hit.date.slice(0, 10), total: hit.total, remaining: hit.remaining, vat: hit.vat, vatRemaining: hit.vatRemaining, currency: hit.currency || row.currency } : row;
         }),
       );
     });
@@ -2339,7 +2339,7 @@ export function DocumentCreateWizard({
     const cover = creditInvoiceCover(coveredInvoices);
     if (!creditExceedsInvoiceCover(goods, cover)) return false;
     const moneyCurrency = coveredInvoices[0]?.currency || form.getValues("currency") || baseCurrency;
-    toast.error(`These goods total ${formatMoney(goods, moneyCurrency)}. The selected invoices cover ${formatMoney(cover, moneyCurrency)}.`);
+    toast.error(`These goods total ${formatMoney(goods, moneyCurrency)}. The selected invoices have at most ${formatMoney(cover, moneyCurrency)} left. Add an invoice with a larger total.`);
     return true;
   }, [bakeryCreditNotes, baseCurrency, coveredInvoices, form, complaintCredit, complaintReason]);
 

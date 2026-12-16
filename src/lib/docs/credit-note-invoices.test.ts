@@ -14,8 +14,8 @@ describe("credit note invoice window", () => {
     expect(invoiceInsideCreditWindow("2026-11-27", "2026-11-26")).toBe(false);
   });
 
-  it("caps the goods at the uncovered invoice amount", () => {
-    expect(creditInvoiceCover([{ remaining: 10000 }, { remaining: 2500.5 }])).toBe(12500.5);
+  it("caps the goods at the one selected invoice with the most left", () => {
+    expect(creditInvoiceCover([{ remaining: 10000 }, { remaining: 2500.5 }])).toBe(10000);
     expect(creditExceedsInvoiceCover(12500.5, 12500.5)).toBe(false);
     expect(creditExceedsInvoiceCover(12500.52, 12500.5)).toBe(true);
   });

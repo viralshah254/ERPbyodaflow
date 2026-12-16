@@ -163,12 +163,12 @@ export function CreditNoteInvoicePicker({
             Invoices <span className="text-destructive">*</span>
           </Label>
           <p className="max-w-2xl text-xs leading-relaxed text-muted-foreground">
-            Any posted invoice for this customer in the 30 days up to this date. Pick one or several. The goods on this credit note cannot total more than those invoices.
+            Any posted invoice for this customer in the 30 days up to this date. Pick one or several. KRA credits one invoice, so we use the one with enough total and VAT left to cover this credit note.
           </p>
         </div>
         {selected.length > 0 && (
           <p className="text-sm font-medium tabular-nums">
-            Cover {formatMoney(cover, selected[0]?.currency || currency)}
+            Largest left {formatMoney(cover, selected[0]?.currency || currency)}
           </p>
         )}
       </div>
@@ -266,6 +266,9 @@ export function CreditNoteInvoicePicker({
                       ? `${formatMoney(row.remaining, row.currency)} left`
                       : formatMoney(row.total, row.currency)}
                   </span>
+                  {typeof row.vatRemaining === "number" ? (
+                    <span className="tabular-nums text-muted-foreground">VAT {formatMoney(row.vatRemaining, row.currency)}</span>
+                  ) : null}
                   <Icons.X className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                   <span className="sr-only">Remove {row.number}</span>
                 </button>
@@ -308,7 +311,7 @@ export function CreditNoteInvoicePicker({
                         aria-pressed={on}
                         onClick={() => toggle(row)}
                         className={cn(
-                          "grid w-full grid-cols-[1.25rem_minmax(0,1fr)_auto] items-center gap-3 px-3 py-2.5 text-left text-sm",
+                          "grid w-full grid-cols-[1.25rem_minmax(0,1fr)_auto_auto] items-center gap-3 px-3 py-2.5 text-left text-sm",
                           blocked ? "cursor-not-allowed opacity-60" : "hover:bg-muted/60",
                           on && "bg-primary/10"
                         )}
@@ -326,7 +329,17 @@ export function CreditNoteInvoicePicker({
                           <span className="block truncate font-medium">{row.number}</span>
                           <span className="block text-xs text-muted-foreground">{formatCreditInvoiceDate(row.date)}</span>
                         </span>
-                        <span className="text-right">
+                        <span className="min-w-[6.5rem] text-right">
+                          <span className="block text-xs text-muted-foreground">VAT</span>
+                          <span className="block tabular-nums">{typeof row.vat === "number" ? formatMoney(row.vat, row.currency) : "—"}</span>
+                          {!blocked && typeof row.vat === "number" && typeof row.vatRemaining === "number" && row.vatRemaining + 0.009 < row.vat ? (
+                            <span className="block text-xs tabular-nums text-muted-foreground">
+                              {formatMoney(row.vatRemaining, row.currency)} left
+                            </span>
+                          ) : null}
+                        </span>
+                        <span className="min-w-[7rem] text-right">
+                          <span className="block text-xs text-muted-foreground">Total</span>
                           <span className="block font-medium tabular-nums">{formatMoney(row.total, row.currency)}</span>
                           {blocked ? (
                             <span className="block text-xs text-muted-foreground">Fully credited</span>

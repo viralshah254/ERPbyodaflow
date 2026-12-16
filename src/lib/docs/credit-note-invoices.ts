@@ -7,6 +7,9 @@ export type CreditInvoiceChoice = {
   date: string;
   total: number;
   remaining: number;
+  /** VAT on the invoice and VAT not yet credited (absent until loaded from the server). */
+  vat?: number;
+  vatRemaining?: number;
   currency: string;
 };
 
@@ -38,8 +41,9 @@ export function invoiceInsideCreditWindow(invoiceDate: string, creditDate: strin
   return invoice >= window.from && invoice <= window.to;
 }
 
+/** KRA credits one invoice per credit note, so the cover is the selected invoice with the most left, not their sum. */
 export function creditInvoiceCover(rows: Array<{ remaining: number }>): number {
-  return Math.round(rows.reduce((sum, row) => sum + (Number.isFinite(row.remaining) ? row.remaining : 0), 0) * 100) / 100;
+  return Math.round(rows.reduce((best, row) => Math.max(best, Number.isFinite(row.remaining) ? row.remaining : 0), 0) * 100) / 100;
 }
 
 export function creditExceedsInvoiceCover(goodsTotal: number, cover: number): boolean {

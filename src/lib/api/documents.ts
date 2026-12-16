@@ -960,6 +960,8 @@ export type EligibleCreditInvoice = {
   date: string;
   total: number;
   remaining: number;
+  vat?: number;
+  vatRemaining?: number;
   currency: string;
   status: string;
 };
