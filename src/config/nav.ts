@@ -572,6 +572,22 @@ export const NAV_SECTIONS: NavSection[] = [
         permission: "settings.org.read",
       },
       {
+        id: "settings-print-formats",
+        label: "Print Formats",
+        href: "/settings/print-formats",
+        icon: "Printer",
+        moduleId: "settings",
+        permission: "settings.org.read",
+      },
+      {
+        id: "settings-compliance-documents",
+        label: "Compliance Documents",
+        href: "/settings/compliance-documents",
+        icon: "FileCheck",
+        moduleId: "settings",
+        permission: "settings.org.read",
+      },
+      {
         id: "settings-environment",
         label: "Environment",
         href: "/settings/environment",

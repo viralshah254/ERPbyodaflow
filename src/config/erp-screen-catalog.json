@@ -4226,15 +4226,15 @@
   {
     "route": "/settings/compliance",
     "title": "Compliance",
-    "description": "Tax IDs, invoice templates, e-invoicing, and withholding control settings.",
+    "description": "Tax IDs, e-invoicing and withholding control settings, with links to print formats and compliance documents.",
     "sections": [
       {
         "title": "Tax IDs",
         "description": "Organization tax identifiers used for statutory documents."
       },
       {
-        "title": "Invoice templates",
-        "description": "Default document print layouts for operational entities."
+        "title": "Print formats and documents",
+        "description": "What each invoice, statement and note prints, and the company's compliance certificates."
       },
       {
         "title": "E-invoicing",
@@ -4247,7 +4247,6 @@
     ],
     "fields": [
       "Tax PIN / VAT number",
-      "Default invoice template",
       "Enable e-invoicing reminder",
       "Enable withholding tax"
     ],
@@ -5936,6 +5935,67 @@
       "Condition",
       "Credit price",
       "Note"
+    ],
+    "hints": []
+  },
+  {
+    "route": "/settings/print-formats",
+    "title": "Print formats",
+    "description": "Choose the columns and details each document prints: address, phone, KRA PINs, bank details, terms.",
+    "sections": [
+      {
+        "title": "Document title",
+        "description": "Rename the title printed on this document type."
+      },
+      {
+        "title": "Columns",
+        "description": "Tick the columns to print, rename them, and set their order."
+      },
+      {
+        "title": "Header details",
+        "description": "Company address, phone, email, KRA PINs and references shown at the top."
+      },
+      {
+        "title": "Footer details",
+        "description": "Bank details, terms, notes and the closing line printed below the totals."
+      },
+      {
+        "title": "Bank details",
+        "description": "Bank accounts to print on this document type."
+      },
+      {
+        "title": "Preview",
+        "description": "Your latest document of this type rendered with the unsaved settings."
+      }
+    ],
+    "fields": [
+      "Document title",
+      "Columns",
+      "Terms and conditions",
+      "Closing line",
+      "Bank accounts"
+    ],
+    "hints": []
+  },
+  {
+    "route": "/settings/compliance-documents",
+    "title": "Compliance documents",
+    "description": "Keep the company's certificates and registrations in one place: KRA PIN, incorporation, KEBS, permits.",
+    "sections": [
+      {
+        "title": "Upload a document",
+        "description": "PDF or photo, up to 12 MB, with its type, a name and optional notes."
+      },
+      {
+        "title": "Documents",
+        "description": "Every uploaded certificate grouped by type, to view, download or delete."
+      }
+    ],
+    "fields": [
+      "Type",
+      "Name",
+      "Notes",
+      "File"
     ],
     "hints": []
   }

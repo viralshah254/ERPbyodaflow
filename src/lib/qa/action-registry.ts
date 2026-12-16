@@ -122,6 +122,9 @@ export const ACTION_REGISTRY: ActionInfo[] = [
 
   // Settings
   { module: "settings", page: "/settings/org", action: "Save", behavior: "Persistent org profile save", status: "ok" },
+  { module: "settings", page: "/settings/print-formats", action: "Save", behavior: "Persistent print format save per document type", status: "ok" },
+  { module: "settings", page: "/settings/print-formats", action: "Preview", behavior: "Renders the latest document with unsaved settings", status: "ok" },
+  { module: "settings", page: "/settings/compliance-documents", action: "Upload", behavior: "Persistent document upload", status: "ok" },
   { module: "settings", page: "/settings/users-roles", action: "Add user", behavior: "Opens drawer", status: "ok" },
   { module: "settings", page: "/settings/sequences", action: "Add sequence", behavior: "Opens drawer", status: "ok" },
   { module: "settings", page: "/settings/financial/currencies", action: "Add currency", behavior: "Opens drawer", status: "ok" },

@@ -1,4 +1,4 @@
-import type { OrgProfileRecord, OrgComplianceAttachmentSummary } from "@/lib/types/org";
+import type { OrgAddress, OrgProfileRecord, OrgComplianceAttachmentSummary } from "@/lib/types/org";
 import { apiRequest, downloadFile, requireLiveApi, uploadFormData } from "./client";
 
 /** URL segment for multipart upload + GET binary download. */
@@ -9,6 +9,10 @@ type BackendOrg = {
   name?: string;
   taxId?: string;
   registrationNumber?: string;
+  phone?: string;
+  email?: string;
+  website?: string;
+  address?: OrgAddress;
   taxPinAttachment?: OrgComplianceAttachmentSummary | null;
   certificateOfIncorporationAttachment?: OrgComplianceAttachmentSummary | null;
   logoAttachment?: OrgComplianceAttachmentSummary | null;
@@ -22,6 +26,10 @@ function mapOrg(org: BackendOrg): OrgProfileRecord {
     name: org.name ?? "",
     taxId: org.taxId ?? "",
     registrationNumber: org.registrationNumber ?? "",
+    phone: org.phone ?? "",
+    email: org.email ?? "",
+    website: org.website ?? "",
+    address: org.address ?? {},
     taxPinAttachment: org.taxPinAttachment ?? null,
     certificateOfIncorporationAttachment:
       org.certificateOfIncorporationAttachment ?? null,
@@ -40,6 +48,10 @@ export async function saveOrgProfileApi(payload: {
   name?: string;
   taxId?: string;
   registrationNumber?: string;
+  phone?: string;
+  email?: string;
+  website?: string;
+  address?: OrgAddress;
   capsOnProduct?: boolean;
 }): Promise<OrgProfileRecord> {
   requireLiveApi("Organization profile save");

@@ -22,7 +22,7 @@ import {
   type OrgComplianceDocKindSlug,
 } from "@/lib/api/org";
 import { apiRequest, fetchApiBinary } from "@/lib/api/client";
-import type { OrgComplianceAttachmentSummary } from "@/lib/types/org";
+import type { OrgAddress, OrgComplianceAttachmentSummary } from "@/lib/types/org";
 import { toast } from "sonner";
 import * as Icons from "lucide-react";
 import Link from "next/link";
@@ -50,6 +50,10 @@ export default function OrganizationPage() {
   const [name, setName] = React.useState("");
   const [taxId, setTaxId] = React.useState("");
   const [registrationNumber, setRegistrationNumber] = React.useState("");
+  const [phone, setPhone] = React.useState("");
+  const [email, setEmail] = React.useState("");
+  const [website, setWebsite] = React.useState("");
+  const [address, setAddress] = React.useState<OrgAddress>({});
   const [taxPinAttachment, setTaxPinAttachment] = React.useState<OrgComplianceAttachmentSummary | null>(null);
   const [coiAttachment, setCoiAttachment] = React.useState<OrgComplianceAttachmentSummary | null>(null);
   const [logoAttachment, setLogoAttachment] = React.useState<OrgComplianceAttachmentSummary | null>(null);
@@ -72,6 +76,10 @@ export default function OrganizationPage() {
     setName(profile.name);
     setTaxId(profile.taxId);
     setRegistrationNumber(profile.registrationNumber);
+    setPhone(profile.phone);
+    setEmail(profile.email);
+    setWebsite(profile.website);
+    setAddress(profile.address);
     setTaxPinAttachment(profile.taxPinAttachment);
     setCoiAttachment(profile.certificateOfIncorporationAttachment);
     setLogoAttachment(profile.logoAttachment);
@@ -89,6 +97,10 @@ export default function OrganizationPage() {
         setName(profile.name);
         setTaxId(profile.taxId);
         setRegistrationNumber(profile.registrationNumber);
+        setPhone(profile.phone);
+        setEmail(profile.email);
+        setWebsite(profile.website);
+        setAddress(profile.address);
         setTaxPinAttachment(profile.taxPinAttachment);
         setCoiAttachment(profile.certificateOfIncorporationAttachment);
         setLogoAttachment(profile.logoAttachment);
@@ -136,6 +148,10 @@ export default function OrganizationPage() {
         name,
         taxId,
         registrationNumber,
+        phone: phone.trim(),
+        email: email.trim(),
+        website: website.trim(),
+        address: Object.fromEntries(Object.entries(address).map(([k, v]) => [k, String(v ?? "").trim()])),
       });
       setOrgId(profile.id);
       setTaxPinAttachment(profile.taxPinAttachment);
@@ -258,6 +274,50 @@ export default function OrganizationPage() {
                 placeholder="Enter registration number"
                 disabled={loading || !canManageOrg}
               />
+            </div>
+
+            <div className="space-y-3 rounded-md border p-4">
+              <div>
+                <div className="text-sm font-medium">Address and contact details</div>
+                <p className="text-xs text-muted-foreground">
+                  Printed on invoices, statements and other documents. Choose what each document shows in{" "}
+                  <Link href="/settings/print-formats" className="underline underline-offset-2">Print formats</Link>.
+                </p>
+              </div>
+              <div className="grid gap-3 md:grid-cols-2">
+                {(
+                  [
+                    ["line1", "Address line 1", "e.g. Enterprise Road"],
+                    ["line2", "Address line 2", "Building, P.O. Box"],
+                    ["city", "Town / city", "Nairobi"],
+                    ["postalCode", "Postal code", "00100"],
+                    ["country", "Country", "Kenya"],
+                  ] as const
+                ).map(([key, label, placeholder]) => (
+                  <div key={key} className="space-y-1.5">
+                    <Label htmlFor={`org-address-${key}`}>{label}</Label>
+                    <Input
+                      id={`org-address-${key}`}
+                      value={address[key] ?? ""}
+                      onChange={(e) => setAddress((prev) => ({ ...prev, [key]: e.target.value }))}
+                      placeholder={placeholder}
+                      disabled={loading || !canManageOrg}
+                    />
+                  </div>
+                ))}
+                <div className="space-y-1.5">
+                  <Label htmlFor="org-phone">Phone</Label>
+                  <Input id="org-phone" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="e.g. 0722 000 000" disabled={loading || !canManageOrg} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="org-email">Email</Label>
+                  <Input id="org-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="accounts@company.co.ke" disabled={loading || !canManageOrg} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="org-website">Website</Label>
+                  <Input id="org-website" value={website} onChange={(e) => setWebsite(e.target.value)} placeholder="www.company.co.ke" disabled={loading || !canManageOrg} />
+                </div>
+              </div>
             </div>
 
             <div className="grid gap-6 sm:grid-cols-1 md:grid-cols-2">

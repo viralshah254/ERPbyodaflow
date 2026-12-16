@@ -9,13 +9,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { ExplainThis } from "@/components/copilot/ExplainThis";
 import {
   fetchComplianceSettingsApi,
@@ -104,22 +97,18 @@ export default function CompliancePage() {
         </Card>
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">Invoice templates</CardTitle>
-            <CardDescription>Default document print layouts for operational entities.</CardDescription>
+            <CardTitle className="text-base">Print formats and documents</CardTitle>
+            <CardDescription>
+              What each invoice, statement and note prints, and the company&apos;s compliance certificates.
+            </CardDescription>
           </CardHeader>
-          <CardContent>
-            <div className="space-y-2">
-              <Label>Default invoice template</Label>
-              <Select value={invoiceTemplate} onValueChange={setInvoiceTemplate}>
-                <SelectTrigger className="w-64">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="standard">Standard</SelectItem>
-                  <SelectItem value="kenya">Kenya KRA</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
+          <CardContent className="flex flex-wrap gap-2">
+            <Button variant="outline" size="sm" asChild>
+              <Link href="/settings/print-formats">Open print formats</Link>
+            </Button>
+            <Button variant="outline" size="sm" asChild>
+              <Link href="/settings/compliance-documents">Open compliance documents</Link>
+            </Button>
           </CardContent>
         </Card>
         <Card>

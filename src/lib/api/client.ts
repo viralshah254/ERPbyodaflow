@@ -250,6 +250,23 @@ export async function fetchApiBinary(path: string): Promise<Blob | null> {
   return res.blob();
 }
 
+/** Authenticated POST with a JSON body that returns a file (e.g. a PDF preview). Throws the server's message on failure. */
+export async function postApiBinary(path: string, body: unknown): Promise<Blob> {
+  if (!getApiBase()) throw new Error("The API is not configured.");
+  const res = await withFirebaseAuthRetry(() =>
+    fetch(apiUrl(path), {
+      method: "POST",
+      headers: { ...getAuthHeaders(), "Content-Type": "application/json", Accept: "*/*" },
+      body: JSON.stringify(body),
+    })
+  );
+  if (!res.ok) {
+    const payload = (await res.json().catch(() => null)) as { error?: string; message?: string } | null;
+    throw new Error(payload?.error || payload?.message || `Request failed (${res.status})`);
+  }
+  return res.blob();
+}
+
 export type DownloadProgressUpdate = {
   phase: "connecting" | "downloading" | "saving";
   loadedBytes: number;
