@@ -6,13 +6,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AsyncSearchableSelect, type AsyncSearchableSelectOption } from "@/components/ui/async-searchable-select";
 import { fetchFinanceAccountsApi, type FinanceAccount } from "@/lib/api/finance";
-import { fetchLastPurchasePricesApi, lastPurchasePriceReason, pickLastPurchasePrice } from "@/lib/api/documents";
+import { fetchLastPurchasePricesApi, fetchPurchaseDefaultExpenseAccountApi, lastPurchasePriceReason, pickLastPurchasePrice } from "@/lib/api/documents";
 import { formatMoney } from "@/lib/money";
 import { applyLineTax, type DocumentLine } from "./DocumentLineEditor";
 
 /**
- * Expense / GL lines on a supplier bill (Sage's "GL" module line): the cost goes straight to a
- * ledger account such as vehicle repairs or security. No stock item, no stock movement.
+ * Expense / GL lines on a purchase order or supplier bill (Sage's "GL" module line): the cost goes
+ * straight to a ledger account such as rent, vehicle repairs or security. No stock item, no stock
+ * movement. A new line starts on the purchase expense account, so description + amount is enough.
  * The supplier balance and input VAT work as for stock lines.
  */
 export function DocumentGlLinesEditor({
@@ -41,12 +42,16 @@ export function DocumentGlLinesEditor({
 }) {
   const [accounts, setAccounts] = React.useState<FinanceAccount[]>([]);
   const [accountsError, setAccountsError] = React.useState("");
+  const [defaultAccount, setDefaultAccount] = React.useState<{ id: string; code: string; name: string } | null>(null);
 
   React.useEffect(() => {
     let cancelled = false;
     fetchFinanceAccountsApi()
       .then((rows) => { if (!cancelled) setAccounts(rows); })
       .catch(() => { if (!cancelled) setAccountsError("Could not load the chart of accounts."); });
+    fetchPurchaseDefaultExpenseAccountApi()
+      .then((account) => { if (!cancelled) setDefaultAccount(account); })
+      .catch(() => {});
     return () => { cancelled = true; };
   }, []);
 
@@ -116,9 +121,9 @@ export function DocumentGlLinesEditor({
       recalc({
         id: `gl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         isGl: true,
-        accountId: "",
+        accountId: defaultAccount?.id ?? "",
         productId: "",
-        sku: "",
+        sku: defaultAccount?.code ?? "",
         name: "",
         uom: "",
         qty: 1,
@@ -163,9 +168,12 @@ export function DocumentGlLinesEditor({
     <div className="mt-4 rounded-md border">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/40 px-3 py-2">
         <div>
-          <div className="text-sm font-medium">Expense / GL lines</div>
+          <div className="text-sm font-medium">Expense lines (no item)</div>
           <div className="text-xs text-muted-foreground">
-            Repairs, security, services and other costs that are not stock. They post straight to the ledger account you pick.
+            Rent, services, repairs and other costs that are not stock: a description and an amount is enough.
+            {defaultAccount
+              ? ` They post to ${defaultAccount.code} ${defaultAccount.name} unless you choose another account.`
+              : " They post straight to the ledger account you pick."}
           </div>
         </div>
         <Button type="button" size="sm" variant="outline" onClick={addLine} disabled={disabled}>
@@ -210,7 +218,7 @@ export function DocumentGlLinesEditor({
                       <Input
                         value={line.name}
                         onChange={(event) => patchLine(line.id, { name: event.target.value })}
-                        placeholder="e.g. Repairs KDM 271L"
+                        placeholder="e.g. Office rent December"
                         className="h-8"
                         disabled={disabled}
                       />

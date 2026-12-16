@@ -1404,7 +1404,15 @@ export function DocumentCreateWizard({
         taxCodeId: l.taxCodeId ?? l.effectiveTaxCodeId ?? undefined,
         sourceLineId: l.id,
         ...(!l.productId && l.accountId
-          ? { isGl: true, accountId: l.accountId, sku: l.accountCode ?? "", uom: l.unit ?? "" }
+          ? {
+              isGl: true,
+              accountId: l.accountId,
+              sku: l.accountCode ?? "",
+              uom: l.unit ?? "",
+              ...(l.sourceDocumentType === "purchase-order" && l.sourceDocumentId && l.sourceLineId
+                ? { poLine: { documentId: l.sourceDocumentId, lineId: l.sourceLineId } }
+                : {}),
+            }
           : {}),
       };
     });
@@ -1818,7 +1826,7 @@ export function DocumentCreateWizard({
   );
 
   /** Supplier bills and supplier credit/debit notes also take expense (GL) lines. */
-  const glLinesEnabled = type === "bill" || type === "purchase-credit-note" || type === "purchase-debit-note";
+  const glLinesEnabled = type === "purchase-order" || type === "bill" || type === "purchase-credit-note" || type === "purchase-debit-note";
   const productLines = React.useMemo(() => lines.filter((line) => !line.isGl), [lines]);
   const glLines = React.useMemo(() => lines.filter((line) => line.isGl), [lines]);
   // Each editor sees only its own rows; the document keeps one list for totals and saving.
@@ -1947,8 +1955,33 @@ export function DocumentCreateWizard({
         const receivable = (po.lines ?? []).filter(
           (l) => l.productId && (l.remainingQuantity ?? l.qty ?? 0) > 0.01
         );
-        if (receivable.length > 0) {
-          const prefilled: DocumentLine[] = receivable.map((l, i) => {
+        // A bill also takes the order's expense lines that are not billed yet; they are never received.
+        const expenseLines: DocumentLine[] = type === "bill"
+          ? (po.lines ?? [])
+              .filter((l) => !l.productId && l.accountId && l.id && (l.remainingQuantity ?? l.qty ?? 0) > 0.01)
+              .map((l, i) => {
+                const qty = l.remainingQuantity ?? l.qty ?? 1;
+                const unitPrice = l.unitPrice ?? (l.qty && l.qty > 0 ? (l.amount ?? 0) / l.qty : 0);
+                return {
+                  id: `po-${poId}-gl-${i}`,
+                  isGl: true,
+                  accountId: l.accountId,
+                  productId: "",
+                  sku: l.accountCode ?? "",
+                  name: l.description ?? "",
+                  uom: l.unit ?? "",
+                  qty,
+                  baseQty: qty,
+                  price: unitPrice,
+                  priceReason: "From PO",
+                  amount: Math.round(unitPrice * qty * 100) / 100,
+                  taxCodeId: l.taxCodeId ?? l.effectiveTaxCodeId ?? undefined,
+                  poLine: { documentId: poId, lineId: l.id! },
+                };
+              })
+          : [];
+        if (receivable.length > 0 || expenseLines.length > 0) {
+          const prefilled: DocumentLine[] = [...receivable.map((l, i) => {
             const qty = l.remainingQuantity ?? l.qty ?? 1;
             const unitPrice = l.unitPrice ?? (l.qty && l.qty > 0 ? (l.amount ?? 0) / l.qty : 0);
             const amount = Math.round(unitPrice * qty * 100) / 100;
@@ -1967,7 +2000,7 @@ export function DocumentCreateWizard({
               taxCodeId: l.taxCodeId ?? l.effectiveTaxCodeId ?? undefined,
               sourceLineId: l.id,
             };
-          });
+          }), ...expenseLines];
           setLines(prefilled);
           form.setValue("linesCount", prefilled.length);
           form.setValue("totalAmount", prefilled.reduce((s, l) => s + l.amount, 0));
@@ -2176,6 +2209,9 @@ export function DocumentCreateWizard({
           ...(line.tax != null && line.tax > 0 && { tax: line.tax }),
           amount: line.amount,
           ...(line.sourceLineId ? { lineId: line.sourceLineId } : {}),
+          ...(line.poLine
+            ? { sourceDocumentId: line.poLine.documentId, sourceDocumentType: "purchase-order" as const, sourceLineId: line.poLine.lineId }
+            : {}),
         }) : ({
           productId: line.productId,
           description: line.name,

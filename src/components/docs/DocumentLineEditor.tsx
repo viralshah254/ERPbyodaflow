@@ -98,6 +98,8 @@ export interface DocumentLine {
    */
   isGl?: boolean;
   accountId?: string;
+  /** Expense line billed from a purchase order line, so the order knows what is still to bill. */
+  poLine?: { documentId: string; lineId: string };
 }
 
 interface DocumentLineEditorProps {

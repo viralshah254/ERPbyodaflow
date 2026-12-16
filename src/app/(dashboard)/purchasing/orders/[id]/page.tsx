@@ -106,8 +106,10 @@ export default function PurchaseOrderDetailPage() {
   const hasOpenReceiptQty = React.useMemo(() => {
     if (!order) return true;
     // When lineReceipts are populated (GRN lines had sourceLineId), use per-line comparison.
+    // Expense lines are never received; only item lines decide whether receipts are still open.
+    if (!order.lines.some((line) => !line.isExpense)) return false;
     if ((order.lineReceipts?.length ?? 0) > 0) {
-      return order.lines.some((line) => {
+      return order.lines.filter((line) => !line.isExpense).some((line) => {
         const rec = receiptMap.get(line.id);
         return line.qty > (rec?.receivedQty ?? 0) + 1e-9;
       });
@@ -284,7 +286,10 @@ export default function PurchaseOrderDetailPage() {
           badge: b.status,
         })),
         href: (order.linkedBills ?? []).length === 0 ? `/docs/bill/new?poId=${id}` : undefined,
-        actionLabel: (order.linkedBills ?? []).length === 0 && isReceived ? "Create bill" : undefined,
+        actionLabel:
+          (order.linkedBills ?? []).length === 0 && (isReceived || order.lines.some((line) => line.isExpense))
+            ? "Create bill"
+            : undefined,
       },
     ];
   }, [
@@ -323,14 +328,22 @@ export default function PurchaseOrderDetailPage() {
       ["POSTED", "RECEIVED", "CONVERTED"].includes(String(g.status).toUpperCase())
     ) ?? linkedGrns[0];
 
+  const hasItemLines = order.lines.some((line) => !line.isExpense);
+  const hasExpenseLines = order.lines.some((line) => line.isExpense);
   const showPrimaryCreateGrn =
-    order.status === "APPROVED" && (linkedGrns.length === 0 || hasOpenReceiptQty);
+    order.status === "APPROVED" && hasItemLines && (linkedGrns.length === 0 || hasOpenReceiptQty);
+  // Expense lines bill straight from the order; item lines wait for their receipts.
   const showBillFromReceipts =
-    order.status === "APPROVED" && !hasOpenReceiptQty && linkedGrns.length > 0;
+    order.status === "APPROVED" && ((!hasOpenReceiptQty && linkedGrns.length > 0) || hasExpenseLines);
 
   const lineColumns = [
     { id: "sku", header: "SKU", accessor: (r: (typeof order.lines)[number]) => r.sku, sticky: true },
-    { id: "product", header: "Product", accessor: (r: (typeof order.lines)[number]) => r.productName },
+    {
+      id: "product",
+      header: "Product",
+      accessor: (r: (typeof order.lines)[number]) =>
+        r.isExpense ? `${r.productName}${r.accountLabel ? ` · ${r.accountLabel}` : ""} (expense)` : r.productName,
+    },
     { id: "qty", header: "Ordered qty", accessor: (r: (typeof order.lines)[number]) => `${r.qty} ${r.uom}` },
     { id: "rate", header: "Rate", accessor: (r: (typeof order.lines)[number]) => formatMoney(r.rate, order.currency) },
     { id: "total", header: "Ordered total", accessor: (r: (typeof order.lines)[number]) => formatMoney(r.total, order.currency) },
@@ -633,7 +646,7 @@ export default function PurchaseOrderDetailPage() {
               <Card>
                 <CardHeader>
                   <CardTitle>Linked supplier bills</CardTitle>
-                  <CardDescription>Bills created from goods receipts on this PO. Match against supplier invoices.</CardDescription>
+                  <CardDescription>Bills created from goods receipts on this PO, or from its expense lines. Match against supplier invoices.</CardDescription>
                 </CardHeader>
                 <CardContent>
                   <ul className="space-y-3">
@@ -646,7 +659,7 @@ export default function PurchaseOrderDetailPage() {
                           {b.number}
                         </Link>
                         <StatusBadge status={b.status} />
-                        <span className="text-muted-foreground text-sm">from {b.grnNumber}</span>
+                        <span className="text-muted-foreground text-sm">{b.grnNumber ? `from ${b.grnNumber}` : "from this order"}</span>
                         <Button size="sm" variant="ghost" asChild>
                           <Link href={`/ap/three-way-match?billId=${b.id}`}>
                             <Icons.GitCompare className="mr-1 h-3.5 w-3.5" />

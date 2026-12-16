@@ -1532,6 +1532,13 @@ export async function fetchLastPurchasePricesApi(input: {
   return res.items ?? [];
 }
 
+/** The ledger account a description-only purchase line goes to unless the user picks another. */
+export async function fetchPurchaseDefaultExpenseAccountApi(): Promise<{ id: string; code: string; name: string } | null> {
+  if (!isApiConfigured()) return null;
+  const res = await apiRequest<{ account: { id: string; code: string; name: string } | null }>("/api/documents/purchase-default-expense-account");
+  return res.account ?? null;
+}
+
 /**
  * Pick the remembered cost for a line: same supplier first, then latest from anyone.
  * Exact unit wins; otherwise convert through base units when both sides know their factor.

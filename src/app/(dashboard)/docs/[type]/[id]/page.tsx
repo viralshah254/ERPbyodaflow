@@ -3232,6 +3232,11 @@ export default function DocViewPage() {
                         >
                           <div className="min-w-0">
                             <DocumentLineProductDescription line={line} fmcgOrg={fmcgOrg} />
+                            {!line.productId && line.accountId ? (
+                              <p className="text-xs text-muted-foreground">
+                                Expense · {[line.accountCode, line.accountName].filter(Boolean).join(" ") || "ledger account"}
+                              </p>
+                            ) : null}
                             {line.sourceDocumentType && line.sourceDocumentId ? (
                               <p className="text-xs text-muted-foreground">
                                 From {line.sourceDocumentType.replace(/-/g, " ")}

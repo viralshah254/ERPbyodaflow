@@ -161,6 +161,10 @@ export type PurchaseOrderDetailRow = PurchasingDocRow & {
     id: string;
     /** Present when line is product-backed; used for lookups. */
     productId?: string;
+    /** Expense line (no item): billed straight from the order, never received. */
+    isExpense?: boolean;
+    accountId?: string;
+    accountLabel?: string;
     sku: string;
     productName: string;
     qty: number;
