@@ -182,9 +182,12 @@ export type JoyLoadNoteStatus = "OPEN" | "AWAITING_FINANCE" | "CONFIRMED" | "INV
 export type JoySecondInvoice = {
   invoiceId: string;
   invoiceNumber?: string;
-  salesOrderId: string;
+  /** Missing for a customer who is not on the load: they get a row of their own on the route list. */
+  salesOrderId?: string;
   salesOrderNumber?: string;
+  partyId?: string;
   customerName?: string;
+  shipTo?: string;
   amount: number;
   recordedAt?: string;
   stockIssued: true;
@@ -365,6 +368,10 @@ export type JoyLoadSurplusEntry = {
   deliveryNoteNumber?: string;
   firstInvoiceId?: string;
   firstInvoiceNumber?: string;
+  /** CUSTOMER_BILLED to a customer not on the load: where it went. */
+  partyId?: string;
+  shipTo?: string;
+  shipToSiteId?: string;
   recordedBy: string;
   recordedByName?: string;
   recordedAt: string;
@@ -666,10 +673,21 @@ export async function accountForJoyLoadSurplus(
   return apiRequest(`/api/joy-dispatch/load-notes/${encodeURIComponent(id)}/surplus`, { method: "POST", body: input });
 }
 
-/** The customer took several products of the extra stock: one second invoice on their order for all of them. */
+/**
+ * The customer took several products of the extra stock: one invoice for all of them. With salesOrderId it is a
+ * second invoice on their order on this load; with partyId it goes to a customer not on the load, at their own
+ * price list, shipped to shipTo (a branch picked, or typed; empty means the customer's name).
+ */
 export async function invoiceJoyLoadSurplusToCustomer(
   id: string,
-  input: { salesOrderId: string; reason?: string; lines: Array<{ productId: string; quantity: number }> },
+  input: {
+    salesOrderId?: string;
+    partyId?: string;
+    shipTo?: string;
+    shipToSiteId?: string;
+    reason?: string;
+    lines: Array<{ productId: string; quantity: number }>;
+  },
 ): Promise<JoyLoadNote> {
   requireLiveApi(LOADS);
   return apiRequest(`/api/joy-dispatch/load-notes/${encodeURIComponent(id)}/surplus/customer-invoice`, { method: "POST", body: input });

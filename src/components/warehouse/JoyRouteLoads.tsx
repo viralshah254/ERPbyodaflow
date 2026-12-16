@@ -440,9 +440,12 @@ function InvoicePrintColumn({
   );
 }
 
-/** Second invoices for one order, made from extra stock on the truck. */
-function secondInvoicesFor(note: JoyLoadNote, salesOrderId: string): JoySecondInvoice[] {
-  return (note.secondInvoices ?? []).filter((row) => row.salesOrderId === salesOrderId);
+/**
+ * Second invoices for one order, made from extra stock on the truck. Without an order: invoices to customers
+ * who are not on the load, who took some of the extra.
+ */
+function secondInvoicesFor(note: JoyLoadNote, salesOrderId?: string): JoySecondInvoice[] {
+  return (note.secondInvoices ?? []).filter((row) => (salesOrderId ? row.salesOrderId === salesOrderId : !row.salesOrderId));
 }
 
 /** Posted or signed second invoices, for Print all. */
@@ -454,7 +457,8 @@ function printableSecondInvoices(note: JoyLoadNote) {
 
 /**
  * Rows under a customer on the route list: each second invoice from extra stock on the truck, with what is on
- * it, and the same Post & Sign and Print as the first invoice.
+ * it, and the same Post & Sign and Print as the first invoice. With no salesOrderId: a row per customer who is
+ * not on the load but was invoiced from the extra, with their ship to.
  */
 function SecondInvoiceRows({
   note,
@@ -464,7 +468,7 @@ function SecondInvoiceRows({
   onChanged,
 }: {
   note: JoyLoadNote;
-  salesOrderId: string;
+  salesOrderId?: string;
   canFinance: boolean;
   /** Line the text up with the customer column when the list has a checkbox column. */
   indent?: boolean;
@@ -499,6 +503,7 @@ function SecondInvoiceRows({
       {invoices.map((invoice) => {
         const row = invoice as unknown as LoadInvoiceResult;
         const items = invoice.lines.map((line) => `${roundQty(line.quantity)} ${line.unit ?? ""} ${line.name}`.replace(/\s+/g, " ").trim());
+        const offLoad = !invoice.salesOrderId;
         return (
           <li
             key={invoice.invoiceId}
@@ -506,8 +511,11 @@ function SecondInvoiceRows({
           >
             {indent ? <span className="h-4 w-4 shrink-0" aria-hidden /> : null}
             <span className="min-w-[10rem] flex-1 basis-[12rem]">
+              {offLoad ? <span className="block font-medium">{invoice.customerName ?? "Customer"}</span> : null}
               <span className="flex flex-wrap items-center gap-x-2">
-                <Badge variant="outline" className="border-amber-500/60 text-amber-700 dark:text-amber-400">Second invoice</Badge>
+                <Badge variant="outline" className="border-amber-500/60 text-amber-700 dark:text-amber-400">
+                  {offLoad ? "From extra stock" : "Second invoice"}
+                </Badge>
                 <Link className="font-mono font-medium text-primary hover:underline" href={`/docs/invoice/${encodeURIComponent(invoice.invoiceId)}`}>
                   {invoice.invoiceNumber ?? "Invoice"}
                 </Link>
@@ -516,10 +524,17 @@ function SecondInvoiceRows({
                 </span>
               </span>
               <span className="mt-0.5 block text-xs text-muted-foreground" title={items.join("\n")}>
-                Extra stock the customer took: {items.length > 3 ? `${items.slice(0, 3).join(", ")} and ${items.length - 3} more` : items.join(", ")}
+                {offLoad ? "Not on this load's orders, took: " : "Extra stock the customer took: "}
+                {items.length > 3 ? `${items.slice(0, 3).join(", ")} and ${items.length - 3} more` : items.join(", ")}
               </span>
             </span>
-            <span className="w-[12rem] shrink-0 sm:w-[16rem]" aria-hidden />
+            {offLoad ? (
+              <span className="w-[12rem] shrink-0 truncate text-muted-foreground sm:w-[16rem]" title={invoice.shipTo?.trim() || undefined}>
+                {invoice.shipTo?.trim() || invoice.customerName || "—"}
+              </span>
+            ) : (
+              <span className="w-[12rem] shrink-0 sm:w-[16rem]" aria-hidden />
+            )}
             {canFinance ? (
               <InvoiceSignColumn
                 row={row}
@@ -2094,6 +2109,7 @@ function ConfirmedNoteCard({
                 </React.Fragment>
               );
             })}
+            <SecondInvoiceRows note={note} canFinance={canFinance} indent={showRowSelectors} onChanged={onChanged} />
           </ul>
           {canFinance && (pending.length > 0 || signableOrders.length > 0) ? (
             <div className="flex flex-wrap items-center gap-3">
@@ -2394,6 +2410,7 @@ function DocumentsDoneCard({ note, canLoad, onChanged }: { note: JoyLoadNote; ca
               </React.Fragment>
             );
           })}
+          <SecondInvoiceRows note={note} canFinance={canFinance} indent={showRowSelectors} onChanged={onChanged} />
         </ul>
         <p className="text-sm text-muted-foreground">
           {note.documentPlan === "delivery_note"

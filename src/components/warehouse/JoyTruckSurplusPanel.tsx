@@ -9,6 +9,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ResizableSearchSelect } from "@/components/ui/resizable-search-select";
+import { AsyncSearchableSelect, type AsyncSearchableSelectOption } from "@/components/ui/async-searchable-select";
+import { searchPartyLookupPageApi } from "@/lib/api/parties";
+import { fetchPartySitesApi } from "@/lib/api/party-sites";
 import { JoyGoodsReceivedNotes } from "@/components/warehouse/JoyGoodsReceivedNotes";
 import {
   accountForJoyLoadSurplus,
@@ -21,6 +24,8 @@ import {
 } from "@/lib/api/joy-dispatch";
 
 const SELECT = "h-9 w-full min-w-0 rounded-md border bg-background px-2 text-sm";
+/** Ship-to option for a customer with no branch: the customer's own name. */
+const NO_BRANCH = "__customer__";
 
 function qty(n: number) {
   return String(Math.round(n * 10000) / 10000);
@@ -35,6 +40,9 @@ function entryText(entry: JoyLoadSurplusEntry) {
   if (entry.outcome === "RETURNED") return `Returned in good condition to ${entry.warehouseName ?? "a store"}`;
   if (entry.outcome === "DAMAGED") return `Damaged, moved to ${entry.warehouseName ?? "the damaged store"}`;
   if (entry.outcome === "REINVOICED") return `Invoiced again to the customer on ${entry.invoiceNumber ?? "a corrected invoice"}`;
+  if (entry.outcome === "CUSTOMER_BILLED" && !entry.salesOrderId) {
+    return `Invoiced to ${entry.customerName ?? "a customer"} (not on this load)${entry.shipTo && entry.shipTo !== entry.customerName ? `, ship to ${entry.shipTo}` : ""}`;
+  }
   if (entry.outcome === "CUSTOMER_BILLED") {
     const against = [entry.deliveryNoteNumber, entry.firstInvoiceNumber].filter(Boolean).join(" / ");
     return `Second invoice to ${entry.customerName ?? "the customer"}${entry.salesOrderNumber ? ` on order ${entry.salesOrderNumber}` : ""}${against ? `, against ${against}` : ""}`;
@@ -311,18 +319,27 @@ function CustomerInvoiceForm({
     }
     return [...seen.values()].sort((a, b) => b.products.size - a.products.size || a.customerName.localeCompare(b.customerName));
   }, [note.lines, lines]);
+  /** "load": a customer whose order is on this load. "other": any customer, at their own price list. */
+  const [mode, setMode] = React.useState<"load" | "other">(orders.length ? "load" : "other");
   const [order, setOrder] = React.useState(orders.length === 1 ? orders[0].salesOrderId : "");
+  const [party, setParty] = React.useState<AsyncSearchableSelectOption | null>(null);
+  const [site, setSite] = React.useState<AsyncSearchableSelectOption | null>(null);
+  const [shipTo, setShipTo] = React.useState("");
   const [quantities, setQuantities] = React.useState<Record<string, string>>({});
   const [reason, setReason] = React.useState("");
   const [busy, setBusy] = React.useState(false);
 
-  const chosen = orders.find((row) => row.salesOrderId === order);
-  const onOrder = chosen ? lines.filter((line) => chosen.products.has(line.productId)) : [];
+  const other = mode === "other";
+  const chosen = other ? undefined : orders.find((row) => row.salesOrderId === order);
+  const customerName = other ? party?.label ?? "" : chosen?.customerName ?? "";
+  const onOrder = other ? (party ? lines : []) : chosen ? lines.filter((line) => chosen.products.has(line.productId)) : [];
   const offOrder = chosen ? lines.length - onOrder.length : 0;
   const entered = onOrder
     .map((line) => ({ line, quantity: num(quantities[line.productId] ?? "") }))
     .filter((row) => Number.isNaN(row.quantity) || row.quantity !== 0);
-  const problem = !chosen
+  const problem = other && !party
+    ? "Choose the customer to invoice."
+    : !other && !chosen
     ? "Choose the customer order to invoice."
     : entered.some((row) => Number.isNaN(row.quantity) || row.quantity < 0)
       ? "Quantities must be zero or more."
@@ -339,16 +356,42 @@ function CustomerInvoiceForm({
     setQuantities((current) => ({ ...current, [productId]: value }));
   }
 
+  const loadParties = React.useCallback(
+    (query: string, page?: { cursor: string | null }) =>
+      searchPartyLookupPageApi({ role: "customer", status: "ACTIVE", search: query, limit: 50, cursor: page?.cursor ?? "0" }),
+    [],
+  );
+  const partyId = party?.id;
+  /** The customer's branches, as on a sales order. First the customer itself, for one with no branch. */
+  const loadSites = React.useCallback(async (query: string, page?: { cursor: string | null }) => {
+    if (!partyId) return { options: [], nextCursor: null };
+    const cursor = page?.cursor && page.cursor !== "0" ? page.cursor : undefined;
+    const result = await fetchPartySitesApi({ partyId, status: "ACTIVE", search: query.trim() || undefined, limit: 20, cursor });
+    const options: AsyncSearchableSelectOption[] = result.items.map((row) => ({
+      id: row.id,
+      label: row.name.trim(),
+      description: [row.code, row.address?.line1].filter(Boolean).join(" · ") || undefined,
+    }));
+    const needle = query.trim().toLowerCase();
+    if (!cursor && (!needle || customerName.toLowerCase().includes(needle))) {
+      options.unshift({ id: NO_BRANCH, label: customerName, description: "No branch: ship to the customer" });
+    }
+    return { options, nextCursor: result.nextCursor };
+  }, [partyId, customerName]);
+
   async function save() {
-    if (problem || !chosen) return;
+    if (problem || (!chosen && !party)) return;
     setBusy(true);
     try {
+      const pickedSite = site && site.id !== NO_BRANCH && site.label.trim().toLowerCase() === shipTo.trim().toLowerCase() ? site.id : undefined;
       await invoiceJoyLoadSurplusToCustomer(note.id, {
-        salesOrderId: chosen.salesOrderId,
+        ...(chosen
+          ? { salesOrderId: chosen.salesOrderId }
+          : { partyId: party!.id, shipTo: shipTo.trim() || undefined, shipToSiteId: pickedSite }),
         reason: reason.trim() || undefined,
         lines: entered.map((row) => ({ productId: row.line.productId, quantity: row.quantity })),
       });
-      toast.success(`One invoice to ${chosen.customerName} for ${entered.length} ${entered.length === 1 ? "product" : "products"}.`);
+      toast.success(`One invoice to ${customerName} for ${entered.length} ${entered.length === 1 ? "product" : "products"}.`);
       await onDone();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not invoice the customer.");
@@ -359,6 +402,78 @@ function CustomerInvoiceForm({
 
   return (
     <div className="space-y-3 rounded-md border bg-muted/30 p-3" data-arrow-nav="">
+      {other ? (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <div className="space-y-1">
+            <Label htmlFor="multi-party">Customer took it: one invoice to</Label>
+            <AsyncSearchableSelect
+              id="multi-party"
+              value={party?.id ?? ""}
+              selectedOption={party}
+              onValueChange={(next) => {
+                if (!next) {
+                  setParty(null);
+                  setSite(null);
+                  setShipTo("");
+                }
+              }}
+              onOptionSelect={(option) => {
+                if (option?.id !== party?.id) setQuantities({});
+                setParty(option);
+                setSite(null);
+                setShipTo(option?.label ?? "");
+              }}
+              loadOptions={loadParties}
+              placeholder="Search any customer"
+              searchPlaceholder="Search by name, code or phone…"
+              emptyMessage="No customer matches."
+              recentStorageKey="lookup:recent-truck-surplus-customer"
+              wrapLabels
+              minDropdownWidth={320}
+            />
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor="multi-site">Ship to</Label>
+            <AsyncSearchableSelect
+              id="multi-site"
+              value={site?.id ?? ""}
+              selectedOption={site}
+              onValueChange={(next) => {
+                if (!next) setSite(null);
+              }}
+              onOptionSelect={(option) => {
+                setSite(option);
+                if (option) setShipTo(option.label);
+              }}
+              loadOptions={loadSites}
+              reloadToken={partyId ?? ""}
+              disabled={!party}
+              placeholder={party ? "Choose a branch" : "Choose a customer first"}
+              searchPlaceholder="Search a branch, or type one"
+              emptyMessage="No branch matches. Use what you typed."
+              onCreateNew={(query) => {
+                setSite(null);
+                setShipTo(query.trim());
+              }}
+              createNewLabel="Use this as the ship to"
+              recentStorageKey={partyId ? `lookup:recent-ship-to:${partyId}` : undefined}
+              wrapLabels
+              minDropdownWidth={300}
+            />
+            <Input
+              id="multi-ship-to"
+              aria-label="Ship to as it prints on the invoice"
+              disabled={!party}
+              value={shipTo}
+              placeholder={customerName || "Branch name"}
+              onChange={(e) => setShipTo(e.target.value)}
+            />
+            <p className="text-xs text-muted-foreground">
+              Pick a branch, or type the branch name. A new name is saved as a branch on the customer. Empty ships to the customer.
+            </p>
+          </div>
+        </div>
+      ) : (
       <div className="space-y-1">
         <Label htmlFor="multi-order">Customer took it: one second invoice to</Label>
         <ResizableSearchSelect
@@ -384,11 +499,27 @@ function CustomerInvoiceForm({
           }))}
         />
       </div>
-      {chosen ? (
+      )}
+      <Button
+        size="sm"
+        variant="link"
+        type="button"
+        className="h-auto px-0"
+        disabled={busy || (!other && !orders.length)}
+        onClick={() => {
+          setQuantities({});
+          setMode(other ? "load" : "other");
+        }}
+      >
+        {other ? "Back to customers on this load" : "Customer not on this load? Invoice any customer"}
+      </Button>
+      {chosen || (other && party) ? (
         <>
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs text-muted-foreground">
-              Products on {chosen.customerName}&apos;s order with extra stock. Leave a product blank to keep it out of the invoice.
+              {other
+                ? `Extra stock on the truck. Leave a product blank to keep it out of the invoice.`
+                : `Products on ${customerName}'s order with extra stock. Leave a product blank to keep it out of the invoice.`}
             </p>
             <Button
               size="sm"
@@ -428,8 +559,11 @@ function CustomerInvoiceForm({
         </>
       ) : null}
       <p className="text-xs text-muted-foreground">
-        All the products go on one second invoice to the customer at their order&apos;s prices, issued from{" "}
-        {note.routeWarehouseName}. Their first invoice stays as it is.
+        {other
+          ? `All the products go on one invoice to the customer at their own price list, issued from ${note.routeWarehouseName}. ` +
+            "The customer then shows on this load's customer list with the invoice."
+          : `All the products go on one second invoice to the customer at their order's prices, issued from ${note.routeWarehouseName}. ` +
+            "Their first invoice stays as it is."}
       </p>
       <div className="space-y-1">
         <Label htmlFor="multi-reason">What happened (optional)</Label>
@@ -511,7 +645,7 @@ export function JoyTruckSurplusPanel({ note, canEdit, onChanged }: { note: JoyLo
         ) : null}
       </CardHeader>
       <CardContent className="space-y-4">
-        {canEdit && !blocked && outstanding.length > 1 ? (
+        {canEdit && !blocked && outstanding.length > 0 ? (
           multi ? (
             <CustomerInvoiceForm
               note={note}
@@ -525,7 +659,7 @@ export function JoyTruckSurplusPanel({ note, canEdit, onChanged }: { note: JoyLo
           ) : (
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-dashed px-3 py-2">
               <p className="text-xs text-muted-foreground">
-                Did one customer take several of these? Put them all on one second invoice instead of one invoice per product.
+                Did a customer take some of this, on this load or not? Put it all on one invoice instead of one invoice per product.
               </p>
               <Button
                 size="sm"
@@ -535,7 +669,7 @@ export function JoyTruckSurplusPanel({ note, canEdit, onChanged }: { note: JoyLo
                   setMulti(true);
                 }}
               >
-                Invoice several to one customer
+                {outstanding.length > 1 ? "Invoice several to one customer" : "Invoice to a customer"}
               </Button>
             </div>
           )
