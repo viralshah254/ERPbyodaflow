@@ -255,6 +255,16 @@ export default function ARPaymentsPage() {
                 Reconcile
               </Button>
             )}
+            {(r.status === "POSTED" || r.status === "ALLOCATED") && r.customerId ? (
+              <Button variant="ghost" size="sm" className="h-6 px-1.5 text-[11px]" asChild>
+                <Link
+                  href={`/ar/receipts/allocate?customer=${encodeURIComponent(r.customerId)}`}
+                  title={`Open ${r.customerName || "this customer"}'s allocations`}
+                >
+                  Allocate
+                </Link>
+              </Button>
+            ) : null}
             {canRecord && r.paymentMethod === "CHEQUE" && (r.status === "POSTED" || r.status === "ALLOCATED") && (
               <Button
                 variant="ghost"
@@ -368,6 +378,12 @@ export default function ARPaymentsPage() {
                 Reconcile cheques
               </Button>
             )}
+            <Button variant="outline" size="sm" className="h-8 shrink-0" asChild>
+              <Link href="/ar/receipts/allocate">
+                <Icons.Link2 className="mr-1.5 h-3.5 w-3.5" />
+                Allocate
+              </Link>
+            </Button>
             {canRecord ? (
               <Button size="sm" className="h-8 shrink-0" asChild>
                 <Link href="/ar/receipts">

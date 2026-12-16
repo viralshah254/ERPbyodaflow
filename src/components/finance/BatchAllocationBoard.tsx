@@ -18,8 +18,12 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
+import { AsyncSearchableSelect } from "@/components/ui/async-searchable-select";
+import type { PartyLookupOption } from "@/lib/api/parties";
 import {
   commitAllocationsApi,
+  searchApSupplierOptionsApi,
+  searchArCustomerOptionsApi,
   fetchAllocationLedgerApi,
   fetchBatchPaymentsApi,
   type AllocationLedger,
@@ -352,7 +356,22 @@ function AmountPrompt({
   );
 }
 
-export function BatchAllocationBoard({ payout = false, batchNumber }: { payout?: boolean; batchNumber: string }) {
+/**
+ * Two ways in: a batch (`batchNumber`, step through the batch's customers) or one account
+ * (`partyId`, picked above the grid; opened from AR payments or the customer statement).
+ */
+export function BatchAllocationBoard({
+  payout = false,
+  batchNumber,
+  partyId: accountPartyId = "",
+  onPartyChange,
+}: {
+  payout?: boolean;
+  batchNumber: string;
+  partyId?: string;
+  onPartyChange?: (partyId: string) => void;
+}) {
+  const accountMode = !batchNumber;
   const router = useRouter();
   const currency = useBaseCurrency();
   const side = payout ? "AP" : "AR";
@@ -402,13 +421,15 @@ export function BatchAllocationBoard({ payout = false, batchNumber }: { payout?:
 
   const allocatable = React.useMemo(() => lines.filter((line) => line.type === allocatableType), [lines, allocatableType]);
   /** Parties in the order they were first keyed in the batch. */
+  const [pickedOption, setPickedOption] = React.useState<PartyLookupOption | null>(null);
   const parties = React.useMemo(() => {
+    if (accountMode) return accountPartyId ? [{ id: accountPartyId, name: pickedOption?.label ?? "" }] : [];
     const seen = new Map<string, { id: string; name: string }>();
     for (const line of allocatable) {
       if (!seen.has(line.partyId)) seen.set(line.partyId, { id: line.partyId, name: line.partyName });
     }
     return [...seen.values()];
-  }, [allocatable]);
+  }, [allocatable, accountMode, accountPartyId, pickedOption]);
   const safeIndex = Math.min(partyIndex, Math.max(parties.length - 1, 0));
   const party = parties[safeIndex];
   const partyId = party?.id;
@@ -598,29 +619,6 @@ export function BatchAllocationBoard({ payout = false, batchNumber }: { payout?:
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  if (!batchNumber) {
-    return (
-      <form
-        className="mx-auto mt-10 flex w-full max-w-sm flex-col gap-3 rounded-lg border p-5"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (batchInput.trim()) router.push(`?batch=${encodeURIComponent(batchInput.trim())}`);
-        }}
-      >
-        <h2 className="text-sm font-semibold">Open a batch to allocate</h2>
-        <Input
-          aria-label="Batch number"
-          placeholder="Batch no., e.g. RB-20261214-K7Q2"
-          value={batchInput}
-          onChange={(event) => setBatchInput(event.target.value)}
-        />
-        <Button type="submit" size="sm" disabled={!batchInput.trim()}>
-          Open batch
-        </Button>
-      </form>
-    );
-  }
-
   if (loading && !lines.length) {
     return (
       <div className="flex flex-1 items-center justify-center gap-2 p-10 text-sm text-muted-foreground">
@@ -656,7 +654,52 @@ export function BatchAllocationBoard({ payout = false, batchNumber }: { payout?:
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-1.5 p-2 sm:p-3">
-      {/* Batch and account */}
+      {accountMode ? (
+        <div className="flex flex-wrap items-center gap-2 rounded border bg-muted/40 px-2 py-1 text-[11px]">
+          <span className="font-medium">{PartyWord}</span>
+          <div className="w-80 max-w-full">
+            <AsyncSearchableSelect
+              value={accountPartyId}
+              onValueChange={(value) => {
+                if (value === accountPartyId) return;
+                if (hasChanges(changes) && !window.confirm(`Leave ${party?.name || `this ${partyWord}`} without saving?`)) return;
+                if (accountPartyId) setChangesByParty((all) => ({ ...all, [accountPartyId]: NO_CHANGES }));
+                onPartyChange?.(value);
+              }}
+              onOptionSelect={(option) => setPickedOption(option as PartyLookupOption | null)}
+              loadOptions={payout ? searchApSupplierOptionsApi : searchArCustomerOptionsApi}
+              selectedOption={
+                pickedOption ??
+                (ledgerReady ? { id: ledgerReady.party.id, label: ledgerReady.party.name, description: ledgerReady.party.code } : null)
+              }
+              placeholder={`Select ${partyWord} to allocate`}
+              searchPlaceholder="Type name, code, phone, or email"
+              emptyMessage={`No ${partyWord}s found.`}
+              recentStorageKey={payout ? "lookup:recent-suppliers" : "lookup:recent-customers"}
+              triggerClassName="h-7 text-xs"
+            />
+          </div>
+          {ledgerReady?.party.code ? <span className="text-muted-foreground">{ledgerReady.party.code}</span> : null}
+          <form
+            className="ml-auto flex items-center gap-1"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (batchInput.trim()) router.push(`?batch=${encodeURIComponent(batchInput.trim())}`);
+            }}
+          >
+            <Input
+              aria-label="Batch number"
+              placeholder="Or open a batch no."
+              className="h-6 w-44 text-[11px]"
+              value={batchInput}
+              onChange={(event) => setBatchInput(event.target.value)}
+            />
+            <Button type="submit" size="sm" variant="outline" className="h-6 px-2 text-[11px]" disabled={!batchInput.trim()}>
+              Open
+            </Button>
+          </form>
+        </div>
+      ) : (
       <div className="flex flex-wrap items-center gap-2 rounded border bg-muted/40 px-2 py-1 text-[11px]">
         <Button
           type="button"
@@ -709,12 +752,13 @@ export function BatchAllocationBoard({ payout = false, batchNumber }: { payout?:
           ) : null}
         </span>
       </div>
+      )}
 
       {/* Toolbar, like Sage's: Close · Save · Unallocate All · Unallocate Item · Prompt */}
       <div className="flex flex-wrap items-center gap-1 rounded border bg-background px-1.5 py-1 text-[11px]" role="toolbar" aria-label="Allocations">
         <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px]" asChild>
           <Link
-            href={gridHref}
+            href={accountMode ? (payout ? "/ap/payments" : "/ar/payments") : gridHref}
             onClick={(event) => {
               if (anyUnsaved && !window.confirm("Leave without saving your allocations?")) event.preventDefault();
             }}
@@ -813,7 +857,9 @@ export function BatchAllocationBoard({ payout = false, batchNumber }: { payout?:
 
       {!parties.length ? (
         <div className="rounded border p-10 text-center text-sm text-muted-foreground">
-          No {lineWord}s to allocate in batch {batchNumber}.
+          {accountMode
+            ? `Select a ${partyWord} above to see their account and allocate.`
+            : `No ${lineWord}s to allocate in batch ${batchNumber}.`}
         </div>
       ) : !ledgerReady ? (
         <div className="flex flex-1 items-center justify-center gap-2 p-10 text-sm text-muted-foreground">

@@ -13,6 +13,8 @@ vi.mock("@/lib/api/payments", () => ({
   fetchBatchPaymentsApi: vi.fn(),
   fetchAllocationLedgerApi: vi.fn(),
   commitAllocationsApi: vi.fn(),
+  searchArCustomerOptionsApi: vi.fn(async () => []),
+  searchApSupplierOptionsApi: vi.fn(async () => []),
 }));
 
 const line = (id: string, partyId: string, partyName: string, amount: number) => ({
@@ -168,4 +170,28 @@ it("shows an empty state when the batch has nothing to allocate", async () => {
   vi.mocked(fetchBatchPaymentsApi).mockResolvedValue([]);
   render(<BatchAllocationBoard batchNumber="RB-EMPTY" />);
   expect(await screen.findByText(/No receipts to allocate in batch RB-EMPTY/)).toBeInTheDocument();
+});
+
+it("opens one customer's account without a batch (from AR payments or the statement)", async () => {
+  render(<BatchAllocationBoard batchNumber="" partyId="maisha" onPartyChange={vi.fn()} />);
+  expect(await screen.findByText("INV-OLD")).toBeInTheDocument();
+  expect(fetchBatchPaymentsApi).not.toHaveBeenCalled();
+  expect(fetchAllocationLedgerApi).toHaveBeenCalledWith("AR", "maisha");
+  fireEvent.click(row("RCPT-1", "Receipts and credits"));
+  fireEvent.click(row("INV-OLD", "Invoices and debits"));
+  fireEvent.click(screen.getByRole("button", { name: /^Allocate$/ }));
+  fireEvent.click(screen.getByRole("button", { name: /Save/ }));
+  await waitFor(() =>
+    expect(commitAllocationsApi).toHaveBeenCalledWith("AR", {
+      partyId: "maisha",
+      unallocate: [],
+      allocate: [{ payerItemId: "rcpt-1", documentItemId: "inv-old", amount: 5000 }],
+    })
+  );
+});
+
+it("asks for a customer when opened with none", async () => {
+  render(<BatchAllocationBoard batchNumber="" />);
+  expect(screen.getByText(/Select a customer above/)).toBeInTheDocument();
+  expect(fetchAllocationLedgerApi).not.toHaveBeenCalled();
 });

@@ -45,12 +45,28 @@ export function PartyStatementView(props: {
         sticky
         showCommandHint
         actions={
-          <Button variant="outline" asChild>
-            <Link href={listHref}>
-              <Icons.Users className="mr-2 h-4 w-4" />
-              {props.kind === "customer" ? "Customer credit" : "Suppliers"}
-            </Link>
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {partyId ? (
+              <Button variant="outline" asChild>
+                <Link
+                  href={
+                    props.kind === "customer"
+                      ? `/ar/receipts/allocate?customer=${encodeURIComponent(partyId)}`
+                      : `/ap/payments/pay/allocate?supplier=${encodeURIComponent(partyId)}`
+                  }
+                >
+                  <Icons.Link2 className="mr-2 h-4 w-4" />
+                  Allocations
+                </Link>
+              </Button>
+            ) : null}
+            <Button variant="outline" asChild>
+              <Link href={listHref}>
+                <Icons.Users className="mr-2 h-4 w-4" />
+                {props.kind === "customer" ? "Customer credit" : "Suppliers"}
+              </Link>
+            </Button>
+          </div>
         }
       />
       <div className={`${LIST_PAGE_BODY_PAGINATED_CLASS} space-y-4 pb-16 print:space-y-3`}>
