@@ -2331,7 +2331,7 @@ export function DocumentCreateWizard({
       return true;
     }
     if (coveredInvoices.length === 0) {
-      toast.error("Choose at least one invoice from the last 30 days.");
+      toast.error("Choose at least one invoice from 30 days before this date up to today.");
       return true;
     }
     if (when === "header") return false;

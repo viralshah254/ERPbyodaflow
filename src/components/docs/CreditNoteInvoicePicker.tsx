@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { fetchEligibleCreditInvoicesApi } from "@/lib/api/documents";
 import {
   creditInvoiceCover,
+  creditInvoiceWindow,
   formatCreditInvoiceDate,
   type CreditInvoiceChoice,
 } from "@/lib/docs/credit-note-invoices";
@@ -15,7 +16,6 @@ import { cn } from "@/lib/utils";
 import * as Icons from "lucide-react";
 
 const PAGE_SIZE = 20;
-const WINDOW_DAYS = 30;
 
 type SortKey = "newest" | "oldest" | "amount_desc" | "amount_asc";
 const SORT_LABELS: Record<SortKey, string> = {
@@ -24,13 +24,6 @@ const SORT_LABELS: Record<SortKey, string> = {
   amount_desc: "Highest amount",
   amount_asc: "Lowest amount",
 };
-
-function shiftYmd(ymd: string, days: number): string {
-  const [y, m, d] = ymd.slice(0, 10).split("-").map(Number);
-  const date = new Date(Date.UTC(y, m - 1, d));
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-}
 
 export function CreditNoteInvoicePicker({
   customerId,
@@ -54,8 +47,9 @@ export function CreditNoteInvoicePicker({
   const [toDate, setToDate] = React.useState("");
   const listRef = React.useRef<HTMLUListElement>(null);
   const sentinelRef = React.useRef<HTMLLIElement>(null);
-  const windowTo = creditDate ? creditDate.slice(0, 10) : "";
-  const windowFrom = windowTo ? shiftYmd(windowTo, -WINDOW_DAYS) : "";
+  const creditWindow = creditDate ? creditInvoiceWindow(creditDate.slice(0, 10)) : null;
+  const windowTo = creditWindow?.to ?? "";
+  const windowFrom = creditWindow?.from ?? "";
   const [items, setItems] = React.useState<CreditInvoiceChoice[]>([]);
   const [cursor, setCursor] = React.useState<string | null>(null);
   const [hasMore, setHasMore] = React.useState(false);
@@ -163,7 +157,7 @@ export function CreditNoteInvoicePicker({
             Invoices <span className="text-destructive">*</span>
           </Label>
           <p className="max-w-2xl text-xs leading-relaxed text-muted-foreground">
-            Any posted invoice for this customer in the 30 days up to this date. Pick one or several. KRA credits one invoice, so we use the one with enough total and VAT left to cover this credit note.
+            Any posted invoice for this customer from 30 days before this date up to today. Pick one or several. KRA credits one invoice, so we use the one with enough total and VAT left to cover this credit note.
           </p>
         </div>
         {selected.length > 0 && (
@@ -179,7 +173,7 @@ export function CreditNoteInvoicePicker({
         </p>
       ) : !creditDate ? (
         <p className="rounded-md border border-dashed px-3 py-4 text-sm text-muted-foreground">
-          Set the credit note date to see invoices from the 30 days up to that date.
+          Set the credit note date to see invoices from 30 days before it up to today.
         </p>
       ) : (
         <>
@@ -295,7 +289,7 @@ export function CreditNoteInvoicePicker({
                   ? `No invoice number matches “${query}” in these dates.`
                   : filtered
                     ? "No posted invoices for this customer in these dates."
-                    : "No posted invoices for this customer in the 30 days up to this date."}
+                    : "No posted invoices for this customer from 30 days before this date up to today."}
               </p>
             ) : (
               <ul ref={listRef} className="max-h-80 divide-y overflow-y-auto" aria-label={`Customer invoices, ${SORT_LABELS[sort].toLowerCase()}`}>
@@ -377,7 +371,7 @@ export function CreditNoteInvoicePicker({
                 )}
                 {!hasMore && items.length > 0 && (
                   <li className="px-3 py-2 text-xs text-muted-foreground">
-                    {items.length} invoice{items.length === 1 ? "" : "s"} {filtered ? "in these dates" : "in these 30 days"}, {SORT_LABELS[sort].toLowerCase()}.
+                    {items.length} invoice{items.length === 1 ? "" : "s"} {filtered ? "in these dates" : "from 30 days before this date up to today"}, {SORT_LABELS[sort].toLowerCase()}.
                   </li>
                 )}
               </ul>

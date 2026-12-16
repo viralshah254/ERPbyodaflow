@@ -28,16 +28,25 @@ function parseYmd(value: string): string | null {
   return ymdFromUtc(date) === value.trim() ? value.trim() : null;
 }
 
-export function creditInvoiceWindow(creditDate: string): { from: string; to: string } | null {
-  const to = parseYmd(creditDate);
-  if (!to) return null;
-  const start = new Date(Date.UTC(Number(to.slice(0, 4)), Number(to.slice(5, 7)) - 1, Number(to.slice(8, 10))));
-  start.setUTCDate(start.getUTCDate() - CREDIT_NOTE_INVOICE_WINDOW_DAYS);
-  return { from: ymdFromUtc(start), to };
+/** Today in Kenya (UTC+3, no daylight saving). */
+export function kenyaTodayYmd(now = new Date()): string {
+  return ymdFromUtc(new Date(now.getTime() + 3 * 60 * 60 * 1000));
 }
 
-export function invoiceInsideCreditWindow(invoiceDate: string, creditDate: string): boolean {
-  const window = creditInvoiceWindow(creditDate);
+/**
+ * Invoices a credit note may use: from 30 days before its date up to today
+ * (or its own date, if later), so a back-dated note still sees the customer's latest invoices.
+ */
+export function creditInvoiceWindow(creditDate: string, today = kenyaTodayYmd()): { from: string; to: string } | null {
+  const credit = parseYmd(creditDate);
+  if (!credit) return null;
+  const start = new Date(Date.UTC(Number(credit.slice(0, 4)), Number(credit.slice(5, 7)) - 1, Number(credit.slice(8, 10))));
+  start.setUTCDate(start.getUTCDate() - CREDIT_NOTE_INVOICE_WINDOW_DAYS);
+  return { from: ymdFromUtc(start), to: today > credit ? today : credit };
+}
+
+export function invoiceInsideCreditWindow(invoiceDate: string, creditDate: string, today = kenyaTodayYmd()): boolean {
+  const window = creditInvoiceWindow(creditDate, today);
   const invoice = parseYmd(invoiceDate);
   if (!window || !invoice) return false;
   return invoice >= window.from && invoice <= window.to;
