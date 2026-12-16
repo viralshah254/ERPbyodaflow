@@ -4,225 +4,350 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  DndContext,
-  DragOverlay,
-  KeyboardSensor,
-  PointerSensor,
-  useDraggable,
-  useDroppable,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-  type DragStartEvent,
-} from "@dnd-kit/core";
-import { CheckCircle2, ChevronLeft, ChevronRight, GripVertical, Loader2, X } from "lucide-react";
+  ChevronLeft,
+  ChevronRight,
+  Link2,
+  Loader2,
+  RotateCcw,
+  Save,
+  Search,
+  Undo2,
+  Unlink,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import {
-  allocateApPaymentApi,
-  allocateArPaymentApi,
-  fetchApReceiptItemsApi,
-  fetchArOpenItemsApi,
+  commitAllocationsApi,
+  fetchAllocationLedgerApi,
   fetchBatchPaymentsApi,
+  type AllocationLedger,
+  type AllocationLedgerItem,
   type BatchPaymentLine,
 } from "@/lib/api/payments";
-import { roundMoney } from "@/lib/ar/settlement-edit";
-import { formatMoney } from "@/lib/money";
+import {
+  EPSILON,
+  NO_CHANGES,
+  addAllocation,
+  ageBucket,
+  ageSummary,
+  documentBalance,
+  effectiveOpen,
+  hasChanges,
+  maxAllocatable,
+  paneRows,
+  round2,
+  toggleUnallocate,
+  unallocateAll,
+  unallocateItem,
+  type BoardChanges,
+  type BoardRow,
+  type PaneFilters,
+} from "@/lib/finance/allocation-board";
+import { todayNairobiYmd } from "@/lib/format/nairobi-datetime";
 import { useBaseCurrency } from "@/lib/org/useBaseCurrency";
-import type { ArOpenItem } from "@/lib/types/ar";
 import { cn } from "@/lib/utils";
 
-type PendingAllocation = { paymentId: string; documentId: string; amount: number };
+const ROW_HEIGHT = 20;
+const OVERSCAN = 12;
+const numberFormat = new Intl.NumberFormat("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const amount = (value: number) => numberFormat.format(value);
 
-const EPSILON = 0.005;
+/** Code | Date | Age | Reference | Reference 2 | Description | Debit | Credit | Outstanding */
+const COLUMNS = "4.75rem 5.25rem 3.75rem minmax(6.5rem,1.1fr) minmax(6rem,1fr) minmax(6.5rem,1fr) 6.5rem 6.5rem 6.75rem";
+const PANE_MIN_WIDTH = "min-w-[52rem]";
 
-function methodLabel(line: BatchPaymentLine): string {
-  const method = (line.paymentMethod ?? "").toUpperCase();
-  if (method === "CHEQUE") return line.chequeNumber ? `Cheque ${line.chequeNumber}` : "Cheque";
-  if (method === "MPESA") return line.mpesaTransactionNo ? `M-Pesa ${line.mpesaTransactionNo}` : "M-Pesa";
-  if (method === "CASH") return line.reference ? `Cash · ${line.reference}` : "Cash";
-  return line.reference ? `Bank · ${line.reference}` : "Bank transfer";
+type Pane = "documents" | "payers";
+type Focus = { pane: Pane; rowKey: string } | null;
+type PromptState = { payerItemId: string; documentItemId: string; max: number; value: string } | null;
+
+/** Fixed-height rows, so only what is on screen is rendered: an account can hold years of Sage history. */
+function useWindow(count: number) {
+  const ref = React.useRef<HTMLDivElement>(null);
+  const [scrollTop, setScrollTop] = React.useState(0);
+  const [height, setHeight] = React.useState(600);
+  React.useEffect(() => {
+    const node = ref.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => setHeight(node.clientHeight || 600));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  const start = Math.max(0, Math.floor(scrollTop / ROW_HEIGHT) - OVERSCAN);
+  const end = Math.min(count, Math.ceil((scrollTop + height) / ROW_HEIGHT) + OVERSCAN);
+  return { ref, start, end, onScroll: (event: React.UIEvent<HTMLDivElement>) => setScrollTop(event.currentTarget.scrollTop) };
 }
 
-function sumPending(pending: PendingAllocation[], match: (row: PendingAllocation) => boolean): number {
-  return roundMoney(pending.filter(match).reduce((total, row) => total + row.amount, 0));
-}
-
-function ReceiptCard({
-  line,
-  remaining,
-  selected,
-  currency,
-  onSelect,
-  lineWord,
-}: {
-  line: BatchPaymentLine;
-  remaining: number;
-  selected: boolean;
-  currency: string;
-  onSelect: () => void;
-  lineWord: string;
-}) {
-  const exhausted = remaining <= EPSILON;
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
-    id: `payment:${line.id}`,
-    data: { paymentId: line.id },
-    disabled: exhausted,
-  });
+function HeaderCells({ docWord }: { docWord: string }) {
   return (
     <div
-      ref={setNodeRef}
-      className={cn(
-        "group flex items-stretch gap-2 rounded-md border bg-card p-2 text-xs shadow-sm transition",
-        exhausted ? "opacity-60" : "hover:border-primary/60",
-        selected && "border-primary ring-2 ring-primary/30",
-        isDragging && "opacity-40"
-      )}
+      className="sticky top-0 z-10 grid border-b bg-muted text-[11px] font-medium text-muted-foreground"
+      style={{ gridTemplateColumns: COLUMNS, height: ROW_HEIGHT + 2 }}
+      role="row"
     >
-      <button
-        type="button"
-        className={cn(
-          "flex w-5 shrink-0 cursor-grab items-center justify-center rounded text-muted-foreground active:cursor-grabbing",
-          exhausted && "cursor-not-allowed"
-        )}
-        aria-label={`Drag ${lineWord} ${line.number} onto an invoice`}
-        {...attributes}
-        {...listeners}
-      >
-        <GripVertical className="h-4 w-4" />
-      </button>
-      <button
-        type="button"
-        onClick={onSelect}
-        disabled={exhausted}
-        aria-pressed={selected}
-        className="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-left"
-      >
-        <span className="flex w-full items-center justify-between gap-2">
-          <span className="font-medium">{line.number}</span>
-          <span className="tabular-nums text-muted-foreground">{line.date}</span>
+      {["Code", "Date", "Age", "Reference", "Reference 2", "Description"].map((label) => (
+        <span key={label} role="columnheader" className="truncate border-r px-1.5 leading-[22px]">
+          {label}
         </span>
-        <span className="truncate text-muted-foreground">{methodLabel(line)}</span>
-        <span className="flex w-full items-center justify-between gap-2">
-          <span className="text-muted-foreground tabular-nums">of {formatMoney(line.amount, currency)}</span>
-          {exhausted ? (
-            <span className="flex items-center gap-1 font-medium text-emerald-600">
-              <CheckCircle2 className="h-3.5 w-3.5" /> Allocated
-            </span>
-          ) : (
-            <span className="font-semibold tabular-nums">{formatMoney(remaining, currency)} left</span>
-          )}
+      ))}
+      {["Debit", "Credit", "Outstanding"].map((label) => (
+        <span key={label} role="columnheader" className="truncate border-r px-1.5 text-right leading-[22px]">
+          {label}
         </span>
-      </button>
+      ))}
+      <span className="sr-only">{docWord}</span>
     </div>
   );
 }
 
-function InvoiceDropRow({
-  invoice,
-  remaining,
-  pending,
-  lines,
-  currency,
-  selectedPaymentId,
-  onApplySelected,
-  onEditPending,
-  onRemovePending,
-  maxFor,
-  documentWord,
+function LedgerPane({
+  pane,
+  title,
+  subtitle,
+  rows,
+  today,
+  focus,
+  selectedItemId,
+  batchNumber,
+  dragFrom,
+  setDragFrom,
+  onSelectRow,
+  onActivateItem,
+  onDropItem,
+  docWord,
 }: {
-  invoice: ArOpenItem;
-  remaining: number;
-  pending: PendingAllocation[];
-  lines: BatchPaymentLine[];
-  currency: string;
-  selectedPaymentId: string | null;
-  onApplySelected: () => void;
-  onEditPending: (paymentId: string, amount: number) => void;
-  onRemovePending: (paymentId: string) => void;
-  maxFor: (paymentId: string) => number;
-  documentWord: string;
+  pane: Pane;
+  title: string;
+  subtitle: string;
+  rows: BoardRow[];
+  today: string;
+  focus: Focus;
+  selectedItemId: string | null;
+  batchNumber: string;
+  dragFrom: { pane: Pane; itemId: string } | null;
+  setDragFrom: (value: { pane: Pane; itemId: string } | null) => void;
+  onSelectRow: (row: BoardRow) => void;
+  onActivateItem: (item: AllocationLedgerItem) => void;
+  onDropItem: (fromItemId: string, ontoItemId: string) => void;
+  docWord: string;
 }) {
-  const settled = remaining <= EPSILON;
-  const { setNodeRef, isOver, active } = useDroppable({
-    id: `invoice:${invoice.id}`,
-    data: { documentId: invoice.id },
-    disabled: settled,
-  });
-  const lineById = React.useMemo(() => new Map(lines.map((line) => [line.id, line])), [lines]);
+  const { ref, start, end, onScroll } = useWindow(rows.length);
+  const [overKey, setOverKey] = React.useState<string | null>(null);
+  const firstLoad = React.useRef(true);
+  // Like Sage, oldest is at the top; open on the newest rows.
+  React.useEffect(() => {
+    if (!firstLoad.current || !rows.length || !ref.current) return;
+    firstLoad.current = false;
+    ref.current.scrollTop = ref.current.scrollHeight;
+  }, [rows.length, ref]);
+
+  const canDropOn = (row: BoardRow) =>
+    row.kind === "item" && dragFrom !== null && dragFrom.pane !== pane && row.item.allocatable && row.open > EPSILON;
+
   return (
-    <div
-      ref={setNodeRef}
-      className={cn(
-        "rounded-md border bg-card p-2 text-xs transition",
-        active && !settled && "border-dashed border-primary/50",
-        isOver && !settled && "border-solid border-primary bg-primary/5 ring-2 ring-primary/30",
-        settled && "bg-emerald-50/60 dark:bg-emerald-950/20"
-      )}
-    >
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="font-medium">{invoice.number}</p>
-          <p className="text-muted-foreground tabular-nums">
-            {invoice.date}
-            {invoice.dueDate ? ` · due ${invoice.dueDate}` : ""}
-          </p>
-        </div>
-        <div className="text-right tabular-nums">
-          <p className="text-muted-foreground">Open {formatMoney(invoice.outstanding, currency)}</p>
-          {settled ? (
-            <p className="flex items-center justify-end gap-1 font-medium text-emerald-600">
-              <CheckCircle2 className="h-3.5 w-3.5" /> Cleared
-            </p>
-          ) : (
-            <p className="font-semibold">{formatMoney(remaining, currency)} to clear</p>
-          )}
+    <section className="flex min-h-0 min-w-0 flex-col rounded border bg-background" aria-label={title}>
+      <header className="flex items-center justify-between gap-2 border-b px-2 py-1 text-[11px]">
+        <span className="font-semibold">{title}</span>
+        <span className="tabular-nums text-muted-foreground">{subtitle}</span>
+      </header>
+      <div
+        ref={ref}
+        onScroll={onScroll}
+        className="min-h-0 flex-1 overflow-auto"
+        style={{ height: "max(18rem, calc(100vh - 27rem))" }}
+        role="grid"
+        aria-rowcount={rows.length}
+      >
+        <div className={cn(PANE_MIN_WIDTH, "relative")} style={{ height: rows.length * ROW_HEIGHT + ROW_HEIGHT + 2 }}>
+          <HeaderCells docWord={docWord} />
+          {!rows.length ? (
+            <p className="p-3 text-[11px] text-muted-foreground">Nothing to show with these filters.</p>
+          ) : null}
+          {rows.slice(start, end).map((row, offset) => {
+            const index = start + offset;
+            const top = index * ROW_HEIGHT + ROW_HEIGHT + 2;
+            const isFocused = focus?.pane === pane && focus.rowKey === row.key;
+            if (row.kind === "item") {
+              const { item } = row;
+              const selected = selectedItemId === item.id;
+              const debit = item.balanceType === "DEBIT";
+              const signedOpen = debit ? row.open : -row.open;
+              const inBatch = Boolean(batchNumber && item.batchNumber === batchNumber);
+              const draggable = item.allocatable && row.open > EPSILON;
+              return (
+                <div
+                  key={row.key}
+                  role="row"
+                  aria-selected={selected || isFocused}
+                  data-item-id={item.id}
+                  draggable={draggable}
+                  onDragStart={(event) => {
+                    event.dataTransfer.effectAllowed = "link";
+                    event.dataTransfer.setData("text/plain", item.id);
+                    setDragFrom({ pane, itemId: item.id });
+                  }}
+                  onDragEnd={() => {
+                    setDragFrom(null);
+                    setOverKey(null);
+                  }}
+                  onDragOver={(event) => {
+                    if (!canDropOn(row)) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = "link";
+                    if (overKey !== row.key) setOverKey(row.key);
+                  }}
+                  onDragLeave={() => setOverKey((current) => (current === row.key ? null : current))}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    setOverKey(null);
+                    const from = dragFrom?.itemId ?? event.dataTransfer.getData("text/plain");
+                    setDragFrom(null);
+                    if (from && canDropOn(row)) onDropItem(from, item.id);
+                  }}
+                  onClick={() => onSelectRow(row)}
+                  onDoubleClick={() => onActivateItem(item)}
+                  className={cn(
+                    "absolute inset-x-0 grid cursor-default select-none border-b border-border/40 text-[11px] tabular-nums",
+                    index % 2 ? "bg-muted/20" : "bg-background",
+                    draggable && "cursor-grab",
+                    item.sage && "text-foreground/80",
+                    canDropOn(row) && "outline outline-1 outline-dashed outline-primary/40",
+                    overKey === row.key && "bg-primary/15 outline-2 outline-solid outline-primary",
+                    (selected || isFocused) && "bg-blue-600 text-white"
+                  )}
+                  style={{ top, height: ROW_HEIGHT, gridTemplateColumns: COLUMNS }}
+                >
+                  <span className="flex items-center gap-1 truncate px-1.5 font-medium">
+                    {inBatch ? <span className="h-2.5 w-1 rounded-sm bg-blue-500" aria-label="In this batch" /> : null}
+                    {item.code}
+                  </span>
+                  <span className="truncate px-1.5">{item.date.split("-").reverse().join("-")}</span>
+                  <span className="truncate px-1.5">{ageBucket(item.date, today)}</span>
+                  <span className={cn("truncate px-1.5", inBatch && "font-semibold")} title={item.reference}>
+                    {item.reference}
+                  </span>
+                  <span className="truncate px-1.5" title={item.reference2}>
+                    {item.reference2}
+                  </span>
+                  <span className="truncate px-1.5" title={item.description}>
+                    {item.description}
+                  </span>
+                  <span className={cn("truncate px-1.5 text-right", !(selected || isFocused) && "bg-blue-50/70 dark:bg-blue-950/30")}>
+                    {debit ? amount(item.originalAmount) : ""}
+                  </span>
+                  <span className={cn("truncate px-1.5 text-right", !(selected || isFocused) && "bg-emerald-50/70 dark:bg-emerald-950/30")}>
+                    {!debit ? amount(item.originalAmount) : ""}
+                  </span>
+                  <span
+                    className={cn(
+                      "truncate px-1.5 text-right font-semibold",
+                      !(selected || isFocused) && "bg-rose-50/70 dark:bg-rose-950/30"
+                    )}
+                  >
+                    {Math.abs(row.open) > EPSILON ? amount(signedOpen) : ""}
+                  </span>
+                </div>
+              );
+            }
+            const other = row.other;
+            const otherDebit = other?.balanceType === "DEBIT";
+            return (
+              <div
+                key={row.key}
+                role="row"
+                aria-selected={isFocused}
+                data-link-state={row.state}
+                onClick={() => onSelectRow(row)}
+                className={cn(
+                  "absolute inset-x-0 grid cursor-default select-none border-b border-border/30 text-[11px] tabular-nums text-muted-foreground",
+                  row.state === "pending" && "bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200",
+                  row.state === "undo" && "bg-rose-50 text-rose-700 line-through dark:bg-rose-950/40 dark:text-rose-300",
+                  isFocused && "bg-blue-600 text-white no-underline"
+                )}
+                style={{ top, height: ROW_HEIGHT, gridTemplateColumns: COLUMNS }}
+              >
+                <span className="truncate pl-2 pr-1.5">
+                  <span aria-hidden>{row.last ? "└ " : "├ "}</span>
+                  {other?.code ?? "?"}
+                </span>
+                <span className="truncate px-1.5">{other ? other.date.split("-").reverse().join("-") : ""}</span>
+                <span className="truncate px-1.5">{other ? ageBucket(other.date, today) : ""}</span>
+                <span className="truncate px-1.5">{other?.reference ?? "(older item)"}</span>
+                <span className="truncate px-1.5">{other?.reference2 ?? ""}</span>
+                <span className="truncate px-1.5">
+                  {row.state === "pending"
+                    ? "Unsaved allocation"
+                    : row.state === "undo"
+                      ? "Will unallocate"
+                      : !row.reversible
+                        ? "Locked (e.g. withholding tax)"
+                        : other?.description ?? ""}
+                </span>
+                <span className="truncate px-1.5 text-right">{otherDebit ? amount(row.amount) : ""}</span>
+                <span className="truncate px-1.5 text-right">{!otherDebit ? amount(row.amount) : ""}</span>
+                <span />
+              </div>
+            );
+          })}
         </div>
       </div>
-      {pending.length ? (
-        <ul className="mt-2 space-y-1 border-t pt-2">
-          {pending.map((row) => (
-            <li key={row.paymentId} className="flex items-center gap-2">
-              <span className="min-w-0 flex-1 truncate text-muted-foreground">
-                ← {lineById.get(row.paymentId)?.number ?? row.paymentId}
-              </span>
-              <Input
-                type="number"
-                min="0"
-                step="0.01"
-                aria-label={`Amount from ${lineById.get(row.paymentId)?.number ?? "receipt"} to ${invoice.number}`}
-                className="h-7 w-28 px-1.5 text-right text-xs tabular-nums"
-                value={row.amount}
-                onChange={(event) => {
-                  const value = Number(event.target.value);
-                  const limit = maxFor(row.paymentId) + row.amount;
-                  onEditPending(row.paymentId, Number.isFinite(value) ? Math.max(0, Math.min(value, limit)) : 0);
-                }}
-              />
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                className="h-7 w-7 p-0"
-                aria-label="Remove this allocation"
-                onClick={() => onRemovePending(row.paymentId)}
-              >
-                <X className="h-3.5 w-3.5" />
-              </Button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {selectedPaymentId && !settled ? (
-        <div className="mt-2 flex justify-end">
-          <Button type="button" size="sm" variant="secondary" className="h-7 text-xs" onClick={onApplySelected}>
-            Apply selected here
+    </section>
+  );
+}
+
+function AmountPrompt({
+  state,
+  onChange,
+  onCancel,
+  onConfirm,
+  currency,
+}: {
+  state: NonNullable<PromptState>;
+  onChange: (value: string) => void;
+  onCancel: () => void;
+  onConfirm: () => void;
+  currency: string;
+}) {
+  const inputRef = React.useRef<HTMLInputElement>(null);
+  React.useEffect(() => inputRef.current?.select(), []);
+  const value = Number(state.value);
+  const valid = Number.isFinite(value) && value > EPSILON && value <= state.max + EPSILON;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30" role="dialog" aria-modal aria-label="Amount to allocate">
+      <form
+        className="w-full max-w-xs space-y-3 rounded-md border bg-background p-4 shadow-lg"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (valid) onConfirm();
+        }}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") onCancel();
+        }}
+      >
+        <p className="text-sm font-semibold">Amount to allocate</p>
+        <p className="text-xs text-muted-foreground">
+          Up to {currency} {amount(state.max)}
+        </p>
+        <Input
+          ref={inputRef}
+          type="number"
+          min="0.01"
+          step="0.01"
+          aria-label="Amount to allocate"
+          className="h-8 text-right tabular-nums"
+          value={state.value}
+          onChange={(event) => onChange(event.target.value)}
+        />
+        <div className="flex justify-end gap-2">
+          <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button type="submit" size="sm" disabled={!valid}>
+            Allocate
           </Button>
         </div>
-      ) : !pending.length && !settled ? (
-        <p className="mt-1.5 text-[11px] text-muted-foreground">Drop a receipt here to clear this {documentWord}.</p>
-      ) : null}
+      </form>
     </div>
   );
 }
@@ -234,27 +359,29 @@ export function BatchAllocationBoard({ payout = false, batchNumber }: { payout?:
   const partyWord = payout ? "supplier" : "customer";
   const PartyWord = payout ? "Supplier" : "Customer";
   const lineWord = payout ? "payment" : "receipt";
-  const documentWord = payout ? "bill" : "invoice";
+  const docWord = payout ? "bill" : "invoice";
   const allocatableType = payout ? "AP_PAYMENT" : "AR_RECEIPT";
   const gridHref = payout ? "/ap/payments/pay" : "/ar/receipts";
+  const today = React.useMemo(() => todayNairobiYmd(), []);
 
   const [batchInput, setBatchInput] = React.useState(batchNumber);
   const [lines, setLines] = React.useState<BatchPaymentLine[]>([]);
   const [loading, setLoading] = React.useState(Boolean(batchNumber));
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [partyIndex, setPartyIndex] = React.useState(0);
-  const [invoices, setInvoices] = React.useState<ArOpenItem[]>([]);
-  const [invoicesLoading, setInvoicesLoading] = React.useState(false);
-  const [invoicesRevision, setInvoicesRevision] = React.useState(0);
-  const [pendingByParty, setPendingByParty] = React.useState<Record<string, PendingAllocation[]>>({});
-  const [selectedPaymentId, setSelectedPaymentId] = React.useState<string | null>(null);
-  const [activePaymentId, setActivePaymentId] = React.useState<string | null>(null);
+  const [ledger, setLedger] = React.useState<AllocationLedger | null>(null);
+  const [ledgerLoading, setLedgerLoading] = React.useState(false);
+  const [ledgerRevision, setLedgerRevision] = React.useState(0);
+  const [changesByParty, setChangesByParty] = React.useState<Record<string, BoardChanges>>({});
+  const [selectedDocument, setSelectedDocument] = React.useState<string | null>(null);
+  const [selectedPayer, setSelectedPayer] = React.useState<string | null>(null);
+  const [focus, setFocus] = React.useState<Focus>(null);
+  const [dragFrom, setDragFrom] = React.useState<{ pane: Pane; itemId: string } | null>(null);
+  const [prompt, setPrompt] = React.useState<PromptState>(null);
+  const [usePrompt, setUsePrompt] = React.useState(false);
+  const [filters, setFilters] = React.useState<PaneFilters>({ showSettled: true, showLinks: true, search: "" });
+  const [confirmUnallocateAll, setConfirmUnallocateAll] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
-
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(KeyboardSensor)
-  );
 
   const loadLines = React.useCallback(async () => {
     if (!batchNumber) return;
@@ -274,7 +401,6 @@ export function BatchAllocationBoard({ payout = false, batchNumber }: { payout?:
   }, [loadLines]);
 
   const allocatable = React.useMemo(() => lines.filter((line) => line.type === allocatableType), [lines, allocatableType]);
-
   /** Parties in the order they were first keyed in the batch. */
   const parties = React.useMemo(() => {
     const seen = new Map<string, { id: string; name: string }>();
@@ -283,120 +409,141 @@ export function BatchAllocationBoard({ payout = false, batchNumber }: { payout?:
     }
     return [...seen.values()];
   }, [allocatable]);
-
   const safeIndex = Math.min(partyIndex, Math.max(parties.length - 1, 0));
   const party = parties[safeIndex];
-  const partyLines = React.useMemo(
-    () => (party ? allocatable.filter((line) => line.partyId === party.id) : []),
-    [allocatable, party]
-  );
-  const pending = React.useMemo(() => (party ? pendingByParty[party.id] ?? [] : []), [pendingByParty, party]);
-
   const partyId = party?.id;
+
   React.useEffect(() => {
     if (!partyId) {
-      setInvoices([]);
+      setLedger(null);
       return;
     }
     let cancelled = false;
-    setInvoicesLoading(true);
-    (payout ? fetchApReceiptItemsApi : fetchArOpenItemsApi)(partyId)
-      .then((items) => {
-        if (cancelled) return;
-        setInvoices(
-          [...items.invoices]
-            .filter((item) => item.outstanding > EPSILON)
-            .sort((a, b) => (a.dueDate || a.date).localeCompare(b.dueDate || b.date))
-        );
+    setLedgerLoading(true);
+    fetchAllocationLedgerApi(side, partyId)
+      .then((data) => {
+        if (!cancelled) setLedger(data);
       })
       .catch((error) => {
         if (!cancelled) {
-          setInvoices([]);
-          toast.error((error as Error).message || `Could not load open ${documentWord}s.`);
+          setLedger(null);
+          toast.error((error as Error).message || `Could not load this ${partyWord}'s ledger.`);
         }
       })
       .finally(() => {
-        if (!cancelled) setInvoicesLoading(false);
+        if (!cancelled) setLedgerLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [partyId, payout, documentWord, invoicesRevision]);
+  }, [partyId, side, partyWord, ledgerRevision]);
 
-  React.useEffect(() => setSelectedPaymentId(null), [partyId]);
+  React.useEffect(() => {
+    setSelectedDocument(null);
+    setSelectedPayer(null);
+    setFocus(null);
+  }, [partyId]);
 
-  const receiptRemaining = (paymentId: string) => {
-    const line = partyLines.find((item) => item.id === paymentId);
-    if (!line) return 0;
-    return roundMoney(line.openAmount - sumPending(pending, (row) => row.paymentId === paymentId));
+  const changes = (partyId && changesByParty[partyId]) || NO_CHANGES;
+  const setChanges = (update: (current: BoardChanges) => BoardChanges) => {
+    if (!partyId) return;
+    setChangesByParty((all) => ({ ...all, [partyId]: update(all[partyId] ?? NO_CHANGES) }));
   };
-  const invoiceRemaining = (documentId: string) => {
-    const invoice = invoices.find((item) => item.id === documentId);
-    if (!invoice) return 0;
-    return roundMoney(invoice.outstanding - sumPending(pending, (row) => row.documentId === documentId));
-  };
+  const unsavedParties = Object.entries(changesByParty).filter(([, value]) => hasChanges(value));
+  const anyUnsaved = unsavedParties.length > 0;
 
-  const setPartyPending = (updater: (rows: PendingAllocation[]) => PendingAllocation[]) => {
-    if (!party) return;
-    setPendingByParty((current) => ({ ...current, [party.id]: updater(current[party.id] ?? []) }));
-  };
+  React.useEffect(() => {
+    if (!anyUnsaved) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [anyUnsaved]);
 
-  const allocate = (paymentId: string, documentId: string) => {
-    const amount = roundMoney(Math.min(receiptRemaining(paymentId), invoiceRemaining(documentId)));
-    if (amount <= EPSILON) {
-      toast.error(`Nothing left to allocate there.`);
+  const ledgerReady = ledger && ledger.party.id === partyId ? ledger : null;
+  const open = React.useMemo(() => (ledgerReady ? effectiveOpen(ledgerReady, changes) : new Map<string, number>()), [ledgerReady, changes]);
+  const documentRows = React.useMemo(
+    () => (ledgerReady ? paneRows(ledgerReady, changes, "documents", filters, open) : []),
+    [ledgerReady, changes, filters, open]
+  );
+  const payerRows = React.useMemo(
+    () => (ledgerReady ? paneRows(ledgerReady, changes, "payers", filters, open) : []),
+    [ledgerReady, changes, filters, open]
+  );
+  const itemById = React.useMemo(() => new Map((ledgerReady?.items ?? []).map((item) => [item.id, item])), [ledgerReady]);
+  const docBalance = documentBalance(side);
+
+  const requestAllocate = (payerItemId: string, documentItemId: string) => {
+    const payer = itemById.get(payerItemId);
+    const document = itemById.get(documentItemId);
+    if (!payer || !document) return;
+    if (!payer.allocatable || !document.allocatable) {
+      toast.error(`${payer.allocatable ? document.reference : payer.reference} cannot be allocated here.`);
       return;
     }
-    setPartyPending((rows) => {
-      const existing = rows.find((row) => row.paymentId === paymentId && row.documentId === documentId);
-      if (existing) {
-        return rows.map((row) => (row === existing ? { ...row, amount: roundMoney(row.amount + amount) } : row));
-      }
-      return [...rows, { paymentId, documentId, amount }];
-    });
-    if (receiptRemaining(paymentId) - amount <= EPSILON) setSelectedPaymentId(null);
-  };
-
-  const onDragStart = (event: DragStartEvent) => {
-    setActivePaymentId((event.active.data.current?.paymentId as string | undefined) ?? null);
-  };
-  const onDragEnd = (event: DragEndEvent) => {
-    setActivePaymentId(null);
-    const paymentId = event.active.data.current?.paymentId as string | undefined;
-    const documentId = event.over?.data.current?.documentId as string | undefined;
-    if (paymentId && documentId) allocate(paymentId, documentId);
-  };
-
-  const unsavedParties = Object.entries(pendingByParty).filter(([, rows]) => rows.some((row) => row.amount > EPSILON));
-
-  const save = async () => {
-    if (!party) return;
-    const rows = pending.filter((row) => row.amount > EPSILON);
-    if (!rows.length) return;
-    const byPayment = new Map<string, Array<{ documentId: string; amount: number }>>();
-    for (const row of rows) {
-      const list = byPayment.get(row.paymentId) ?? [];
-      list.push({ documentId: row.documentId, amount: roundMoney(row.amount) });
-      byPayment.set(row.paymentId, list);
+    const max = maxAllocatable(open, payerItemId, documentItemId);
+    if (max <= EPSILON) {
+      toast.error(
+        (open.get(payerItemId) ?? 0) <= EPSILON
+          ? `${payer.reference} is fully allocated.`
+          : `${document.reference} has nothing outstanding.`
+      );
+      return;
     }
-    setSaving(true);
-    const failed: PendingAllocation[] = [];
-    let saved = 0;
-    for (const [paymentId, allocations] of byPayment) {
-      try {
-        await (payout ? allocateApPaymentApi : allocateArPaymentApi)(paymentId, allocations);
-        saved += 1;
-      } catch (error) {
-        failed.push(...rows.filter((row) => row.paymentId === paymentId));
-        const number = partyLines.find((line) => line.id === paymentId)?.number ?? paymentId;
-        toast.error(`${number}: ${(error as Error).message || "Could not allocate."}`);
-      }
+    if (usePrompt) {
+      setPrompt({ payerItemId, documentItemId, max, value: String(max) });
+      return;
     }
-    setPendingByParty((current) => ({ ...current, [party.id]: failed }));
-    setSaving(false);
-    if (saved) toast.success(`Allocated ${saved} ${lineWord}${saved === 1 ? "" : "s"} for ${party.name}.`);
-    await loadLines();
-    setInvoicesRevision((value) => value + 1);
+    setChanges((current) => addAllocation(current, payerItemId, documentItemId, max));
+  };
+
+  /** Drop either way round: a receipt onto an invoice, or an invoice onto a receipt. */
+  const onDropItem = (fromItemId: string, ontoItemId: string) => {
+    const from = itemById.get(fromItemId);
+    if (!from) return;
+    if (from.balanceType === docBalance) requestAllocate(ontoItemId, fromItemId);
+    else requestAllocate(fromItemId, ontoItemId);
+  };
+
+  const onSelectRow = (pane: Pane) => (row: BoardRow) => {
+    setFocus({ pane, rowKey: row.key });
+    if (row.kind === "item") {
+      if (pane === "documents") setSelectedDocument((current) => (current === row.item.id ? null : row.item.id));
+      else setSelectedPayer((current) => (current === row.item.id ? null : row.item.id));
+    }
+  };
+  const onActivateItem = (pane: Pane) => (item: AllocationLedgerItem) => {
+    if (pane === "documents" && selectedPayer) requestAllocate(selectedPayer, item.id);
+    else if (pane === "payers" && selectedDocument) requestAllocate(item.id, selectedDocument);
+    else toast.message(`Select a ${pane === "documents" ? lineWord : docWord} on the other side first, or drag it here.`);
+  };
+
+  const focusedRow = React.useMemo(() => {
+    if (!focus) return null;
+    return (focus.pane === "documents" ? documentRows : payerRows).find((row) => row.key === focus.rowKey) ?? null;
+  }, [focus, documentRows, payerRows]);
+
+  const unallocateFocused = () => {
+    if (!ledgerReady || !focusedRow) return;
+    if (focusedRow.kind === "link") {
+      if (!focusedRow.reversible) {
+        toast.error("This allocation cannot be undone here (withholding tax is undone from its certificate).");
+        return;
+      }
+      setChanges((current) => toggleUnallocate(current, focusedRow));
+      return;
+    }
+    if (!focusedRow.linkCount) {
+      toast.message(
+        focusedRow.item.sage && focusedRow.item.openAmount < focusedRow.item.originalAmount - EPSILON
+          ? "This item was allocated in Sage. Sage's allocation lines were not imported, so it cannot be unallocated here."
+          : "Nothing is allocated to this item."
+      );
+      return;
+    }
+    setChanges((current) => unallocateItem(ledgerReady, current, focusedRow.item.id));
   };
 
   const go = (delta: number) => {
@@ -404,14 +551,48 @@ export function BatchAllocationBoard({ payout = false, batchNumber }: { payout?:
     setPartyIndex((safeIndex + delta + parties.length) % parties.length);
   };
 
-  // ← / → switch party when focus is not in a text field.
+  const save = async () => {
+    if (!partyId || !hasChanges(changes)) return;
+    setSaving(true);
+    try {
+      const result = await commitAllocationsApi(side, {
+        partyId,
+        unallocate: changes.unallocate,
+        allocate: changes.allocate.map(({ payerItemId, documentItemId, amount: value }) => ({
+          payerItemId,
+          documentItemId,
+          amount: round2(value),
+        })),
+      });
+      setChangesByParty((all) => ({ ...all, [partyId]: NO_CHANGES }));
+      const parts = [
+        result.allocated ? `${result.allocated} allocated` : "",
+        result.unallocated ? `${result.unallocated} unallocated` : "",
+      ].filter(Boolean);
+      toast.success(`Saved for ${party?.name}: ${parts.join(", ")}.`);
+      setLedgerRevision((value) => value + 1);
+      void loadLines();
+    } catch (error) {
+      toast.error((error as Error).message || "Could not save allocations.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Keyboard, when not typing: ← / → switch party, Delete unallocates the selected line, Ctrl/⌘+S saves.
   React.useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null;
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "s") {
+        event.preventDefault();
+        void save();
+        return;
+      }
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
-      if (event.altKey || event.ctrlKey || event.metaKey) return;
+      if (event.altKey || event.ctrlKey || event.metaKey || prompt) return;
       if (event.key === "ArrowLeft") go(-1);
       if (event.key === "ArrowRight") go(1);
+      if (event.key === "Delete") unallocateFocused();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -459,207 +640,317 @@ export function BatchAllocationBoard({ payout = false, batchNumber }: { payout?:
     );
   }
 
-  const batchTotal = roundMoney(allocatable.reduce((total, line) => total + line.amount, 0));
-  const batchOpen = roundMoney(allocatable.reduce((total, line) => total + line.openAmount, 0));
-  const partyOpen = roundMoney(partyLines.reduce((total, line) => total + receiptRemaining(line.id), 0));
-  const partyPendingTotal = sumPending(pending, () => true);
-  const partyDone = (partyId: string) =>
-    allocatable.filter((line) => line.partyId === partyId).every((line) => line.openAmount <= EPSILON);
-  const activeLine = activePaymentId ? partyLines.find((line) => line.id === activePaymentId) : undefined;
+  const batchTotal = round2(allocatable.reduce((total, line) => total + line.amount, 0));
+  const batchOpen = round2(allocatable.reduce((total, line) => total + line.openAmount, 0));
+  const summary = ledgerReady ? ageSummary(ledgerReady, open, today) : [];
+  const uaDebits = round2(summary.reduce((total, row) => total + row.unallocatedDebits, 0));
+  const uaCredits = round2(summary.reduce((total, row) => total + row.unallocatedCredits, 0));
+  const balance = round2(summary.reduce((total, row) => total + row.balance, 0));
+  const pendingAllocated = round2(changes.allocate.reduce((total, row) => total + row.amount, 0));
+  const linkById = new Map((ledgerReady?.links ?? []).map((link) => [link.id, link]));
+  const pendingUnallocated = round2(changes.unallocate.reduce((total, id) => total + (linkById.get(id)?.amount ?? 0), 0));
+  const reversibleLinks = (ledgerReady?.links ?? []).filter((link) => link.reversible).length;
+  const documentsOpen = round2(documentRows.reduce((total, row) => total + (row.kind === "item" ? Math.max(0, row.open) : 0), 0));
+  const payersOpen = round2(payerRows.reduce((total, row) => total + (row.kind === "item" ? Math.max(0, row.open) : 0), 0));
+  const busy = saving || ledgerLoading;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 p-3 sm:p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border bg-background px-3 py-2 text-xs">
-        <p className="text-muted-foreground tabular-nums">
-          Batch <span className="font-semibold text-foreground">{batchNumber}</span>
-          <span className="mx-1.5">·</span>
-          {parties.length} {partyWord}
-          {parties.length === 1 ? "" : "s"}
-          <span className="mx-1.5">·</span>
-          Total <span className="font-semibold text-foreground">{formatMoney(batchTotal, currency)}</span>
-          <span className="mx-1.5">·</span>
-          Unallocated <span className="font-semibold text-foreground">{formatMoney(batchOpen, currency)}</span>
+    <div className="flex min-h-0 flex-1 flex-col gap-1.5 p-2 sm:p-3">
+      {/* Batch and account */}
+      <div className="flex flex-wrap items-center gap-2 rounded border bg-muted/40 px-2 py-1 text-[11px]">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-6 w-6 p-0"
+          aria-label={`Previous ${partyWord}`}
+          onClick={() => go(-1)}
+          disabled={parties.length < 2}
+        >
+          <ChevronLeft className="h-3.5 w-3.5" />
+        </Button>
+        <select
+          aria-label={`Jump to ${partyWord}`}
+          className="h-6 max-w-[18rem] rounded border bg-background px-1.5 text-[11px] font-semibold"
+          value={party?.id ?? ""}
+          onChange={(event) => setPartyIndex(Math.max(0, parties.findIndex((item) => item.id === event.target.value)))}
+        >
+          {parties.map((item, index) => (
+            <option key={item.id} value={item.id}>
+              {index + 1}. {item.name}
+              {hasChanges(changesByParty[item.id]) ? " •" : ""}
+            </option>
+          ))}
+        </select>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="h-6 w-6 p-0"
+          aria-label={`Next ${partyWord}`}
+          onClick={() => go(1)}
+          disabled={parties.length < 2}
+        >
+          <ChevronRight className="h-3.5 w-3.5" />
+        </Button>
+        <span className="text-muted-foreground">
+          {PartyWord} {parties.length ? safeIndex + 1 : 0} of {parties.length}
+          {ledgerReady?.party.code ? ` · ${ledgerReady.party.code}` : ""}
+        </span>
+        <span className="ml-auto tabular-nums text-muted-foreground">
+          Batch <span className="font-semibold text-foreground">{batchNumber}</span> · Total{" "}
+          <span className="font-semibold text-foreground">{formatAmount(currency, batchTotal)}</span> · On account{" "}
+          <span className="font-semibold text-foreground">{formatAmount(currency, batchOpen)}</span>
           {unsavedParties.length ? (
             <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">
               Unsaved on {unsavedParties.length} {partyWord}
               {unsavedParties.length === 1 ? "" : "s"}
             </span>
           ) : null}
-        </p>
-        <Button size="sm" variant="outline" className="h-7 text-xs" asChild>
-          <Link href={gridHref}>Back to entry</Link>
+        </span>
+      </div>
+
+      {/* Toolbar, like Sage's: Close · Save · Unallocate All · Unallocate Item · Prompt */}
+      <div className="flex flex-wrap items-center gap-1 rounded border bg-background px-1.5 py-1 text-[11px]" role="toolbar" aria-label="Allocations">
+        <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px]" asChild>
+          <Link
+            href={gridHref}
+            onClick={(event) => {
+              if (anyUnsaved && !window.confirm("Leave without saving your allocations?")) event.preventDefault();
+            }}
+          >
+            Close
+          </Link>
         </Button>
+        <Button
+          size="sm"
+          className="h-6 gap-1 px-2 text-[11px]"
+          disabled={!hasChanges(changes) || busy}
+          onClick={() => void save()}
+        >
+          {saving ? <Loader2 className="h-3 w-3 animate-spin" /> : <Save className="h-3 w-3" />}
+          Save
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-6 gap-1 px-2 text-[11px]"
+          disabled={!hasChanges(changes) || busy}
+          onClick={() => setChanges(() => NO_CHANGES)}
+        >
+          <RotateCcw className="h-3 w-3" /> Discard
+        </Button>
+        <span className="mx-1 h-4 w-px bg-border" />
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-6 gap-1 px-2 text-[11px]"
+          disabled={!selectedDocument || !selectedPayer || busy}
+          onClick={() => selectedPayer && selectedDocument && requestAllocate(selectedPayer, selectedDocument)}
+          title={`Allocate the selected ${lineWord} to the selected ${docWord}`}
+        >
+          <Link2 className="h-3 w-3" /> Allocate
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-6 gap-1 px-2 text-[11px]"
+          disabled={!focusedRow || busy}
+          onClick={unallocateFocused}
+          title="Unallocate the selected line, or every line of the selected item (Delete)"
+        >
+          {focusedRow?.kind === "link" && focusedRow.state === "undo" ? (
+            <>
+              <Undo2 className="h-3 w-3" /> Keep allocation
+            </>
+          ) : (
+            <>
+              <Unlink className="h-3 w-3" /> Unallocate item
+            </>
+          )}
+        </Button>
+        <Button
+          size="sm"
+          variant="outline"
+          className="h-6 gap-1 px-2 text-[11px] text-destructive"
+          disabled={!ledgerReady || (!reversibleLinks && !changes.allocate.length) || busy}
+          onClick={() => setConfirmUnallocateAll(true)}
+        >
+          <Unlink className="h-3 w-3" /> Unallocate all
+        </Button>
+        <label className="ml-1 flex items-center gap-1 text-muted-foreground">
+          <input type="checkbox" checked={usePrompt} onChange={(event) => setUsePrompt(event.target.checked)} />
+          Prompt for amount
+        </label>
+        <span className="mx-1 h-4 w-px bg-border" />
+        <label className="flex items-center gap-1 text-muted-foreground">
+          <input
+            type="checkbox"
+            checked={filters.showSettled}
+            onChange={(event) => setFilters((current) => ({ ...current, showSettled: event.target.checked }))}
+          />
+          Show fully allocated
+        </label>
+        <label className="flex items-center gap-1 text-muted-foreground">
+          <input
+            type="checkbox"
+            checked={filters.showLinks}
+            onChange={(event) => setFilters((current) => ({ ...current, showLinks: event.target.checked }))}
+          />
+          Show allocations
+        </label>
+        <div className="relative ml-auto">
+          <Search className="pointer-events-none absolute left-1.5 top-1.5 h-3 w-3 text-muted-foreground" />
+          <Input
+            aria-label="Search references"
+            placeholder="Find reference…"
+            className="h-6 w-44 pl-6 text-[11px]"
+            value={filters.search}
+            onChange={(event) => setFilters((current) => ({ ...current, search: event.target.value }))}
+          />
+        </div>
       </div>
 
       {!parties.length ? (
-        <div className="rounded-md border p-10 text-center text-sm text-muted-foreground">
+        <div className="rounded border p-10 text-center text-sm text-muted-foreground">
           No {lineWord}s to allocate in batch {batchNumber}.
+        </div>
+      ) : !ledgerReady ? (
+        <div className="flex flex-1 items-center justify-center gap-2 p-10 text-sm text-muted-foreground">
+          {ledgerLoading ? (
+            <>
+              <Loader2 className="h-4 w-4 animate-spin" /> Loading {party?.name}…
+            </>
+          ) : (
+            <Button size="sm" variant="outline" onClick={() => setLedgerRevision((value) => value + 1)}>
+              Retry
+            </Button>
+          )}
         </div>
       ) : (
         <>
-          <div className="flex items-center gap-2 rounded-md border bg-muted/40 px-2 py-2">
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-8 w-8 p-0"
-              aria-label={`Previous ${partyWord}`}
-              onClick={() => go(-1)}
-              disabled={parties.length < 2}
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </Button>
-            <div className="min-w-0 flex-1 text-center">
-              <p className="truncate text-sm font-semibold" title={party?.name}>
-                {party?.name}
-                {party && partyDone(party.id) ? (
-                  <CheckCircle2 className="ml-1.5 inline h-4 w-4 text-emerald-600" aria-label="Fully allocated" />
-                ) : null}
-              </p>
-              <p className="text-[11px] text-muted-foreground">
-                {PartyWord} {safeIndex + 1} of {parties.length} · ← / → to switch
-              </p>
-            </div>
-            <select
-              aria-label={`Jump to ${partyWord}`}
-              className="h-8 max-w-[14rem] rounded-md border bg-background px-2 text-xs"
-              value={party?.id ?? ""}
-              onChange={(event) => setPartyIndex(Math.max(0, parties.findIndex((item) => item.id === event.target.value)))}
-            >
-              {parties.map((item, index) => (
-                <option key={item.id} value={item.id}>
-                  {index + 1}. {item.name}
-                  {partyDone(item.id) ? " ✓" : ""}
-                  {(pendingByParty[item.id] ?? []).length ? " •" : ""}
-                </option>
-              ))}
-            </select>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="h-8 w-8 p-0"
-              aria-label={`Next ${partyWord}`}
-              onClick={() => go(1)}
-              disabled={parties.length < 2}
-            >
-              <ChevronRight className="h-4 w-4" />
-            </Button>
+          {ledgerReady.truncated ? (
+            <p className="rounded bg-amber-50 px-2 py-1 text-[11px] text-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+              This account is very long; only its newest 20,000 entries are shown.
+            </p>
+          ) : null}
+          <div className={cn("grid min-h-0 flex-1 gap-1.5 xl:grid-cols-2", ledgerLoading && "opacity-70")}>
+            <LedgerPane
+              pane="documents"
+              title={payout ? "Bills and debits" : "Invoices and debits"}
+              subtitle={`${formatAmount(currency, documentsOpen)} outstanding`}
+              rows={documentRows}
+              today={today}
+              focus={focus}
+              selectedItemId={selectedDocument}
+              batchNumber={batchNumber}
+              dragFrom={dragFrom}
+              setDragFrom={setDragFrom}
+              onSelectRow={onSelectRow("documents")}
+              onActivateItem={onActivateItem("documents")}
+              onDropItem={onDropItem}
+              docWord={docWord}
+            />
+            <LedgerPane
+              pane="payers"
+              title={payout ? "Payments and credits" : "Receipts and credits"}
+              subtitle={`${formatAmount(currency, payersOpen)} unallocated`}
+              rows={payerRows}
+              today={today}
+              focus={focus}
+              selectedItemId={selectedPayer}
+              batchNumber={batchNumber}
+              dragFrom={dragFrom}
+              setDragFrom={setDragFrom}
+              onSelectRow={onSelectRow("payers")}
+              onActivateItem={onActivateItem("payers")}
+              onDropItem={onDropItem}
+              docWord={docWord}
+            />
           </div>
 
-          <DndContext sensors={sensors} onDragStart={onDragStart} onDragEnd={onDragEnd} onDragCancel={() => setActivePaymentId(null)}>
-            <div className="grid min-h-0 flex-1 gap-3 md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-              <section className="flex min-h-0 flex-col rounded-md border" aria-label={`Open ${documentWord}s`}>
-                <header className="flex items-center justify-between border-b px-3 py-2 text-xs">
-                  <span className="font-semibold">
-                    Open {documentWord}s · {party?.name}
-                  </span>
-                  <span className="text-muted-foreground tabular-nums">
-                    {formatMoney(roundMoney(invoices.reduce((total, item) => total + item.outstanding, 0)), currency)} open
-                  </span>
-                </header>
-                <div className="min-h-0 flex-1 space-y-2 overflow-auto p-2">
-                  {invoicesLoading ? (
-                    <p className="flex items-center gap-2 p-4 text-xs text-muted-foreground">
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading {documentWord}s…
-                    </p>
-                  ) : invoices.length ? (
-                    invoices.map((invoice) => (
-                      <InvoiceDropRow
-                        key={invoice.id}
-                        invoice={invoice}
-                        remaining={invoiceRemaining(invoice.id)}
-                        pending={pending.filter((row) => row.documentId === invoice.id)}
-                        lines={partyLines}
-                        currency={currency}
-                        selectedPaymentId={selectedPaymentId}
-                        onApplySelected={() => selectedPaymentId && allocate(selectedPaymentId, invoice.id)}
-                        maxFor={(paymentId) =>
-                          Math.max(0, Math.min(receiptRemaining(paymentId), invoiceRemaining(invoice.id)))
-                        }
-                        onEditPending={(paymentId, amount) =>
-                          setPartyPending((rows) =>
-                            rows.map((row) =>
-                              row.paymentId === paymentId && row.documentId === invoice.id
-                                ? { ...row, amount: roundMoney(amount) }
-                                : row
-                            )
-                          )
-                        }
-                        onRemovePending={(paymentId) =>
-                          setPartyPending((rows) =>
-                            rows.filter((row) => !(row.paymentId === paymentId && row.documentId === invoice.id))
-                          )
-                        }
-                        documentWord={documentWord}
-                      />
-                    ))
-                  ) : (
-                    <p className="p-4 text-xs text-muted-foreground">
-                      This {partyWord} has no open {documentWord}s. Their {lineWord}s stay on account.
-                    </p>
-                  )}
-                </div>
-              </section>
+          {/* Age summary, like Sage's bottom grid */}
+          <div className="overflow-auto rounded border text-[11px] tabular-nums">
+            <table className="w-full min-w-[40rem]">
+              <thead className="bg-muted text-muted-foreground">
+                <tr>
+                  <th className="px-1.5 py-0.5 text-left font-medium">Age</th>
+                  <th className="px-1.5 py-0.5 text-right font-medium">Balance</th>
+                  <th className="px-1.5 py-0.5 text-right font-medium">Debits</th>
+                  <th className="px-1.5 py-0.5 text-right font-medium">Credits</th>
+                  <th className="px-1.5 py-0.5 text-right font-medium">UA Credits</th>
+                  <th className="px-1.5 py-0.5 text-right font-medium">UA Debits</th>
+                </tr>
+              </thead>
+              <tbody>
+                {summary.map((row) => (
+                  <tr key={row.bucket} className="border-t border-border/40 leading-4">
+                    <td className="px-1.5">{row.bucket}</td>
+                    <td className="bg-rose-50/60 px-1.5 text-right font-semibold dark:bg-rose-950/20">{row.balance ? amount(row.balance) : ""}</td>
+                    <td className="bg-blue-50/60 px-1.5 text-right dark:bg-blue-950/20">{row.debits ? amount(row.debits) : ""}</td>
+                    <td className="bg-emerald-50/60 px-1.5 text-right dark:bg-emerald-950/20">{row.credits ? amount(row.credits) : ""}</td>
+                    <td className="px-1.5 text-right">{row.unallocatedCredits ? amount(row.unallocatedCredits) : ""}</td>
+                    <td className="px-1.5 text-right">{row.unallocatedDebits ? amount(row.unallocatedDebits) : ""}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
 
-              <section className="flex min-h-0 flex-col rounded-md border" aria-label={`${lineWord}s in this batch`}>
-                <header className="flex items-center justify-between border-b px-3 py-2 text-xs">
-                  <span className="font-semibold capitalize">{lineWord}s in batch</span>
-                  <span className="text-muted-foreground tabular-nums">{formatMoney(partyOpen, currency)} left</span>
-                </header>
-                <div className="min-h-0 flex-1 space-y-2 overflow-auto p-2">
-                  <p className="px-1 text-[11px] text-muted-foreground">
-                    Drag a {lineWord} onto a {documentWord}, or click it and choose “Apply selected here”.
-                  </p>
-                  {partyLines.map((line) => (
-                    <ReceiptCard
-                      key={line.id}
-                      line={line}
-                      remaining={receiptRemaining(line.id)}
-                      selected={selectedPaymentId === line.id}
-                      currency={currency}
-                      lineWord={lineWord}
-                      onSelect={() => setSelectedPaymentId((current) => (current === line.id ? null : line.id))}
-                    />
-                  ))}
-                </div>
-                <footer className="flex items-center justify-between gap-2 border-t px-3 py-2">
-                  <span className="text-xs text-muted-foreground tabular-nums">
-                    To save <span className="font-semibold text-foreground">{formatMoney(partyPendingTotal, currency)}</span>
-                  </span>
-                  <div className="flex gap-2">
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      disabled={!pending.length || saving}
-                      onClick={() => setPartyPending(() => [])}
-                    >
-                      Clear
-                    </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      disabled={partyPendingTotal <= EPSILON || saving}
-                      onClick={() => void save()}
-                    >
-                      {saving ? "Saving…" : "Save allocations"}
-                    </Button>
-                  </div>
-                </footer>
-              </section>
-            </div>
-            <DragOverlay dropAnimation={null}>
-              {activeLine ? (
-                <div className="rounded-md border border-primary bg-card px-3 py-2 text-xs shadow-lg">
-                  <p className="font-medium">{activeLine.number}</p>
-                  <p className="tabular-nums">{formatMoney(receiptRemaining(activeLine.id), currency)}</p>
-                </div>
-              ) : null}
-            </DragOverlay>
-          </DndContext>
+          {/* Status bar */}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-0.5 rounded border bg-muted/40 px-2 py-0.5 text-[11px] tabular-nums" role="status">
+            <span>
+              UA Debits: <span className="font-semibold">{amount(uaDebits)}</span>
+            </span>
+            <span>
+              UA Credits: <span className="font-semibold">{amount(uaCredits)}</span>
+            </span>
+            <span>
+              Balance: <span className="font-semibold">{formatAmount(currency, balance)}</span>
+            </span>
+            {hasChanges(changes) ? (
+              <span className="text-amber-700 dark:text-amber-300">
+                Unsaved: {changes.allocate.length} to allocate ({amount(pendingAllocated)})
+                {changes.unallocate.length ? `, ${changes.unallocate.length} to unallocate (${amount(pendingUnallocated)})` : ""}
+              </span>
+            ) : null}
+            <span className="ml-auto text-muted-foreground">
+              Drag a {lineWord} onto a {docWord} (either way), or select both and press Allocate. Double-click also allocates.
+            </span>
+          </div>
         </>
       )}
+
+      {prompt ? (
+        <AmountPrompt
+          state={prompt}
+          currency={currency}
+          onChange={(value) => setPrompt((current) => (current ? { ...current, value } : current))}
+          onCancel={() => setPrompt(null)}
+          onConfirm={() => {
+            const value = round2(Number(prompt.value));
+            setChanges((current) => addAllocation(current, prompt.payerItemId, prompt.documentItemId, value));
+            setPrompt(null);
+          }}
+        />
+      ) : null}
+
+      <ConfirmDialog
+        open={confirmUnallocateAll}
+        onOpenChange={setConfirmUnallocateAll}
+        title={`Unallocate everything for ${party?.name ?? `this ${partyWord}`}?`}
+        description={`Every allocation on this account is marked to undo (${reversibleLinks} saved), and unsaved ones are dropped. Nothing changes until you press Save. Items allocated in Sage keep Sage's balances, because Sage's allocation lines were not imported.`}
+        confirmLabel="Unallocate all"
+        variant="destructive"
+        onConfirm={() => {
+          if (ledgerReady) setChanges(() => unallocateAll(ledgerReady));
+          setConfirmUnallocateAll(false);
+        }}
+      />
     </div>
   );
+}
+
+function formatAmount(currency: string, value: number): string {
+  return `${currency} ${amount(value)}`;
 }

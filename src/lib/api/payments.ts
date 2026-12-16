@@ -1169,3 +1169,63 @@ export async function createGeneralPaymentApi(body: {
   requireLiveApi("General payment");
   return apiRequest("/api/ap/general-payments", { method: "POST", body });
 }
+
+/** One row of a party's ledger on the allocation board (Sage-style Allocations screen). */
+export type AllocationLedgerItem = {
+  id: string;
+  sourceType: string;
+  sourceId: string;
+  code: string;
+  balanceType: "DEBIT" | "CREDIT";
+  date: string;
+  dueDate?: string;
+  reference: string;
+  reference2: string;
+  description: string;
+  originalAmount: number;
+  openAmount: number;
+  status: "OPEN" | "PARTIALLY_APPLIED" | "CLOSED" | "REVERSED";
+  sage: boolean;
+  batchNumber?: string;
+  allocatable: boolean;
+};
+
+/** A saved allocation: part of a receipt/credit (payer) applied to an invoice/bill (document). */
+export type AllocationLedgerLink = {
+  id: string;
+  payerItemId: string;
+  documentItemId: string;
+  amount: number;
+  date: string;
+  sourceType: string;
+  reversible: boolean;
+};
+
+export type AllocationLedger = {
+  side: "AR" | "AP";
+  party: { id: string; name: string; code?: string };
+  items: AllocationLedgerItem[];
+  links: AllocationLedgerLink[];
+  truncated: boolean;
+};
+
+/** A party's whole ledger, open and settled, with the allocations that link its items. */
+export async function fetchAllocationLedgerApi(side: "AR" | "AP", partyId: string): Promise<AllocationLedger> {
+  requireLiveApi("Allocation ledger");
+  return apiRequest<AllocationLedger>(side === "AR" ? "/api/ar/allocation-ledger" : "/api/ap/allocation-ledger", {
+    params: { partyId },
+  });
+}
+
+/** Save the board in one transaction: undo `unallocate` first, then make `allocate`. */
+export async function commitAllocationsApi(
+  side: "AR" | "AP",
+  body: {
+    partyId: string;
+    unallocate: string[];
+    allocate: Array<{ payerItemId: string; documentItemId: string; amount: number }>;
+  }
+): Promise<{ unallocated: number; allocated: number }> {
+  requireLiveApi("Save allocations");
+  return apiRequest(side === "AR" ? "/api/ar/allocations" : "/api/ap/allocations", { method: "POST", body });
+}
