@@ -14,7 +14,23 @@ import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import * as Icons from "lucide-react";
 
-const PAGE_SIZE = 12;
+const PAGE_SIZE = 20;
+const WINDOW_DAYS = 30;
+
+type SortKey = "newest" | "oldest" | "amount_desc" | "amount_asc";
+const SORT_LABELS: Record<SortKey, string> = {
+  newest: "Newest first",
+  oldest: "Oldest first",
+  amount_desc: "Highest amount",
+  amount_asc: "Lowest amount",
+};
+
+function shiftYmd(ymd: string, days: number): string {
+  const [y, m, d] = ymd.slice(0, 10).split("-").map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
 
 export function CreditNoteInvoicePicker({
   customerId,
@@ -33,6 +49,13 @@ export function CreditNoteInvoicePicker({
 }) {
   const [search, setSearch] = React.useState("");
   const [query, setQuery] = React.useState("");
+  const [sort, setSort] = React.useState<SortKey>("newest");
+  const [fromDate, setFromDate] = React.useState("");
+  const [toDate, setToDate] = React.useState("");
+  const listRef = React.useRef<HTMLUListElement>(null);
+  const sentinelRef = React.useRef<HTMLLIElement>(null);
+  const windowTo = creditDate ? creditDate.slice(0, 10) : "";
+  const windowFrom = windowTo ? shiftYmd(windowTo, -WINDOW_DAYS) : "";
   const [items, setItems] = React.useState<CreditInvoiceChoice[]>([]);
   const [cursor, setCursor] = React.useState<string | null>(null);
   const [hasMore, setHasMore] = React.useState(false);
@@ -67,6 +90,9 @@ export function CreditNoteInvoicePicker({
           cursor: nextCursor,
           limit: PAGE_SIZE,
           excludeCreditNoteId,
+          sort,
+          from: fromDate || undefined,
+          to: toDate || undefined,
         });
         if (request !== requestRef.current) return;
         setItems((prev) => {
@@ -92,12 +118,32 @@ export function CreditNoteInvoicePicker({
         }
       }
     },
-    [creditDate, customerId, excludeCreditNoteId, query]
+    [creditDate, customerId, excludeCreditNoteId, query, sort, fromDate, toDate]
   );
 
   React.useEffect(() => {
+    listRef.current?.scrollTo({ top: 0 });
     void load(null, false);
   }, [load]);
+
+  // Load the next page when the user scrolls near the end of the list.
+  React.useEffect(() => {
+    const root = listRef.current;
+    const target = sentinelRef.current;
+    if (!root || !target || !hasMore) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting) && !loading && !loadingMore && cursor) {
+          void load(cursor, true);
+        }
+      },
+      { root, rootMargin: "120px" }
+    );
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [cursor, hasMore, load, loading, loadingMore, items.length]);
+
+  const filtered = Boolean(fromDate || toDate);
 
   const selectedIds = React.useMemo(() => new Set(selected.map((row) => row.id)), [selected]);
   const cover = creditInvoiceCover(selected);
@@ -149,6 +195,61 @@ export function CreditNoteInvoicePicker({
             />
           </div>
 
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="space-y-1">
+              <Label htmlFor="credit-invoice-sort" className="text-xs text-muted-foreground">Sort</Label>
+              <select
+                id="credit-invoice-sort"
+                value={sort}
+                onChange={(event) => setSort(event.target.value as SortKey)}
+                className="h-9 rounded-md border border-input bg-background px-2 text-sm"
+              >
+                {(Object.keys(SORT_LABELS) as SortKey[]).map((key) => (
+                  <option key={key} value={key}>
+                    {SORT_LABELS[key]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="credit-invoice-from" className="text-xs text-muted-foreground">From</Label>
+              <Input
+                id="credit-invoice-from"
+                type="date"
+                value={fromDate}
+                min={windowFrom}
+                max={toDate || windowTo}
+                onChange={(event) => setFromDate(event.target.value)}
+                className="h-9 w-40"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="credit-invoice-to" className="text-xs text-muted-foreground">To</Label>
+              <Input
+                id="credit-invoice-to"
+                type="date"
+                value={toDate}
+                min={fromDate || windowFrom}
+                max={windowTo}
+                onChange={(event) => setToDate(event.target.value)}
+                className="h-9 w-40"
+              />
+            </div>
+            {filtered && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setFromDate("");
+                  setToDate("");
+                }}
+              >
+                Clear dates
+              </Button>
+            )}
+          </div>
+
           {selected.length > 0 && (
             <div className="flex flex-wrap gap-2">
               {selected.map((row) => (
@@ -188,11 +289,13 @@ export function CreditNoteInvoicePicker({
             ) : items.length === 0 ? (
               <p className="px-3 py-6 text-sm text-muted-foreground">
                 {query
-                  ? `No invoice number matches “${query}” in these 30 days.`
-                  : "No posted invoices for this customer in the 30 days up to this date."}
+                  ? `No invoice number matches “${query}” in these dates.`
+                  : filtered
+                    ? "No posted invoices for this customer in these dates."
+                    : "No posted invoices for this customer in the 30 days up to this date."}
               </p>
             ) : (
-              <ul className="max-h-80 divide-y overflow-y-auto" aria-label="Customer invoices, highest amount first">
+              <ul ref={listRef} className="max-h-80 divide-y overflow-y-auto" aria-label={`Customer invoices, ${SORT_LABELS[sort].toLowerCase()}`}>
                 {items.map((row) => {
                   const on = selectedIds.has(row.id);
                   const blocked = row.remaining <= 0.009;
@@ -237,25 +340,26 @@ export function CreditNoteInvoicePicker({
                     </li>
                   );
                 })}
+                {hasMore && (
+                  <li ref={sentinelRef} className="px-3 py-3 text-center text-xs text-muted-foreground">
+                    {loadingMore ? (
+                      <span className="inline-flex items-center gap-2">
+                        <Icons.Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        Loading more invoices…
+                      </span>
+                    ) : (
+                      <button type="button" className="underline" onClick={() => cursor && void load(cursor, true)}>
+                        Load more invoices
+                      </button>
+                    )}
+                  </li>
+                )}
+                {!hasMore && items.length > 0 && (
+                  <li className="px-3 py-2 text-xs text-muted-foreground">
+                    {items.length} invoice{items.length === 1 ? "" : "s"} {filtered ? "in these dates" : "in these 30 days"}, {SORT_LABELS[sort].toLowerCase()}.
+                  </li>
+                )}
               </ul>
-            )}
-            {hasMore && (
-              <div className="border-t p-2">
-                <Button
-                  type="button"
-                  variant="ghost"
-                  className="w-full"
-                  disabled={loadingMore}
-                  onClick={() => void load(cursor, true)}
-                >
-                  {loadingMore ? "Loading…" : "Show more invoices"}
-                </Button>
-              </div>
-            )}
-            {!loading && !hasMore && items.length > 0 && (
-              <p className="border-t px-3 py-2 text-xs text-muted-foreground">
-                Those are the invoices in these 30 days, highest amount first.
-              </p>
             )}
           </div>
         </>

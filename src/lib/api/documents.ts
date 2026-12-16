@@ -971,6 +971,9 @@ export async function fetchEligibleCreditInvoicesApi(opts: {
   cursor?: string | null;
   limit?: number;
   excludeCreditNoteId?: string;
+  sort?: "newest" | "oldest" | "amount_desc" | "amount_asc";
+  from?: string;
+  to?: string;
 }): Promise<{ items: EligibleCreditInvoice[]; hasMore: boolean; nextCursor: string | null }> {
   requireLiveApi("Credit note invoices");
   const params = new URLSearchParams();
@@ -980,6 +983,9 @@ export async function fetchEligibleCreditInvoicesApi(opts: {
   if (opts.search?.trim()) params.set("search", opts.search.trim());
   if (opts.cursor) params.set("cursor", opts.cursor);
   if (opts.excludeCreditNoteId) params.set("excludeCreditNoteId", opts.excludeCreditNoteId);
+  if (opts.sort) params.set("sort", opts.sort);
+  if (opts.from) params.set("from", opts.from);
+  if (opts.to) params.set("to", opts.to);
   const payload = await apiRequest<{
     items?: EligibleCreditInvoice[];
     hasMore?: boolean;
