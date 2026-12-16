@@ -266,7 +266,7 @@ export default function DocTypeListPage() {
       idsFromUrl
         .split(",")
         .map((id) => id.trim())
-        .filter((id) => /^[a-zA-Z0-9_-]{8,80}$/.test(id))
+        .filter((id) => /^[A-Za-z0-9_.:/-]{1,200}$/.test(id))
         .slice(0, 40),
     [idsFromUrl],
   );

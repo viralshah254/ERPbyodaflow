@@ -962,6 +962,9 @@ export type EligibleCreditInvoice = {
   remaining: number;
   vat?: number;
   vatRemaining?: number;
+  /** Ship-to branch or delivery address the invoice went to. */
+  shipTo?: string;
+  salesRep?: string;
   currency: string;
   status: string;
 };

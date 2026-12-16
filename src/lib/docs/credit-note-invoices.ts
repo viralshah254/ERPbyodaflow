@@ -10,6 +10,8 @@ export type CreditInvoiceChoice = {
   /** VAT on the invoice and VAT not yet credited (absent until loaded from the server). */
   vat?: number;
   vatRemaining?: number;
+  shipTo?: string;
+  salesRep?: string;
   currency: string;
 };
 

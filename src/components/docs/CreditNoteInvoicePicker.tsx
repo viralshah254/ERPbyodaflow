@@ -311,7 +311,7 @@ export function CreditNoteInvoicePicker({
                         aria-pressed={on}
                         onClick={() => toggle(row)}
                         className={cn(
-                          "grid w-full grid-cols-[1.25rem_minmax(0,1fr)_auto_auto] items-center gap-3 px-3 py-2.5 text-left text-sm",
+                          "grid w-full grid-cols-[1.25rem_minmax(7rem,0.8fr)_minmax(0,1.4fr)_minmax(0,0.9fr)_auto_auto] items-center gap-3 px-3 py-2.5 text-left text-sm",
                           blocked ? "cursor-not-allowed opacity-60" : "hover:bg-muted/60",
                           on && "bg-primary/10"
                         )}
@@ -328,6 +328,14 @@ export function CreditNoteInvoicePicker({
                         <span className="min-w-0">
                           <span className="block truncate font-medium">{row.number}</span>
                           <span className="block text-xs text-muted-foreground">{formatCreditInvoiceDate(row.date)}</span>
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block text-xs text-muted-foreground">Ship to</span>
+                          <span className="block truncate" title={row.shipTo || undefined}>{row.shipTo || "—"}</span>
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block text-xs text-muted-foreground">Sales rep</span>
+                          <span className="block truncate" title={row.salesRep || undefined}>{row.salesRep || "—"}</span>
                         </span>
                         <span className="min-w-[6.5rem] text-right">
                           <span className="block text-xs text-muted-foreground">VAT</span>
