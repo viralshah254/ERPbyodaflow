@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { customerAllocationsHref } from "@/lib/finance/allocation-links";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { PageShell } from "@/components/layout/page-shell";
 import { PageHeader } from "@/components/layout/page-header";
@@ -139,6 +140,14 @@ export default function Customer360Page() {
             <Button variant="outline" asChild>
               <Link href="/sales/customers">Back to list</Link>
             </Button>
+            {canReadAr ? (
+              <Button variant="outline" asChild>
+                <Link href={customerAllocationsHref(id)}>
+                  <Icons.Link2 className="mr-2 h-4 w-4" />
+                  Allocations
+                </Link>
+              </Button>
+            ) : null}
             {canWriteSales ? (
               <Button variant="outline" onClick={() => setEditOpen(true)}>
                 <Icons.Pencil className="mr-2 h-4 w-4" />

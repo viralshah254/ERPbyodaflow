@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { supplierAllocationsHref } from "@/lib/finance/allocation-links";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { LIST_PAGE_SHELL_CLASS, PageShell } from "@/components/layout/page-shell";
 import { PageHeader } from "@/components/layout/page-header";
@@ -111,6 +112,12 @@ export default function Supplier360Page() {
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" asChild>
               <Link href="/ap/suppliers">Back to list</Link>
+            </Button>
+            <Button variant="outline" asChild>
+              <Link href={supplierAllocationsHref(id)}>
+                <Icons.Link2 className="mr-2 h-4 w-4" />
+                Allocations
+              </Link>
             </Button>
             <Button asChild>
               <Link href={`/docs/bill/new?party=${encodeURIComponent(id)}`}>

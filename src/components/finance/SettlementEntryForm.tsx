@@ -159,10 +159,9 @@ export function SettlementEntryForm({
   const [openDocs, setOpenDocs] = React.useState<ArOpenItem[]>([]);
   const [openCredits, setOpenCredits] = React.useState<ArOpenItem[]>([]);
   const [loadingItems, setLoadingItems] = React.useState(false);
-  const [suggesting, setSuggesting] = React.useState(true);
+  const [suggesting, setSuggesting] = React.useState(false);
   const [tiedText, setTiedText] = React.useState<Record<string, string>>({});
   const [credits, setCredits] = React.useState<CreditNoteApplicationLine[]>([]);
-  const [creditsEdited, setCreditsEdited] = React.useState(false);
   const [showErrors, setShowErrors] = React.useState(false);
   const pendingTie = React.useRef<{ documentNumber: string; amount?: number } | null>(null);
 
@@ -177,10 +176,9 @@ export function SettlementEntryForm({
     setChequeNumber("");
     setChequeDate(next.chequeDate);
     setMpesaTransactionNo("");
-    setSuggesting(true);
+    setSuggesting(false);
     setTiedText({});
     setCredits([]);
-    setCreditsEdited(false);
     setShowErrors(false);
   }, []);
 
@@ -210,10 +208,9 @@ export function SettlementEntryForm({
     setChequeDate(editing.chequeDate || editing.date);
     setMpesaTransactionNo(editing.mpesaTransactionNo);
     const tiedRows = editing.allocations.filter((row) => row.tied);
-    setSuggesting(tiedRows.length === 0);
+    setSuggesting(false);
     setTiedText(Object.fromEntries(tiedRows.map((row) => [row.invoiceId, String(row.amount)])));
     setCredits(editing.creditApplications);
-    setCreditsEdited(true);
     setShowErrors(false);
     focusEntryParty();
   }, [editing]);
@@ -243,22 +240,6 @@ export function SettlementEntryForm({
       cancelled = true;
     };
   }, [partyId, copy, source]);
-
-  React.useEffect(() => {
-    if (!partyId || creditsEdited || openCredits.length === 0) return;
-    let cancelled = false;
-    source
-      .preview({ partyId, amount: 0.01 })
-      .then((preview) => {
-        if (!cancelled) setCredits(preview.creditNoteApplications);
-      })
-      .catch(() => {
-        if (!cancelled) setCredits([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [partyId, creditsEdited, openCredits.length, source]);
 
   const claims = React.useMemo(
     () => (partyId ? batchClaims(lines, partyId, editing?.key) : { invoices: {}, creditNotes: {} }),
@@ -334,9 +315,7 @@ export function SettlementEntryForm({
                     ? "Choose the bank account."
                     : !suggesting && badTied
                       ? `The amount on ${docs.find((row) => row.id === badTied)?.number ?? `a ${copy.doc}`} is not a number.`
-                      : side === "AP" && method === "CHEQUE" && plan.allocations.length === 0
-                        ? "A supplier cheque must pay at least one bill. Choose a bill or use the suggestion."
-                        : tiedProblem({ amount: payment, invoices: docs, tied: activeTied, credits: effectiveCredits });
+                      : tiedProblem({ amount: payment, invoices: docs, tied: activeTied, credits: effectiveCredits });
 
   const setDocAmount = (docId: string, value: string) => {
     const next: Record<string, string> = suggesting
@@ -436,10 +415,9 @@ export function SettlementEntryForm({
               onValueChange={(value) => {
                 setPartyId(value);
                 if (!value) setParty(null);
-                setSuggesting(true);
+                setSuggesting(false);
                 setTiedText({});
                 setCredits([]);
-                setCreditsEdited(false);
               }}
               onOptionSelect={(option) => setParty(option)}
               loadOptions={source.loadParties}
@@ -699,7 +677,6 @@ export function SettlementEntryForm({
                         placeholder="0.00"
                         value={creditUsed(effectiveCredits, credit.id) || ""}
                         onChange={(event) => {
-                          setCreditsEdited(true);
                           setCredits((current) => scaleCreditNote(current, credit.id, parseReceiptMoney(event.target.value) || 0));
                         }}
                       />

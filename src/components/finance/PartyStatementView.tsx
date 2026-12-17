@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { customerAllocationsHref, supplierAllocationsHref } from "@/lib/finance/allocation-links";
 import { LIST_PAGE_BODY_PAGINATED_CLASS, LIST_PAGE_SHELL_CLASS, PageShell } from "@/components/layout/page-shell";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
@@ -49,11 +50,7 @@ export function PartyStatementView(props: {
             {partyId ? (
               <Button variant="outline" asChild>
                 <Link
-                  href={
-                    props.kind === "customer"
-                      ? `/ar/receipts/allocate?customer=${encodeURIComponent(partyId)}`
-                      : `/ap/payments/pay/allocate?supplier=${encodeURIComponent(partyId)}`
-                  }
+                  href={props.kind === "customer" ? customerAllocationsHref(partyId) : supplierAllocationsHref(partyId)}
                 >
                   <Icons.Link2 className="mr-2 h-4 w-4" />
                   Allocations

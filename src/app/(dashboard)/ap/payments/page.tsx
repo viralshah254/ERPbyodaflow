@@ -32,6 +32,7 @@ import { downloadCsv } from "@/lib/export/csv";
 import { formatActivityExact, formatNairobiDate } from "@/lib/format/nairobi-datetime";
 import { formatMoney } from "@/lib/money";
 import { allocationLabel, allocationSummary } from "@/lib/finance/allocation-label";
+import { supplierAllocationsHref } from "@/lib/finance/allocation-links";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import * as Icons from "lucide-react";
@@ -192,17 +193,29 @@ export default function APPaymentsPage() {
         header: "",
         accessor: (r: APPaymentRow) =>
           r.status === "POSTED" || r.status === "ALLOCATED" ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-6 px-1.5 text-[11px]"
-              onClick={(event) => {
-                event.stopPropagation();
-                printReceipt(r);
-              }}
-            >
-              Receipt
-            </Button>
+            <span className="flex items-center gap-0.5">
+              {r.partyId && !r.counterAccountName ? (
+                <Button variant="ghost" size="sm" className="h-6 px-1.5 text-[11px]" asChild>
+                  <Link
+                    href={supplierAllocationsHref(r.partyId)}
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    Allocate
+                  </Link>
+                </Button>
+              ) : null}
+              <Button
+                variant="ghost"
+                size="sm"
+                className="h-6 px-1.5 text-[11px]"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  printReceipt(r);
+                }}
+              >
+                Receipt
+              </Button>
+            </span>
           ) : null,
       },
     ],
@@ -240,6 +253,12 @@ export default function APPaymentsPage() {
               <Link href="/ap/bills">
                 <Icons.FileText className="mr-1.5 h-3.5 w-3.5" />
                 AP Bills
+              </Link>
+            </Button>
+            <Button variant="outline" size="sm" className="h-8 shrink-0" asChild>
+              <Link href="/ap/payments/pay/allocate">
+                <Icons.Link2 className="mr-1.5 h-3.5 w-3.5" />
+                Allocations
               </Link>
             </Button>
             <Button size="sm" className="h-8 shrink-0" asChild>
