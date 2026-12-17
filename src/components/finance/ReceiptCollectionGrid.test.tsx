@@ -1,7 +1,7 @@
 import * as React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ReceiptCollectionGrid } from "./ReceiptCollectionGrid";
+import { ReceiptCollectionGrid, descriptionForMethod } from "./ReceiptCollectionGrid";
 import { postPaymentBatchApi } from "@/lib/api/payments";
 
 const push = vi.fn();
@@ -319,4 +319,37 @@ it("resizes a column by dragging its header edge and remembers the width", () =>
   expect(restored).toHaveAttribute("aria-valuenow", "400");
   fireEvent.doubleClick(restored);
   expect(restored).toHaveAttribute("aria-valuenow", "280");
+});
+
+it("leaves focus where it is after a customer is chosen", () => {
+  render(<ReceiptCollectionGrid />);
+  const picker = screen.getAllByLabelText("Supplier")[0];
+  picker.focus();
+  fireEvent.change(picker, { target: { value: "supplier" } });
+  expect(screen.getByLabelText("Deposit 1")).not.toHaveFocus();
+});
+
+describe("M-Pesa description", () => {
+  it("fills TILL when M-Pesa is chosen, and the user can still change it", () => {
+    render(<ReceiptCollectionGrid />);
+    fireEvent.change(screen.getByLabelText("Method 1"), { target: { value: "MPESA" } });
+    expect(screen.getByLabelText("Description 1")).toHaveValue("TILL");
+    fireEvent.change(screen.getByLabelText("Description 1"), { target: { value: "Paybill" } });
+    expect(screen.getByLabelText("Description 1")).toHaveValue("Paybill");
+  });
+
+  it("starts each new M-Pesa line with TILL", async () => {
+    render(<ReceiptCollectionGrid />);
+    fireEvent.change(screen.getByLabelText("Method 1"), { target: { value: "MPESA" } });
+    fireEvent.keyDown(screen.getByLabelText("Deposit 1"), { key: "ArrowDown" });
+    expect(await screen.findByLabelText("Description 2")).toHaveValue("TILL");
+  });
+
+  it("keeps typed text, and clears only the automatic TILL when leaving M-Pesa", () => {
+    expect(descriptionForMethod("", "CHEQUE", "MPESA")).toBe("TILL");
+    expect(descriptionForMethod("Shop float", "CHEQUE", "MPESA")).toBe("Shop float");
+    expect(descriptionForMethod("TILL", "MPESA", "CASH")).toBe("");
+    expect(descriptionForMethod("Paybill 247", "MPESA", "CASH")).toBe("Paybill 247");
+    expect(descriptionForMethod("", "CHEQUE", "CASH")).toBe("");
+  });
 });

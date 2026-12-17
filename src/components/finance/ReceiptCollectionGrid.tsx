@@ -230,6 +230,19 @@ function clearReceiptDraft(payout: boolean): void {
   }
 }
 
+/** What M-Pesa lines say in Description unless the user types something else. */
+export const MPESA_DESCRIPTION = "TILL";
+
+/**
+ * Description after the method changes: M-Pesa fills an empty description with TILL, and leaving
+ * M-Pesa clears a TILL that was filled in this way. Anything the user typed is kept.
+ */
+export function descriptionForMethod(description: string, from: ReceiptMethod, to: ReceiptMethod): string {
+  if (to === "MPESA" && !description.trim()) return MPESA_DESCRIPTION;
+  if (from === "MPESA" && to !== "MPESA" && description.trim() === MPESA_DESCRIPTION) return "";
+  return description;
+}
+
 function referencePlaceholder(method: ReceiptMethod): string {
   if (method === "CHEQUE") return "Cheque no.";
   if (method === "MPESA") return "M-Pesa code (optional)";
@@ -275,7 +288,6 @@ function ReceiptLine({
   index,
   onChange,
   onMove,
-  onPartyPicked,
   onRemove,
   payout,
 }: {
@@ -284,7 +296,6 @@ function ReceiptLine({
   onChange: (patch: Partial<ReceiptRow>) => void;
   /** ↓ / Enter → next line (added when this is the last); ↑ → previous line. Focus stays in `column`. */
   onMove: (direction: 1 | -1, column: GridColumn) => void;
-  onPartyPicked: () => void;
   onRemove: () => void;
   payout: boolean;
 }) {
@@ -356,7 +367,6 @@ function ReceiptLine({
             }}
             onOptionSelect={(option) => {
               onChange({ customer: option, customerId: option?.id ?? row.customerId });
-              if (option?.id) onPartyPicked();
             }}
             loadOptions={payout ? searchApSupplierOptionsApi : searchArCustomerOptionsApi}
             selectedOption={row.customer}
@@ -374,7 +384,10 @@ function ReceiptLine({
             aria-label={`Method ${index + 1}`}
             className={cellSelect}
             value={row.method}
-            onChange={(event) => onChange({ method: event.target.value as ReceiptMethod, error: undefined })}
+            onChange={(event) => {
+              const method = event.target.value as ReceiptMethod;
+              onChange({ method, description: descriptionForMethod(row.description, row.method, method), error: undefined });
+            }}
             onKeyDown={navKeyDown("method")}
           >
             {METHODS.map((method) => (
@@ -495,7 +508,6 @@ export function ReceiptCollectionGrid({
 
   const partyWord = payout ? "supplier" : "customer";
   const lineWord = payout ? "payout" : "receipt";
-  const primarySide: GridColumn = payout ? "payment" : "deposit";
   const columnOrder: ColumnKey[] = payout
     ? ["index", "date", "party", "method", "reference", "description", "payment", "deposit", "actions"]
     : ["index", "date", "party", "method", "reference", "description", "deposit", "payment", "actions"];
@@ -556,7 +568,12 @@ export function ReceiptCollectionGrid({
       return;
     }
     // Last line: ↓ or Enter inserts a new blank line (cashbook-style), carrying the date and method forward.
-    const next = { ...blankRow(), date: row.date || today(), method: row.method };
+    const next = {
+      ...blankRow(),
+      date: row.date || today(),
+      method: row.method,
+      description: descriptionForMethod("", "CHEQUE", row.method),
+    };
     setRows((current) => [...current, next]);
     setFocusTarget({ rowId: next.id, column });
   };
@@ -816,7 +833,6 @@ export function ReceiptCollectionGrid({
                 index={index}
                 onChange={(patch) => updateRow(row.id, patch)}
                 onMove={(direction, column) => moveFrom(row, direction, column)}
-                onPartyPicked={() => setFocusTarget({ rowId: row.id, column: primarySide })}
                 payout={payout}
                 onRemove={() =>
                   setRows((current) =>
