@@ -4965,7 +4965,12 @@ function DynamicNextStepsPanel({
     } else if (status === "PENDING_APPROVAL") {
       steps.push({ icon: <Icons.Inbox className="h-4 w-4" />, text: "Awaiting approval — check your inbox", href: "/approvals/inbox", actionLabel: "Go to inbox" });
     } else if (status === "APPROVED") {
-      steps.push({ icon: <Icons.Package className="h-4 w-4 text-blue-500" />, text: "Receive goods — create GRN", action: () => onConvert("grn"), actionLabel: "Create GRN", variant: "default" });
+      // Expense-only POs touch no stock: the server offers a bill instead of a GRN.
+      if (convertTargets.includes("grn")) {
+        steps.push({ icon: <Icons.Package className="h-4 w-4 text-blue-500" />, text: "Receive goods — create GRN", action: () => onConvert("grn"), actionLabel: "Create GRN", variant: "default" });
+      } else if (convertTargets.includes("bill")) {
+        steps.push({ icon: <Icons.FileText className="h-4 w-4 text-blue-500" />, text: "Expense order — create the supplier bill", action: () => onConvert("bill"), actionLabel: "Create Bill", variant: "default" });
+      }
     }
   } else if (type === "grn") {
     if (status === "POSTED" || status === "APPROVED") {
