@@ -231,11 +231,11 @@ function clearReceiptDraft(payout: boolean): void {
 }
 
 /** What M-Pesa lines say in Description unless the user types something else. */
-export const MPESA_DESCRIPTION = "TILL";
+export const MPESA_DESCRIPTION = "TILL - RECEIPT";
 
 /**
- * Description after the method changes: M-Pesa fills an empty description with TILL, and leaving
- * M-Pesa clears a TILL that was filled in this way. Anything the user typed is kept.
+ * Description after the method changes: M-Pesa fills an empty description with TILL - RECEIPT, and
+ * leaving M-Pesa clears it if it is still that text. Anything the user typed is kept.
  */
 export function descriptionForMethod(description: string, from: ReceiptMethod, to: ReceiptMethod): string {
   if (to === "MPESA" && !description.trim()) return MPESA_DESCRIPTION;

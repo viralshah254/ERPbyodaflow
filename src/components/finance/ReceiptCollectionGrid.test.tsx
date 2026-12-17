@@ -330,25 +330,26 @@ it("leaves focus where it is after a customer is chosen", () => {
 });
 
 describe("M-Pesa description", () => {
-  it("fills TILL when M-Pesa is chosen, and the user can still change it", () => {
+  it("fills TILL - RECEIPT when M-Pesa is chosen, and the user can still change it", () => {
     render(<ReceiptCollectionGrid />);
     fireEvent.change(screen.getByLabelText("Method 1"), { target: { value: "MPESA" } });
-    expect(screen.getByLabelText("Description 1")).toHaveValue("TILL");
+    expect(screen.getByLabelText("Description 1")).toHaveValue("TILL - RECEIPT");
     fireEvent.change(screen.getByLabelText("Description 1"), { target: { value: "Paybill" } });
     expect(screen.getByLabelText("Description 1")).toHaveValue("Paybill");
   });
 
-  it("starts each new M-Pesa line with TILL", async () => {
+  it("starts each new M-Pesa line with TILL - RECEIPT", async () => {
     render(<ReceiptCollectionGrid />);
     fireEvent.change(screen.getByLabelText("Method 1"), { target: { value: "MPESA" } });
     fireEvent.keyDown(screen.getByLabelText("Deposit 1"), { key: "ArrowDown" });
-    expect(await screen.findByLabelText("Description 2")).toHaveValue("TILL");
+    expect(await screen.findByLabelText("Description 2")).toHaveValue("TILL - RECEIPT");
   });
 
-  it("keeps typed text, and clears only the automatic TILL when leaving M-Pesa", () => {
-    expect(descriptionForMethod("", "CHEQUE", "MPESA")).toBe("TILL");
+  it("keeps typed text, and clears only the automatic TILL - RECEIPT when leaving M-Pesa", () => {
+    expect(descriptionForMethod("", "CHEQUE", "MPESA")).toBe("TILL - RECEIPT");
     expect(descriptionForMethod("Shop float", "CHEQUE", "MPESA")).toBe("Shop float");
-    expect(descriptionForMethod("TILL", "MPESA", "CASH")).toBe("");
+    expect(descriptionForMethod("TILL - RECEIPT", "MPESA", "CASH")).toBe("");
+    expect(descriptionForMethod("TILL", "MPESA", "CASH")).toBe("TILL");
     expect(descriptionForMethod("Paybill 247", "MPESA", "CASH")).toBe("Paybill 247");
     expect(descriptionForMethod("", "CHEQUE", "CASH")).toBe("");
   });
