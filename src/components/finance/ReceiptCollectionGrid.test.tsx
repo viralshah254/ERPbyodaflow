@@ -2,7 +2,7 @@ import * as React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ReceiptCollectionGrid } from "./ReceiptCollectionGrid";
-import { createArPaymentApi, createBatchApPaymentApi } from "@/lib/api/payments";
+import { postPaymentBatchApi } from "@/lib/api/payments";
 
 const push = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
@@ -31,17 +31,25 @@ vi.mock("@/components/ui/async-searchable-select", () => ({
   ),
 }));
 vi.mock("@/lib/api/payments", () => ({
-  createArPaymentApi: vi.fn(), searchArCustomerOptionsApi: vi.fn(),
-  createBatchApPaymentApi: vi.fn(), searchApSupplierOptionsApi: vi.fn(),
+  PAYMENT_BATCH_CHUNK: 25,
+  postPaymentBatchApi: vi.fn(),
+  searchArCustomerOptionsApi: vi.fn(),
+  searchApSupplierOptionsApi: vi.fn(),
 }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
 beforeEach(() => {
   vi.clearAllMocks();
   window.localStorage.clear();
-  vi.mocked(createBatchApPaymentApi).mockResolvedValue({ id: "payment", number: "AP-1" });
-  vi.mocked(createArPaymentApi).mockResolvedValue({ id: "receipt", number: "AR-1" });
+  vi.mocked(postPaymentBatchApi).mockImplementation(async (payout, lines) =>
+    lines.map((_, index) => ({ ok: true as const, id: `p${index}`, number: `${payout ? "AP" : "AR"}-${index + 1}` }))
+  );
 });
+
+/** Every line sent to the server, in order, across all batch requests for one side. */
+function postedLines(payout: boolean) {
+  return vi.mocked(postPaymentBatchApi).mock.calls.filter(([side]) => side === payout).flatMap(([, lines]) => lines);
+}
 
 afterEach(() => {
   window.localStorage.clear();
@@ -69,7 +77,7 @@ describe("batch payouts", () => {
     fireEvent.change(screen.getByLabelText("Batch number"), { target: { value: "SLIP-77" } });
     await confirmPost("Post payouts");
     await waitFor(() =>
-      expect(createBatchApPaymentApi).toHaveBeenCalledWith(
+      expect(postedLines(true)).toEqual([
         expect.objectContaining({
           customerId: "supplier",
           amount: 100,
@@ -79,8 +87,8 @@ describe("batch payouts", () => {
           reference: "UNRELATED-BANK-REF",
           allocations: [],
           creditNoteApplications: [],
-        })
-      )
+        }),
+      ])
     );
   });
 
@@ -92,25 +100,68 @@ describe("batch payouts", () => {
     fireEvent.change(screen.getByLabelText("Deposit 1"), { target: { value: "250" } });
     await confirmPost("Post payouts");
     await waitFor(() =>
-      expect(createBatchApPaymentApi).toHaveBeenCalledWith(
-        expect.objectContaining({ customerId: "supplier", amount: 250, entrySide: "deposit", allocations: [] })
-      )
+      expect(postedLines(true)).toEqual([
+        expect.objectContaining({ customerId: "supplier", amount: 250, entrySide: "deposit", allocations: [] }),
+      ])
     );
   });
 
   it("retains failed rows for correction and retries with the same request id", async () => {
-    vi.mocked(createBatchApPaymentApi).mockRejectedValueOnce(new Error("Bill balance changed"));
+    vi.mocked(postPaymentBatchApi).mockResolvedValueOnce([{ ok: false, error: "Bill balance changed" }]);
     render(<ReceiptCollectionGrid payout />);
     fillPayoutLine();
     await confirmPost("Post payouts");
     await screen.findByText("Bill balance changed");
     expect(screen.getByLabelText("Payment 1")).toHaveValue(100);
     await confirmPost("Post payouts");
-    await waitFor(() => expect(createBatchApPaymentApi).toHaveBeenCalledTimes(2));
-    const attempts = vi.mocked(createBatchApPaymentApi).mock.calls;
-    expect(attempts[0][0].clientRequestId).toBeTruthy();
-    expect(attempts[1][0].clientRequestId).toBe(attempts[0][0].clientRequestId);
-    expect(attempts[1][0].batchNumber).toBe(attempts[0][0].batchNumber);
+    await waitFor(() => expect(postPaymentBatchApi).toHaveBeenCalledTimes(2));
+    const [first, second] = postedLines(true);
+    expect(first.clientRequestId).toBeTruthy();
+    expect(second.clientRequestId).toBe(first.clientRequestId);
+    expect(second.batchNumber).toBe(first.batchNumber);
+  });
+
+  it("keeps the lines of a request that never came back, so posting again retries them", async () => {
+    vi.mocked(postPaymentBatchApi).mockRejectedValueOnce(new Error("Network error"));
+    render(<ReceiptCollectionGrid payout />);
+    fillPayoutLine();
+    await confirmPost("Post payouts");
+    await screen.findByText("Network error");
+    expect(screen.getByLabelText("Payment 1")).toHaveValue(100);
+  });
+});
+
+describe("posting many lines", () => {
+  function fillLines(count: number) {
+    fireEvent.change(screen.getByLabelText("Bank"), { target: { value: "bank" } });
+    for (let n = 1; n <= count; n++) {
+      if (n > 1) fireEvent.keyDown(screen.getByLabelText(`Deposit ${n - 1}`), { key: "ArrowDown" });
+      fireEvent.change(screen.getAllByLabelText("Supplier")[n - 1], { target: { value: "supplier" } });
+      fireEvent.change(screen.getByLabelText(`Method ${n}`), { target: { value: "CASH" } });
+      fireEvent.change(screen.getByLabelText(`Deposit ${n}`), { target: { value: String(100 + n) } });
+    }
+  }
+
+  it("sends 60 receipts in 3 requests of at most 25, in grid order", async () => {
+    render(<ReceiptCollectionGrid />);
+    fillLines(60);
+    await confirmPost("Post receipts");
+    await waitFor(() => expect(postPaymentBatchApi).toHaveBeenCalledTimes(3));
+    expect(vi.mocked(postPaymentBatchApi).mock.calls.map(([, lines]) => lines.length)).toEqual([25, 25, 10]);
+    expect(postedLines(false).map((line) => line.amount)).toEqual(Array.from({ length: 60 }, (_, i) => 101 + i));
+  }, 30_000);
+
+  it("leaves only the line that failed in the grid, with its reason", async () => {
+    vi.mocked(postPaymentBatchApi).mockImplementationOnce(async (_payout, lines) =>
+      lines.map((line, index) =>
+        index === 1 ? { ok: false as const, error: "Customer not found" } : { ok: true as const, id: line.clientRequestId ?? "", number: "AR-1" }
+      )
+    );
+    render(<ReceiptCollectionGrid />);
+    fillLines(3);
+    await confirmPost("Post receipts");
+    await screen.findByText("Customer not found");
+    expect(screen.getAllByLabelText(/^Deposit /).map((input) => (input as HTMLInputElement).value)).toEqual(["102", ""]);
   });
 });
 
@@ -123,7 +174,7 @@ it("posts M-Pesa deposit without a code, on account, under an auto batch number"
   fireEvent.change(screen.getByLabelText("Deposit 1"), { target: { value: "100" } });
   await confirmPost("Post receipts");
   await waitFor(() =>
-    expect(createArPaymentApi).toHaveBeenCalledWith(
+    expect(postedLines(false)).toEqual([
       expect.objectContaining({
         customerId: "supplier",
         amount: 100,
@@ -132,10 +183,10 @@ it("posts M-Pesa deposit without a code, on account, under an auto batch number"
         memo: "Till receipt",
         allocations: [],
         batchNumber: expect.stringMatching(/^RB-\d{8}-[A-Z0-9]{4}$/),
-      })
-    )
+      }),
+    ])
   );
-  expect(vi.mocked(createArPaymentApi).mock.calls[0][0].mpesaTransactionNo).toBeUndefined();
+  expect(postedLines(false)[0].mpesaTransactionNo).toBeUndefined();
 });
 
 it("posts a Payment line as a bank-out cancel for the same customer", async () => {
@@ -146,9 +197,9 @@ it("posts a Payment line as a bank-out cancel for the same customer", async () =
   fireEvent.change(screen.getByLabelText("Payment 1"), { target: { value: "250" } });
   await confirmPost("Post receipts");
   await waitFor(() =>
-    expect(createArPaymentApi).toHaveBeenCalledWith(
-      expect.objectContaining({ customerId: "supplier", amount: 250, entrySide: "payment", allocations: [] })
-    )
+    expect(postedLines(false)).toEqual([
+      expect.objectContaining({ customerId: "supplier", amount: 250, entrySide: "payment", allocations: [] }),
+    ])
   );
 });
 
@@ -161,7 +212,7 @@ it("asks to allocate on post and opens the batch allocation board", async () => 
   fireEvent.change(screen.getByLabelText("Deposit 1"), { target: { value: "9304" } });
   fireEvent.click(screen.getByRole("button", { name: "Post receipts" }));
   expect(await screen.findByText(/allocate this batch to invoices now/i)).toBeInTheDocument();
-  expect(createArPaymentApi).not.toHaveBeenCalled();
+  expect(postPaymentBatchApi).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Post & allocate" }));
   await waitFor(() => expect(push).toHaveBeenCalledWith("/ar/receipts/allocate?batch=B%2012"));
 });

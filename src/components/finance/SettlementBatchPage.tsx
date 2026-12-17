@@ -9,7 +9,13 @@ import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
 import { SettlementEntryForm, focusEntryParty, type EntryDefaults, type EntryPrefill } from "@/components/finance/SettlementEntryForm";
 import { fetchApiBinary } from "@/lib/api/client";
-import { createArPaymentApi, createBatchApPaymentApi, downloadApPaymentReceiptPdfApi, downloadArReceiptPdfApi } from "@/lib/api/payments";
+import {
+  PAYMENT_BATCH_CHUNK,
+  downloadApPaymentReceiptPdfApi,
+  downloadArReceiptPdfApi,
+  postPaymentBatchApi,
+  type PaymentBatchResult,
+} from "@/lib/api/payments";
 import { fetchBankAccountsApi } from "@/lib/api/treasury-ops";
 import { batchTotals, methodLabel, postingGroups, type BatchLine, type SettlementSide } from "@/lib/finance/settlement-batch";
 import { FastEntryPanel, type FastEntrySettings } from "@/components/finance/FastEntryPanel";
@@ -238,8 +244,6 @@ async function printBankingList(lines: BatchLine[], org: BankingListOrg) {
 }
 
 /** Payment numbers are count + 1 on the server, so parallel posts could take the same number. */
-const POST_WORKERS = 1;
-
 function loadBatch(key: string): BatchLine[] {
   try {
     const raw = window.localStorage.getItem(key) ?? window.sessionStorage.getItem(key);
@@ -257,8 +261,8 @@ function loadBatch(key: string): BatchLine[] {
   }
 }
 
-function postLine(side: SettlementSide, line: BatchLine): Promise<{ id: string; number: string }> {
-  const body = {
+function lineBody(line: BatchLine) {
+  return {
     clientRequestId: line.clientRequestId,
     customerId: line.partyId,
     amount: line.amount,
@@ -275,8 +279,8 @@ function postLine(side: SettlementSide, line: BatchLine): Promise<{ id: string; 
     creditNoteApplications: line.creditApplications
       .filter((row) => row.amount > 0)
       .map((row) => ({ creditNoteId: row.creditNoteId, invoiceId: row.invoiceId, amount: roundMoney(row.amount) })),
+    payeeName: line.partyName,
   };
-  return side === "AR" ? createArPaymentApi(body) : createBatchApPaymentApi({ ...body, payeeName: line.partyName });
 }
 
 export function SettlementBatchPage({ side, prefill }: { side: SettlementSide; prefill: EntryPrefill | null }) {
@@ -385,29 +389,34 @@ export function SettlementBatchPage({ side, prefill }: { side: SettlementSide; p
     setProgress({ done: 0, total: queue.length });
     let ok = 0;
     let failed = 0;
-    const groups = postingGroups(queue);
-    const worker = async () => {
-      for (let group = groups.shift(); group; group = groups.shift()) {
-        for (const line of group) {
-          setLines((current) => current.map((row) => (row.key === line.key ? { ...row, status: "posting", error: undefined } : row)));
-          try {
-            const result = await postLine(side, line);
-            ok += 1;
-            setLines((current) =>
-              current.map((row) =>
-                row.key === line.key ? { ...row, status: "posted", paymentId: result.id, paymentNumber: result.number } : row,
-              ),
-            );
-          } catch (error) {
-            failed += 1;
-            const message = (error as Error).message || `Could not post this ${page.noun}.`;
-            setLines((current) => current.map((row) => (row.key === line.key ? { ...row, status: "failed", error: message } : row)));
-          }
-          setProgress((current) => ({ ...current, done: current.done + 1 }));
-        }
+    // One customer's lines stay together, in order. Many lines go in one request; the server posts them
+    // one after another, so a retry with the same clientRequestId never posts a line twice.
+    const ordered = postingGroups(queue).flat();
+    for (let start = 0; start < ordered.length; start += PAYMENT_BATCH_CHUNK) {
+      const chunk = ordered.slice(start, start + PAYMENT_BATCH_CHUNK);
+      const keys = new Set(chunk.map((line) => line.key));
+      setLines((current) => current.map((row) => (keys.has(row.key) ? { ...row, status: "posting", error: undefined } : row)));
+      let results: PaymentBatchResult[];
+      try {
+        results = await postPaymentBatchApi(side === "AP", chunk.map(lineBody));
+      } catch (error) {
+        const message = (error as Error).message || `Could not post this ${page.noun}.`;
+        results = chunk.map(() => ({ ok: false as const, error: message }));
       }
-    };
-    await Promise.all(Array.from({ length: Math.min(POST_WORKERS, groups.length) }, worker));
+      const byKey = new Map(chunk.map((line, index) => [line.key, results[index]]));
+      ok += results.filter((result) => result.ok).length;
+      failed += results.filter((result) => !result.ok).length;
+      setLines((current) =>
+        current.map((row) => {
+          const result = byKey.get(row.key);
+          if (!result) return row;
+          return result.ok
+            ? { ...row, status: "posted", paymentId: result.id, paymentNumber: result.number }
+            : { ...row, status: "failed", error: result.error };
+        }),
+      );
+      setProgress((current) => ({ ...current, done: current.done + chunk.length }));
+    }
     setPosting(false);
     if (failed === 0) toast.success(`${ok} ${ok === 1 ? page.noun : page.nouns} posted.`);
     else toast.error(`${ok} posted, ${failed} need attention. Fix them in the list and post again.`);

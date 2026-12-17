@@ -592,6 +592,52 @@ export async function createArPaymentApi(body: {
   });
 }
 
+/** One line's outcome from a batch post: the payment it made, or why it was not posted. */
+export type PaymentBatchResult = { ok: true; id: string; number: string } | { ok: false; error: string };
+
+/** Lines sent per request: small enough to finish well inside the proxy timeout. */
+export const PAYMENT_BATCH_CHUNK = 25;
+
+function paymentLineBody(body: Parameters<typeof createArPaymentApi>[0] & { payeeName?: string }, entrySide: "deposit" | "payment") {
+  return {
+    clientRequestId: body.clientRequestId,
+    partyId: body.customerId,
+    payeeName: body.payeeName,
+    amount: body.amount,
+    date: body.date ?? todayNairobiYmd(),
+    bankAccountId: body.bankAccountId,
+    batchNumber: body.batchNumber?.trim() || undefined,
+    paymentMethod: body.paymentMethod,
+    entrySide: body.entrySide ?? entrySide,
+    mpesaTransactionNo: body.mpesaTransactionNo,
+    reference: body.reference,
+    memo: body.memo,
+    chequeNumber: body.chequeNumber,
+    chequeDate: body.chequeDate,
+    allocations: body.allocations,
+    creditNoteApplications: body.creditNoteApplications,
+  };
+}
+
+/**
+ * Posts many receipts (AR) or payouts (AP) in one request. The server posts them one after another,
+ * each in its own transaction; results come back in the same order as the lines.
+ */
+export async function postPaymentBatchApi(
+  payout: boolean,
+  lines: Array<Parameters<typeof createArPaymentApi>[0] & { payeeName?: string }>,
+): Promise<PaymentBatchResult[]> {
+  requireLiveApi(payout ? "AP batch payment" : "AR payment creation");
+  const response = await apiRequest<{ results: PaymentBatchResult[] }>(payout ? "/api/ap/payments/batch" : "/api/ar/payments/batch", {
+    method: "POST",
+    body: { lines: lines.map((line) => paymentLineBody(line, payout ? "payment" : "deposit")) },
+  });
+  if (!Array.isArray(response.results) || response.results.length !== lines.length) {
+    throw new Error("The server did not confirm every line. Post again to retry; lines already posted are not posted twice.");
+  }
+  return response.results;
+}
+
 export async function allocateArPaymentApi(paymentId: string, allocations: { documentId: string; amount: number }[]): Promise<void> {
   requireLiveApi("AR allocation");
   await apiRequest(`/api/ar/payments/${encodeURIComponent(paymentId)}/allocate`, {
@@ -1047,20 +1093,6 @@ export async function fetchApReceiptItemsApi(partyId: string): Promise<Awaited<R
     sourceType,
   });
   return { invoices: items.bills.map(row => map(row, "invoice")), creditNotes: items.creditNotes.map(row => map(row, "credit-note")) };
-}
-
-export async function createBatchApPaymentApi(body: Parameters<typeof createArPaymentApi>[0] & { payeeName?: string }): Promise<{ id: string; number: string }> {
-  requireLiveApi("AP batch payment");
-  const { customerId, ...payment } = body;
-  return apiRequest("/api/ap/payments", {
-    method: "POST",
-    body: {
-      ...payment,
-      partyId: customerId,
-      // payment = pay supplier (default); deposit = reverse a mistaken supplier payment.
-      entrySide: payment.entrySide ?? "payment",
-    },
-  });
 }
 
 /** One posted line of a receipt (AR) or payout (AP) batch, with what is still unallocated. */

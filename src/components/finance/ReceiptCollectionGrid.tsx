@@ -12,10 +12,11 @@ import { AsyncSearchableSelect } from "@/components/ui/async-searchable-select";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
-  createArPaymentApi,
+  PAYMENT_BATCH_CHUNK,
+  postPaymentBatchApi,
   searchArCustomerOptionsApi,
-  createBatchApPaymentApi,
   searchApSupplierOptionsApi,
+  type PaymentBatchResult,
 } from "@/lib/api/payments";
 import { fetchBankAccountsApi } from "@/lib/api/treasury-ops";
 import type { PartyLookupOption } from "@/lib/api/parties";
@@ -481,6 +482,7 @@ export function ReceiptCollectionGrid({
     return seed;
   });
   const [posting, setPosting] = React.useState(false);
+  const [progress, setProgress] = React.useState<{ done: number; total: number } | null>(null);
   const [confirmOpen, setConfirmOpen] = React.useState(false);
   const [helpOpen, setHelpOpen] = React.useState(false);
   const [focusTarget, setFocusTarget] = React.useState<{ rowId: string; column: GridColumn } | null>(null);
@@ -607,26 +609,25 @@ export function ReceiptCollectionGrid({
     setBatchNumber(batch);
     setConfirmOpen(false);
     setPosting(true);
-    const remaining: ReceiptRow[] = [];
+    const errors = new Map<string, string>();
+    const ready: Array<{ row: ReceiptRow; body: Parameters<typeof postPaymentBatchApi>[1][number] }> = [];
     let posted = 0;
     let failed = false;
     for (const row of rows) {
-      if (!rowTouched(row)) {
-        remaining.push(row);
-        continue;
-      }
+      if (!rowTouched(row)) continue;
       const problem = rowProblem(row, payout);
       const entry = rowEntry(row);
       if (problem || !entry) {
         failed = true;
-        remaining.push({ ...row, error: problem || "Enter a Deposit or Payment amount." });
+        errors.set(row.id, problem || "Enter a Deposit or Payment amount.");
         continue;
       }
-      try {
-        const reference = row.reference.trim();
-        const description = row.description.trim();
-        // Lines post on account; invoices / bills are allocated afterwards on the batch allocation board.
-        await (payout ? createBatchApPaymentApi : createArPaymentApi)({
+      const reference = row.reference.trim();
+      const description = row.description.trim();
+      // Lines post on account; invoices / bills are allocated afterwards on the batch allocation board.
+      ready.push({
+        row,
+        body: {
           ...(payout ? { payeeName: row.customer?.label ?? "" } : {}),
           clientRequestId: row.id,
           customerId: row.customerId,
@@ -643,16 +644,39 @@ export function ReceiptCollectionGrid({
           memo: description || undefined,
           allocations: [],
           creditNoteApplications: [],
-        });
-        posted += 1;
-      } catch (error) {
-        failed = true;
-        remaining.push({
-          ...row,
-          error: (error as Error).message || `Could not confirm this ${lineWord}. Post again to retry this same line.`,
-        });
-      }
+        },
+      });
     }
+    setProgress({ done: 0, total: ready.length });
+    // Many lines per request: one round trip per chunk instead of one per line. Each line keeps its
+    // clientRequestId, so posting again after a dropped connection never posts a line twice.
+    for (let start = 0; start < ready.length; start += PAYMENT_BATCH_CHUNK) {
+      const chunk = ready.slice(start, start + PAYMENT_BATCH_CHUNK);
+      let results: PaymentBatchResult[];
+      try {
+        results = await postPaymentBatchApi(payout, chunk.map((item) => item.body));
+      } catch (error) {
+        const message = (error as Error).message || `Could not confirm this ${lineWord}. Post again to retry this same line.`;
+        results = chunk.map(() => ({ ok: false as const, error: message }));
+      }
+      chunk.forEach((item, index) => {
+        const result = results[index];
+        if (result.ok) {
+          posted += 1;
+          return;
+        }
+        failed = true;
+        errors.set(item.row.id, result.error);
+      });
+      setProgress({ done: Math.min(start + chunk.length, ready.length), total: ready.length });
+    }
+    setProgress(null);
+    // Blank lines and lines that did not post stay where they were; posted lines leave the grid.
+    const remaining = rows.flatMap((row) => {
+      if (!rowTouched(row)) return [row];
+      const error = errors.get(row.id);
+      return error ? [{ ...row, error }] : [];
+    });
     setPosting(false);
     const allocateHref = batchAllocationHref(payout, batch);
     if (failed) {
@@ -810,7 +834,13 @@ export function ReceiptCollectionGrid({
           ↓ or Enter moves to the next line in the same column (adds one at the end) · ↑ goes back.
         </p>
         <Button type="button" size="sm" onClick={requestPost} disabled={posting}>
-          {posting ? "Posting…" : payout ? "Post payouts" : "Post receipts"}
+          {posting
+            ? progress && progress.total > PAYMENT_BATCH_CHUNK
+              ? `Posting ${progress.done} of ${progress.total}…`
+              : "Posting…"
+            : payout
+              ? "Post payouts"
+              : "Post receipts"}
         </Button>
       </div>
 
