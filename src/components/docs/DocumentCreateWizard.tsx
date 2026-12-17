@@ -2172,7 +2172,7 @@ export function DocumentCreateWizard({
           return effectiveTaxConfigId ?? undefined;
         })(),
         poRef: form.getValues("poRef") || undefined,
-        ...(bakeryOrg && (type === "sales-order" || type === "invoice" || type === "delivery-note")
+        ...(bakeryOrg && (type === "sales-order" || type === "invoice" || type === "delivery-note" || type === "credit-note")
           ? { customerLpoNumber: form.getValues("customerLpoNumber")?.trim() ?? "" }
           : {}),
         reference: form.getValues("reference") || undefined,
@@ -3567,7 +3567,11 @@ export function DocumentCreateWizard({
                     />
                 ))}
               </div>
-              {bakeryOrg && (type === "sales-order" || type === "invoice" || type === "delivery-note") ? (
+              {bakeryOrg &&
+              (type === "sales-order" ||
+                type === "invoice" ||
+                type === "delivery-note" ||
+                (type === "credit-note" && !complaintCredit)) ? (
                 <div className="max-w-xl space-y-2">
                   <Label htmlFor="customer-lpo">Customer L.P.O. number</Label>
                   <Input
@@ -3696,6 +3700,19 @@ export function DocumentCreateWizard({
                     />
                     <p className="text-xs text-muted-foreground">
                       This note is numbered RT (returned). Credit notes from an invoice keep CN.
+                    </p>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="credit-note-lpo">L.P.O. number (optional)</Label>
+                    <Input
+                      id="credit-note-lpo"
+                      {...form.register("customerLpoNumber")}
+                      maxLength={80}
+                      autoComplete="off"
+                      placeholder="The customer's L.P.O. number"
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Printed on the credit note. Leave it blank when the customer gave none.
                     </p>
                   </div>
                 </div>
