@@ -237,16 +237,16 @@ function LedgerPane({
                   <span className="truncate px-1.5" title={item.description}>
                     {item.description}
                   </span>
-                  <span className={cn("truncate px-1.5 text-right", !(selected || isFocused) && "bg-blue-50/70 dark:bg-blue-950/30")}>
+                  <span className={cn("truncate px-1.5 text-right", !(selected || isFocused) && "bg-[#dbe1f6] dark:bg-[#26305a]")}>
                     {debit ? amount(item.originalAmount) : ""}
                   </span>
-                  <span className={cn("truncate px-1.5 text-right", !(selected || isFocused) && "bg-emerald-50/70 dark:bg-emerald-950/30")}>
+                  <span className={cn("truncate px-1.5 text-right", !(selected || isFocused) && "bg-[#ddf3d6] dark:bg-[#1f4a2c]")}>
                     {!debit ? amount(item.originalAmount) : ""}
                   </span>
                   <span
                     className={cn(
                       "truncate px-1.5 text-right font-semibold",
-                      !(selected || isFocused) && "bg-rose-50/70 dark:bg-rose-950/30"
+                      !(selected || isFocused) && "bg-[#f8dedb] dark:bg-[#5a2630]"
                     )}
                   >
                     {Math.abs(row.open) > EPSILON ? amount(signedOpen) : ""}
@@ -932,9 +932,9 @@ export function BatchAllocationBoard({
                 {summary.map((row) => (
                   <tr key={row.bucket} className="border-t border-border/40 leading-4">
                     <td className="px-1.5">{row.bucket}</td>
-                    <td className="bg-rose-50/60 px-1.5 text-right font-semibold dark:bg-rose-950/20">{row.balance ? amount(row.balance) : ""}</td>
-                    <td className="bg-blue-50/60 px-1.5 text-right dark:bg-blue-950/20">{row.debits ? amount(row.debits) : ""}</td>
-                    <td className="bg-emerald-50/60 px-1.5 text-right dark:bg-emerald-950/20">{row.credits ? amount(row.credits) : ""}</td>
+                    <td className="bg-[#f8dedb] px-1.5 text-right font-semibold dark:bg-[#5a2630]">{row.balance ? amount(row.balance) : ""}</td>
+                    <td className="bg-[#dbe1f6] px-1.5 text-right dark:bg-[#26305a]">{row.debits ? amount(row.debits) : ""}</td>
+                    <td className="bg-[#ddf3d6] px-1.5 text-right dark:bg-[#1f4a2c]">{row.credits ? amount(row.credits) : ""}</td>
                     <td className="px-1.5 text-right">{row.unallocatedCredits ? amount(row.unallocatedCredits) : ""}</td>
                     <td className="px-1.5 text-right">{row.unallocatedDebits ? amount(row.unallocatedDebits) : ""}</td>
                   </tr>
