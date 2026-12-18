@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { CustomerBranchesPanel } from "./CustomerBranchesPanel";
 import { CustomerOrdersPanel } from "./CustomerHistoryPanels";
 import CustomerBranchesPage from "@/app/(dashboard)/sales/customer-branches/page";
-import { createPartySiteApi, fetchPartySiteApi, fetchPartySitesApi, fetchSimilarPartySitesApi, syncPartySiteToSfaApi, updatePartySiteApi } from "@/lib/api/party-sites";
+import { createPartySiteApi, fetchBranchCustomersApi, fetchPartySiteApi, fetchPartySitesApi, fetchSimilarPartySitesApi, syncPartySiteToSfaApi, updatePartySiteApi } from "@/lib/api/party-sites";
 import { fetchDocumentListPageApi } from "@/lib/api/documents";
 import { toast } from "sonner";
 
@@ -15,6 +15,14 @@ vi.mock("@/lib/api/party-sites", () => ({
   syncPartySiteToSfaApi: vi.fn(),
   fetchSimilarPartySitesApi: vi.fn(),
   fetchPartySiteApi: vi.fn(),
+  fetchBranchCustomersApi: vi.fn(),
+}));
+const nav = vi.hoisted(() => ({ params: new URLSearchParams(), replace: vi.fn() }));
+vi.mock("next/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/navigation")>()),
+  useRouter: () => ({ replace: nav.replace, push: vi.fn(), prefetch: vi.fn() }),
+  useSearchParams: () => nav.params,
+  usePathname: () => "/sales/customer-branches",
 }));
 vi.mock("@/lib/api/parties", () => ({ fetchPartiesApi: vi.fn().mockResolvedValue([]) }));
 vi.mock("@/lib/api/documents", () => ({ fetchDocumentListPageApi: vi.fn() }));
@@ -34,6 +42,12 @@ beforeEach(() => {
   vi.mocked(syncPartySiteToSfaApi).mockReset();
   vi.mocked(fetchSimilarPartySitesApi).mockReset().mockResolvedValue({ erp: [], sfa: [], sfaChecked: true });
   vi.mocked(fetchPartySiteApi).mockReset();
+  vi.mocked(fetchBranchCustomersApi).mockReset().mockResolvedValue([
+    { partyId: "hq", name: "Cleanshelf", supermarket: true, branchCount: 2 },
+    { partyId: "duka", name: "Duka Moja", supermarket: false, branchCount: 1 },
+  ]);
+  nav.params = new URLSearchParams();
+  nav.replace.mockReset();
   vi.mocked(fetchDocumentListPageApi).mockReset().mockResolvedValue({ items: [], hasMore: false, nextCursor: null, limit: 25, offset: 0 });
   vi.mocked(toast.success).mockReset();
   vi.mocked(toast.warning).mockReset();
@@ -131,17 +145,27 @@ it("hides edits without write access", async () => {
   expect(screen.queryByRole("button", { name: "Send to SFA" })).not.toBeInTheDocument();
 });
 
-it("lists every customer's branches on the Branches page and narrows to those SFA lacks", async () => {
+it("lists customers on the Branches page and shows the chosen customer's branches", async () => {
+  const { rerender } = render(<CustomerBranchesPage />);
+  fireEvent.click(await screen.findByRole("button", { name: /Cleanshelf/ }));
+  expect(nav.replace).toHaveBeenCalledWith("/sales/customer-branches?customer=hq", { scroll: false });
+  expect(screen.getByText("Choose a customer")).toBeInTheDocument();
+  nav.params = new URLSearchParams("customer=hq");
+  rerender(<CustomerBranchesPage />);
+  expect(await screen.findByText("Cleanshelf K mall")).toBeInTheDocument();
+  expect(fetchPartySitesApi).toHaveBeenLastCalledWith(expect.objectContaining({ partyId: "hq", withDetails: true }));
+});
+
+it("searches customers and branch names from the Branches page", async () => {
   render(<CustomerBranchesPage />);
-  expect(await screen.findAllByRole("link", { name: "Cleanshelf" })).toHaveLength(2);
-  expect(fetchPartySitesApi).toHaveBeenLastCalledWith(expect.objectContaining({ withDetails: true, sfaMissing: false }));
-  fireEvent.click(screen.getByLabelText("Only branches not in SFA"));
-  await waitFor(() => expect(fetchPartySitesApi).toHaveBeenLastCalledWith(expect.objectContaining({ sfaMissing: true })));
+  await screen.findByRole("button", { name: /Duka Moja/ });
+  fireEvent.change(screen.getByLabelText("Search customers or branches"), { target: { value: "kmall" } });
+  await waitFor(() => expect(fetchBranchCustomersApi).toHaveBeenLastCalledWith("kmall"));
 });
 
 it("asks for the customer when a branch is added from the Branches page", async () => {
   render(<CustomerBranchesPage />);
-  await screen.findByText("Cleanshelf K mall");
+  await screen.findByRole("button", { name: /Cleanshelf/ });
   fireEvent.click(screen.getByRole("button", { name: /Add branch/ }));
   fireEvent.change(screen.getByLabelText("Branch name"), { target: { value: "Naivas Kitale" } });
   fireEvent.click(screen.getByRole("button", { name: "Save branch" }));

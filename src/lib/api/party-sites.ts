@@ -129,3 +129,21 @@ export async function fetchSimilarPartySitesApi(params: {
   );
   return { erp: data.erp ?? [], sfa: data.sfa ?? [], sfaChecked: Boolean(data.sfaChecked) };
 }
+
+/** A customer that has branches, for the Branches page. */
+export type BranchCustomerRow = {
+  partyId: string;
+  name: string;
+  code?: string;
+  supermarket: boolean;
+  branchCount: number;
+  /** With a search: how many of its branch names match. */
+  matchedBranches?: number;
+};
+
+export async function fetchBranchCustomersApi(search?: string): Promise<BranchCustomerRow[]> {
+  requireLiveApi("branch customers");
+  const qs = search?.trim() ? `?search=${encodeURIComponent(search.trim())}` : "";
+  const data = await apiRequest<{ items?: BranchCustomerRow[] }>(`/api/party-sites/customers${qs}`);
+  return data.items ?? [];
+}

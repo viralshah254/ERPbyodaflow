@@ -275,6 +275,10 @@ export function JoyOrderShipToField({
       toast.error("Type the delivery address, then save it.");
       return;
     }
+    if (!/[A-Za-z]/.test(text) || text.length < 2) {
+      toast.error("Type the delivery place name, not a number.");
+      return;
+    }
     try {
       const existing = await fetchPartySitesApi({ partyId, status: "ACTIVE", search: text, limit: 20 });
       const typed = text.toLowerCase();

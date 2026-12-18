@@ -1,30 +1,32 @@
 "use client";
 
 import * as React from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { PageShell } from "@/components/layout/page-shell";
 import { PageHeader } from "@/components/layout/page-header";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { EmptyState } from "@/components/ui/empty-state";
 import { BranchEditorSheet } from "@/components/customers/BranchEditorSheet";
-import { BranchesTable } from "@/components/customers/BranchesTable";
-import { fetchPartySitesApi, type PartySiteRow } from "@/lib/api/party-sites";
+import { CustomerBranchesPanel } from "@/components/customers/CustomerBranchesPanel";
+import { fetchBranchCustomersApi, type BranchCustomerRow } from "@/lib/api/party-sites";
 import { useCanWriteSales } from "@/lib/rbac/use-write-guard";
+import { cn } from "@/lib/utils";
 import * as Icons from "lucide-react";
 
-const PAGE_SIZE = 100;
-
-/** Every customer's delivery branches in one place: add, rename, and send to SFA. */
+/** Customers that have branches; choosing one shows its branches beside the list. */
 export default function CustomerBranchesPage() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const canWrite = useCanWriteSales();
+  const selectedId = searchParams.get("customer") ?? "";
   const [search, setSearch] = React.useState("");
   const [query, setQuery] = React.useState("");
-  const [missingOnly, setMissingOnly] = React.useState(false);
-  const [rows, setRows] = React.useState<PartySiteRow[] | null>(null);
-  const [nextCursor, setNextCursor] = React.useState<string | null>(null);
-  const [loadingMore, setLoadingMore] = React.useState(false);
+  const [customers, setCustomers] = React.useState<BranchCustomerRow[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
-  const [editor, setEditor] = React.useState<{ site: PartySiteRow | null } | null>(null);
+  const [adding, setAdding] = React.useState(false);
+  const [panelKey, setPanelKey] = React.useState(0);
   const requestRef = React.useRef(0);
 
   React.useEffect(() => {
@@ -35,103 +37,108 @@ export default function CustomerBranchesPage() {
   const load = React.useCallback(async () => {
     const request = ++requestRef.current;
     setError(null);
-    setRows(null);
     try {
-      const page = await fetchPartySitesApi({ search: query || undefined, sfaMissing: missingOnly, withDetails: true, limit: PAGE_SIZE });
-      if (request !== requestRef.current) return;
-      setRows(page.items);
-      setNextCursor(page.nextCursor);
+      const rows = await fetchBranchCustomersApi(query || undefined);
+      if (request === requestRef.current) setCustomers(rows);
     } catch (err) {
       if (request !== requestRef.current) return;
-      setRows([]);
-      setNextCursor(null);
-      setError(err instanceof Error ? err.message : "Could not load branches.");
+      setCustomers([]);
+      setError(err instanceof Error ? err.message : "Could not load customers.");
     }
-  }, [query, missingOnly]);
+  }, [query]);
 
   React.useEffect(() => { void load(); }, [load]);
 
-  const loadMore = async () => {
-    if (!nextCursor) return;
-    const request = requestRef.current;
-    setLoadingMore(true);
-    try {
-      const page = await fetchPartySitesApi({ search: query || undefined, sfaMissing: missingOnly, withDetails: true, limit: PAGE_SIZE, cursor: nextCursor });
-      if (request !== requestRef.current) return;
-      setRows((old) => [...(old ?? []), ...page.items]);
-      setNextCursor(page.nextCursor);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load more branches.");
-    } finally {
-      setLoadingMore(false);
-    }
+  const select = (partyId: string) => {
+    const params = new URLSearchParams(searchParams.toString());
+    params.set("customer", partyId);
+    router.replace(`/sales/customer-branches?${params.toString()}`, { scroll: false });
   };
+
+  const selected = customers?.find((c) => c.partyId === selectedId) ?? null;
 
   return (
     <PageShell>
       <PageHeader
         title="Branches"
-        description="Delivery branches of every customer. Supermarket branches are one shared SFA master: names saved here are the names every rep sees."
+        description="Choose a customer to see and manage its branches. Supermarket branches are one shared SFA master: names saved here are the names every rep sees."
         breadcrumbs={[
           { label: "SFA sync", href: "/sales/odaflow-customer-matching" },
           { label: "Branches" },
         ]}
         sticky
         actions={canWrite ? (
-          <Button onClick={() => setEditor({ site: null })}>
+          <Button onClick={() => setAdding(true)}>
             <Icons.Plus className="mr-1.5 h-4 w-4" />
             Add branch
           </Button>
         ) : undefined}
       />
-      <div className="space-y-4 px-6 pb-24 pt-4">
-        <div className="flex flex-wrap items-center gap-3">
+      <div className="grid gap-6 px-6 pb-24 pt-4 md:grid-cols-[minmax(260px,340px)_1fr]">
+        <aside className="space-y-3" aria-label="Customers">
           <Input
-            aria-label="Search branches"
-            placeholder="Search branch name, code, address…"
+            aria-label="Search customers or branches"
+            placeholder="Search customer or branch…"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="max-w-md"
           />
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={missingOnly} onChange={(e) => setMissingOnly(e.target.checked)} />
-            Only branches not in SFA
-          </label>
-        </div>
-
-        {error && rows?.length === 0 ? (
-          <div role="alert" className="space-y-2 text-sm">
-            <p>{error}</p>
-            <Button variant="outline" size="sm" onClick={() => void load()}>Retry branches</Button>
-          </div>
-        ) : rows === null ? (
-          <p role="status" className="text-sm text-muted-foreground">Loading branches…</p>
-        ) : rows.length === 0 ? (
-          <EmptyState
-            icon="GitBranch"
-            title={missingOnly ? "SFA has every branch" : query ? "No matching branches" : "No branches yet"}
-            description={missingOnly ? "Every supermarket branch here is also in SFA." : query ? "Try a different search." : "Add the places your customers take deliveries."}
-          />
-        ) : (
-          <>
-            <BranchesTable rows={rows} showCustomer canWrite={canWrite} onEdit={(site) => setEditor({ site })} onChanged={() => void load()} />
-            <div className="flex items-center justify-between text-sm text-muted-foreground">
-              <span>{rows.length} branch{rows.length === 1 ? "" : "es"} shown</span>
-              {nextCursor ? (
-                <Button variant="outline" size="sm" disabled={loadingMore} onClick={() => void loadMore()}>
-                  {loadingMore ? "Loading…" : "Load more"}
-                </Button>
-              ) : null}
+          {error ? (
+            <div role="alert" className="space-y-2 text-sm">
+              <p>{error}</p>
+              <Button variant="outline" size="sm" onClick={() => void load()}>Retry</Button>
             </div>
-          </>
-        )}
+          ) : customers === null ? (
+            <p role="status" className="text-sm text-muted-foreground">Loading customers…</p>
+          ) : customers.length === 0 ? (
+            <p className="text-sm text-muted-foreground">{query ? "No customer or branch matches." : "No customer has branches yet."}</p>
+          ) : (
+            <ul className="max-h-[70vh] divide-y overflow-y-auto rounded-md border">
+              {customers.map((customer) => {
+                const active = customer.partyId === selectedId;
+                return (
+                  <li key={customer.partyId}>
+                    <button
+                      type="button"
+                      aria-current={active ? "true" : undefined}
+                      onClick={() => select(customer.partyId)}
+                      className={cn(
+                        "flex w-full items-start justify-between gap-3 px-3 py-2.5 text-left text-sm hover:bg-muted/60",
+                        active && "bg-muted"
+                      )}
+                    >
+                      <span className="min-w-0">
+                        <span className="block font-medium">{customer.name}</span>
+                        <span className="block text-xs text-muted-foreground">
+                          {customer.code ? `${customer.code} · ` : ""}
+                          {customer.matchedBranches ? `${customer.matchedBranches} matching branch${customer.matchedBranches === 1 ? "" : "es"}` : customer.supermarket ? "Supermarket" : "Direct"}
+                        </span>
+                      </span>
+                      <Badge variant="secondary" className="shrink-0">{customer.branchCount}</Badge>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </aside>
+
+        <section aria-label="Branches of the chosen customer" className="min-w-0">
+          {selectedId ? (
+            <div className="space-y-2">
+              {selected ? <h2 className="text-lg font-semibold">{selected.name}</h2> : null}
+              <CustomerBranchesPanel key={`${selectedId}:${panelKey}`} partyId={selectedId} canWrite={canWrite} />
+            </div>
+          ) : (
+            <EmptyState icon="GitBranch" title="Choose a customer" description="Its branches show here, where you can add and rename them." />
+          )}
+        </section>
       </div>
 
       <BranchEditorSheet
-        open={editor !== null}
-        onOpenChange={(open) => { if (!open) setEditor(null); }}
-        site={editor?.site ?? null}
-        onSaved={() => void load()}
+        open={adding}
+        onOpenChange={setAdding}
+        site={null}
+        onSaved={() => { void load(); setPanelKey((n) => n + 1); }}
       />
     </PageShell>
   );

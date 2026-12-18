@@ -1022,6 +1022,10 @@ export function DocumentCreateWizard({
       toast.error("Type the delivery address in the search, then save it on this customer.");
       return;
     }
+    if (!/[A-Za-z]/.test(text) || text.length < 2) {
+      toast.error("Type the delivery place name, not a number.");
+      return;
+    }
     if (!isApiConfigured()) return;
     setShipAddressSaving(true);
     setDeliverySiteError("");
