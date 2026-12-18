@@ -14,6 +14,7 @@ import { CustomerCreditTab } from "@/components/customers/CustomerCreditTab";
 import { CustomerVatWithholdingCard } from "@/components/customers/CustomerVatWithholdingCard";
 import { CustomerLedger } from "@/components/customers/CustomerLedger";
 import { CustomerFormSheet } from "@/components/customers/CustomerFormSheet";
+import { CustomerBranchesPanel } from "@/components/customers/CustomerBranchesPanel";
 import {
   CustomerCreditNotes,
   CustomerInvoicesPanel,
@@ -34,7 +35,7 @@ import { useOrgContext } from "@/stores/orgContextStore";
 import { toast } from "sonner";
 import * as Icons from "lucide-react";
 
-const TABS = ["overview", "orders", "invoices", "payments", "credit", "ledger"] as const;
+const TABS = ["overview", "branches", "orders", "invoices", "payments", "credit", "ledger"] as const;
 type TabId = (typeof TABS)[number];
 
 function isTab(value: string | null): value is TabId {
@@ -58,7 +59,7 @@ export default function Customer360Page() {
 
   const requested = searchParams.get("tab");
   const initialTab: TabId =
-    isTab(requested) && ((requested !== "ledger" && requested !== "payments") || canReadAr)
+    isTab(requested) && ((requested !== "ledger" && requested !== "payments") || canReadAr) && (requested !== "branches" || fmcg)
       ? requested
       : "overview";
   const [tab, setTab] = React.useState<TabId>(initialTab);
@@ -104,13 +105,26 @@ export default function Customer360Page() {
 
   React.useEffect(() => { void load(); return cancelLoad; }, [load, cancelLoad]);
 
+  /** Orders tab branch filter, kept in the URL so it can be shared. */
+  const shipToSiteId = searchParams.get("branch") ?? "";
+  const replaceParams = (edit: (params: URLSearchParams) => void) => {
+    const nextParams = new URLSearchParams(searchParams.toString());
+    edit(nextParams);
+    router.replace(`/sales/customers/${encodeURIComponent(id)}?${nextParams.toString()}`, { scroll: false });
+  };
   const onTabChange = (value: string) => {
     const next = isTab(value) ? value : "overview";
     if ((next === "ledger" || next === "payments") && !canReadAr) return;
     setTab(next);
-    const nextParams = new URLSearchParams(searchParams.toString());
-    nextParams.set("tab", next);
-    router.replace(`/sales/customers/${encodeURIComponent(id)}?${nextParams.toString()}`, { scroll: false });
+    replaceParams((params) => params.set("tab", next));
+  };
+  const showOrdersForBranch = (siteId: string) => {
+    setTab("orders");
+    replaceParams((params) => {
+      params.set("tab", "orders");
+      if (siteId) params.set("branch", siteId);
+      else params.delete("branch");
+    });
   };
 
   const address = [
@@ -173,6 +187,7 @@ export default function Customer360Page() {
             {canReadAr && !creditLoading && !credit ? <div role="alert" className="mb-4 rounded border p-3 text-sm">Credit information is unavailable. <Button variant="outline" size="sm" onClick={() => void load()}>Retry customer data</Button></div> : null}
             <TabsList className="mb-4 flex h-auto flex-wrap" data-tutorial-hint="customer-tabs">
               <TabsTrigger value="overview">Overview</TabsTrigger>
+              {fmcg ? <TabsTrigger value="branches">Branches</TabsTrigger> : null}
               <TabsTrigger value="orders">Orders</TabsTrigger>
               <TabsTrigger value="invoices">Invoices</TabsTrigger>
               {canReadAr ? <TabsTrigger value="payments">Payments</TabsTrigger> : null}
@@ -322,8 +337,14 @@ export default function Customer360Page() {
               />
             </TabsContent>
 
+            {fmcg ? (
+              <TabsContent value="branches">
+                <CustomerBranchesPanel partyId={id} canWrite={canWriteSales} onViewOrders={showOrdersForBranch} />
+              </TabsContent>
+            ) : null}
+
             <TabsContent value="orders">
-              <CustomerOrdersPanel key={id} partyId={id} />
+              <CustomerOrdersPanel key={id} partyId={id} shipToSiteId={shipToSiteId} onShipToSiteChange={showOrdersForBranch} />
             </TabsContent>
 
             <TabsContent value="invoices">

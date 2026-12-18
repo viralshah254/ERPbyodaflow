@@ -851,6 +851,8 @@ export type FetchDocumentListOpts = {
   search?: string;
   branchId?: string;
   partyId?: string;
+  /** Sales order, delivery, invoice, credit note: one delivery branch (party site) of the customer. */
+  shipToSiteId?: string;
   warehouseId?: string;
   dateFrom?: string;
   dateTo?: string;
@@ -907,6 +909,7 @@ export async function fetchDocumentListPageApi(
   if (opts?.search?.trim()) params.set("search", opts.search.trim());
   if (opts?.branchId?.trim()) params.set("branchId", opts.branchId.trim());
   if (opts?.partyId?.trim()) params.set("partyId", opts.partyId.trim());
+  if (opts?.shipToSiteId?.trim()) params.set("shipToSiteId", opts.shipToSiteId.trim());
   if (opts?.warehouseId?.trim()) params.set("warehouseId", opts.warehouseId.trim());
   if (opts?.dateFrom?.trim()) params.set("dateFrom", opts.dateFrom.trim());
   if (opts?.dateTo?.trim()) params.set("dateTo", opts.dateTo.trim());
