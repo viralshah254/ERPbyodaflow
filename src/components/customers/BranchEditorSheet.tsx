@@ -95,7 +95,10 @@ function draftFromSfa(branch: SfaBranchSuggestion): Draft {
   };
 }
 
-type Similar = { erp: PartySiteRow[]; sfa: SfaBranchSuggestion[] };
+type Similar = { erp: PartySiteRow[]; sfa: SfaBranchSuggestion[]; searched: string };
+
+/** A row picked in the "already exists?" list, before the person decides what to do with it. */
+type Picked = { kind: "erp"; site: PartySiteRow } | { kind: "sfa"; branch: SfaBranchSuggestion };
 
 function conflictSiteId(err: unknown): string | undefined {
   const e = err as { status?: number; body?: { details?: { siteId?: string } } };
@@ -108,7 +111,8 @@ export function BranchEditorSheet({ open, onOpenChange, site, partyId, initialNa
   const [draft, setDraft] = React.useState<Draft>(() => draftFrom(site));
   const [customer, setCustomer] = React.useState<AsyncSearchableSelectOption | null>(null);
   const [adopt, setAdopt] = React.useState<SfaBranchSuggestion | null>(null);
-  const [similar, setSimilar] = React.useState<Similar>({ erp: [], sfa: [] });
+  const [similar, setSimilar] = React.useState<Similar>({ erp: [], sfa: [], searched: "" });
+  const [picked, setPicked] = React.useState<Picked | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [portalHost, setPortalHost] = React.useState<HTMLElement | null>(null);
 
@@ -118,26 +122,28 @@ export function BranchEditorSheet({ open, onOpenChange, site, partyId, initialNa
     setDraft(site ? draftFrom(site) : { ...draftFrom(null), name: initialName?.trim() ?? "" });
     setCustomer(null);
     setAdopt(null);
-    setSimilar({ erp: [], sfa: [] });
+    setPicked(null);
+    setSimilar({ erp: [], sfa: [], searched: "" });
   }, [open, site, initialName]);
 
   const ownerId = current?.partyId || partyId || customer?.id || "";
   const askCustomer = !site && !partyId;
   const adding = !current;
 
-  // While adding, look for the same branch already in this ERP or in SFA's shared master.
+  // While adding, search as the name is typed (from 3 letters): this customer's branches and
+  // SFA's shared master, so an existing branch is picked instead of added twice.
   const typedName = draft.name.replace(/\s+/g, " ").trim();
   React.useEffect(() => {
     if (!open || !adding || adopt || !ownerId || typedName.length < 3) {
-      setSimilar({ erp: [], sfa: [] });
+      setSimilar({ erp: [], sfa: [], searched: "" });
       return;
     }
     let cancelled = false;
     const t = setTimeout(() => {
       void fetchSimilarPartySitesApi({ partyId: ownerId, name: typedName })
-        .then((found) => { if (!cancelled) setSimilar({ erp: found.erp, sfa: found.sfa }); })
-        .catch(() => { if (!cancelled) setSimilar({ erp: [], sfa: [] }); });
-    }, 350);
+        .then((found) => { if (!cancelled) setSimilar({ erp: found.erp, sfa: found.sfa, searched: typedName }); })
+        .catch(() => { if (!cancelled) setSimilar({ erp: [], sfa: [], searched: "" }); });
+    }, 300);
     return () => { cancelled = true; clearTimeout(t); };
   }, [open, adding, adopt, ownerId, typedName]);
 
@@ -145,13 +151,15 @@ export function BranchEditorSheet({ open, onOpenChange, site, partyId, initialNa
     setCurrent(existing);
     setDraft(draftFrom(existing));
     setAdopt(null);
-    setSimilar({ erp: [], sfa: [] });
+    setPicked(null);
+    setSimilar({ erp: [], sfa: [], searched: "" });
   };
 
   const adoptSfaBranch = (branch: SfaBranchSuggestion) => {
     setAdopt(branch);
     setDraft(draftFromSfa(branch));
-    setSimilar({ erp: [], sfa: [] });
+    setPicked(null);
+    setSimilar({ erp: [], sfa: [], searched: "" });
   };
 
   const loadCustomers = React.useCallback(async (query: string) => {
@@ -264,32 +272,68 @@ export function BranchEditorSheet({ open, onOpenChange, site, partyId, initialNa
               </Button>
             </div>
           ) : null}
-          {adding && (similar.erp.length > 0 || similar.sfa.length > 0) ? (
-            <div className="space-y-3 rounded-md border border-amber-500/50 bg-amber-500/5 p-3 text-sm" aria-label="Branches with a similar name">
-              <p className="font-medium">Is it one of these? Use it instead of adding a duplicate.</p>
-              {similar.erp.map((existing) => (
-                <div key={existing.id} className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="font-medium">{existing.name}</p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      Already a branch of this customer{branchAddressText(existing) ? ` · ${branchAddressText(existing)}` : ""}
-                    </p>
-                  </div>
-                  <Button size="sm" variant="outline" onClick={() => editInstead(existing)}>Edit this branch</Button>
-                </div>
-              ))}
-              {similar.sfa.map((branch) => (
-                <div key={branch.odaflowBranchId} className="flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="font-medium">{branch.name}</p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      In SFA, not in this ERP yet{branch.address ? ` · ${branch.address}` : ""}
-                    </p>
-                  </div>
-                  <Button size="sm" variant="outline" onClick={() => adoptSfaBranch(branch)}>Use this branch</Button>
-                </div>
-              ))}
+          {adding && !adopt && picked ? (
+            <div className="space-y-2 rounded-md border border-primary/40 bg-primary/5 p-3 text-sm" aria-label="Chosen existing branch">
+              <p className="font-medium">{picked.kind === "erp" ? picked.site.name : picked.branch.name}</p>
+              <p className="text-xs text-muted-foreground">
+                {picked.kind === "erp"
+                  ? `Already a branch of this customer${branchAddressText(picked.site) ? ` · ${branchAddressText(picked.site)}` : ""}`
+                  : `In SFA, not in this ERP yet${picked.branch.address ? ` · ${picked.branch.address}` : ""}`}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {picked.kind === "erp" ? (
+                  <Button size="sm" onClick={() => editInstead(picked.site)}>Edit this branch</Button>
+                ) : (
+                  <Button size="sm" onClick={() => adoptSfaBranch(picked.branch)}>Use this branch</Button>
+                )}
+                <Button size="sm" variant="outline" onClick={() => setPicked(null)}>Cancel selection</Button>
+              </div>
             </div>
+          ) : null}
+          {adding && !adopt && !picked && typedName.length >= 3 && similar.searched ? (
+            similar.erp.length > 0 || similar.sfa.length > 0 ? (
+              <div className="space-y-1 rounded-md border border-amber-500/50 bg-amber-500/5 p-2 text-sm" aria-label="Branches with a similar name">
+                <p className="px-1 pb-1 text-xs font-medium">Already exists? Choose it instead of adding a duplicate.</p>
+                <ul className="max-h-56 space-y-0.5 overflow-y-auto">
+                  {similar.erp.map((existing) => (
+                    <li key={existing.id}>
+                      <button
+                        type="button"
+                        className="flex w-full items-start justify-between gap-3 rounded px-2 py-1.5 text-left hover:bg-muted"
+                        onClick={() => setPicked({ kind: "erp", site: existing })}
+                      >
+                        <span className="min-w-0">
+                          <span className="block font-medium">{existing.name}</span>
+                          {branchAddressText(existing) ? (
+                            <span className="block truncate text-xs text-muted-foreground">{branchAddressText(existing)}</span>
+                          ) : null}
+                        </span>
+                        <span className="shrink-0 text-xs text-muted-foreground">In this ERP</span>
+                      </button>
+                    </li>
+                  ))}
+                  {similar.sfa.map((branch) => (
+                    <li key={branch.odaflowBranchId}>
+                      <button
+                        type="button"
+                        className="flex w-full items-start justify-between gap-3 rounded px-2 py-1.5 text-left hover:bg-muted"
+                        onClick={() => setPicked({ kind: "sfa", branch })}
+                      >
+                        <span className="min-w-0">
+                          <span className="block font-medium">{branch.name}</span>
+                          {branch.address ? <span className="block truncate text-xs text-muted-foreground">{branch.address}</span> : null}
+                        </span>
+                        <span className="shrink-0 text-xs text-muted-foreground">In SFA</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground" role="status">
+                No branch of this customer, here or in SFA, matches “{similar.searched}”. Saving adds a new branch.
+              </p>
+            )
           ) : null}
           <div className="space-y-1.5">
             <Label htmlFor="branch-code">Branch code (optional)</Label>
@@ -303,7 +347,7 @@ export function BranchEditorSheet({ open, onOpenChange, site, partyId, initialNa
         </div>
         <SheetFooter className="border-t px-6 py-4">
           <Button variant="outline" disabled={saving} onClick={() => onOpenChange(false)}>Cancel</Button>
-          <Button disabled={saving} onClick={() => void save()}>{saving ? "Saving…" : "Save branch"}</Button>
+          <Button disabled={saving || (adding && Boolean(picked))} onClick={() => void save()}>{saving ? "Saving…" : "Save branch"}</Button>
         </SheetFooter>
       </SheetContent>
     </Sheet>

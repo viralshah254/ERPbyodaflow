@@ -86,7 +86,12 @@ it("shows the existing branch while a new one is typed and edits it instead", as
   fireEvent.click(screen.getByRole("button", { name: /Add branch/ }));
   fireEvent.change(screen.getByLabelText("Branch name"), { target: { value: "cleanshelf kmall" } });
   await waitFor(() => expect(fetchSimilarPartySitesApi).toHaveBeenCalledWith({ partyId: "hq", name: "cleanshelf kmall" }));
-  fireEvent.click(await screen.findByRole("button", { name: "Edit this branch" }));
+  fireEvent.click(await screen.findByRole("button", { name: /Cleanshelf K mall.*In this ERP/ }));
+  expect(screen.getByRole("button", { name: "Save branch" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Cancel selection" }));
+  expect(screen.getByRole("button", { name: /Cleanshelf K mall.*In this ERP/ })).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /Cleanshelf K mall.*In this ERP/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit this branch" }));
   expect(screen.getByText("Edit branch")).toBeInTheDocument();
   expect(screen.getByLabelText("Branch name")).toHaveValue("Cleanshelf K mall");
   fireEvent.click(screen.getByRole("button", { name: "Save branch" }));
@@ -104,8 +109,9 @@ it("adds a branch SFA already has by linking it, not by creating a second one", 
   render(<CustomerBranchesPanel partyId="hq" canWrite />);
   await screen.findByText("Cleanshelf K mall");
   fireEvent.click(screen.getByRole("button", { name: /Add branch/ }));
-  fireEvent.change(screen.getByLabelText("Branch name"), { target: { value: "cleanshelf south B" } });
-  fireEvent.click(await screen.findByRole("button", { name: "Use this branch" }));
+  fireEvent.change(screen.getByLabelText("Branch name"), { target: { value: "sou" } });
+  fireEvent.click(await screen.findByRole("button", { name: /Cleanshelf South B.*In SFA/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Use this branch" }));
   expect(screen.getByLabelText("Branch name")).toHaveValue("Cleanshelf South B");
   fireEvent.click(screen.getByRole("button", { name: "Save branch" }));
   await waitFor(() => expect(createPartySiteApi).toHaveBeenCalledWith(expect.objectContaining({
@@ -113,6 +119,15 @@ it("adds a branch SFA already has by linking it, not by creating a second one", 
     name: "Cleanshelf South B",
     odaflowBranchId: "686a858526b9838cabbefe95",
   })));
+});
+
+it("says when nothing matches, so saving adds a new branch", async () => {
+  render(<CustomerBranchesPanel partyId="hq" canWrite />);
+  await screen.findByText("Cleanshelf K mall");
+  fireEvent.click(screen.getByRole("button", { name: /Add branch/ }));
+  fireEvent.change(screen.getByLabelText("Branch name"), { target: { value: "Thi" } });
+  expect(await screen.findByText(/matches “Thi”\. Saving adds a new branch/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Save branch" })).toBeEnabled();
 });
 
 it("opens the existing branch when the server says the name is taken", async () => {

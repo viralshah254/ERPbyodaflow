@@ -66,24 +66,27 @@ export default function CustomerBranchesPage() {
     <PageShell>
       <PageHeader
         title="Branches"
-        description="Choose a customer to see and manage its branches. Supermarket branches are one shared SFA master: names saved here are the names every rep sees."
+        titleClassName="text-base sm:text-base"
+        titleAddon={<span className="text-xs text-muted-foreground">Names saved here are the names every SFA rep sees.</span>}
+        dense
         breadcrumbs={[
           { label: "SFA sync", href: "/sales/odaflow-customer-matching" },
           { label: "Branches" },
         ]}
         sticky
         actions={canWrite ? (
-          <Button onClick={() => setAdding(true)}>
-            <Icons.Plus className="mr-1.5 h-4 w-4" />
+          <Button size="sm" title={selected ? `Add a branch to ${selected.name}` : undefined} onClick={() => setAdding(true)}>
+            <Icons.Plus className="mr-1 h-4 w-4" />
             Add branch
           </Button>
         ) : undefined}
       />
-      <div className="grid gap-6 px-6 pb-24 pt-4 md:grid-cols-[minmax(260px,340px)_1fr]">
-        <aside className="space-y-3" aria-label="Customers">
+      <div className="grid gap-4 px-4 pb-8 pt-3 md:grid-cols-[minmax(220px,300px)_1fr]">
+        <aside className="space-y-2" aria-label="Customers">
           <Input
             aria-label="Search customers or branches"
             placeholder="Search customer or branch…"
+            className="h-8"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
@@ -97,7 +100,7 @@ export default function CustomerBranchesPage() {
           ) : customers.length === 0 ? (
             <p className="text-sm text-muted-foreground">{query ? "No customer or branch matches." : "No customer has branches yet."}</p>
           ) : (
-            <ul className="max-h-[70vh] divide-y overflow-y-auto rounded-md border">
+            <ul className="max-h-[calc(100vh-9rem)] divide-y overflow-y-auto rounded-md border">
               {customers.map((customer) => {
                 const active = customer.partyId === selectedId;
                 return (
@@ -107,18 +110,18 @@ export default function CustomerBranchesPage() {
                       aria-current={active ? "true" : undefined}
                       onClick={() => select(customer.partyId)}
                       className={cn(
-                        "flex w-full items-start justify-between gap-3 px-3 py-2.5 text-left text-sm hover:bg-muted/60",
+                        "flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-sm hover:bg-muted/60",
                         active && "bg-muted"
                       )}
                     >
                       <span className="min-w-0">
-                        <span className="block font-medium">{customer.name}</span>
-                        <span className="block text-xs text-muted-foreground">
+                        <span className="block truncate font-medium" title={customer.name}>{customer.name}</span>
+                        <span className="block truncate text-xs text-muted-foreground">
                           {customer.code ? `${customer.code} · ` : ""}
                           {customer.matchedBranches ? `${customer.matchedBranches} matching branch${customer.matchedBranches === 1 ? "" : "es"}` : customer.supermarket ? "Supermarket" : "Direct"}
                         </span>
                       </span>
-                      <Badge variant="secondary" className="shrink-0">{customer.branchCount}</Badge>
+                      <Badge variant="secondary" className="shrink-0 px-1.5 py-0 text-xs">{customer.branchCount}</Badge>
                     </button>
                   </li>
                 );
@@ -129,10 +132,18 @@ export default function CustomerBranchesPage() {
 
         <section aria-label="Branches of the chosen customer" className="min-w-0">
           {selectedId ? (
-            <div className="space-y-2">
-              {selected ? <h2 className="text-lg font-semibold">{selected.name}</h2> : null}
-              <CustomerBranchesPanel key={`${selectedId}:${panelKey}`} partyId={selectedId} canWrite={canWrite} />
-            </div>
+            <CustomerBranchesPanel
+              key={`${selectedId}:${panelKey}`}
+              partyId={selectedId}
+              canWrite={canWrite}
+              embedded
+              title={selected ? (
+                <h2 className="truncate text-base font-semibold" title={selected.name}>
+                  {selected.name}
+                  {selected.code ? <span className="ml-2 text-xs font-normal text-muted-foreground">{selected.code}</span> : null}
+                </h2>
+              ) : null}
+            />
           ) : (
             <EmptyState icon="GitBranch" title="Choose a customer" description="Its branches show here, where you can add and rename them." />
           )}
@@ -143,6 +154,7 @@ export default function CustomerBranchesPage() {
         open={adding}
         onOpenChange={setAdding}
         site={null}
+        partyId={selectedId || undefined}
         onSaved={() => { void load(); setPanelKey((n) => n + 1); }}
       />
       <BranchEditorSheet

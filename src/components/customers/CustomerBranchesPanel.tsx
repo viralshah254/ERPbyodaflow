@@ -9,13 +9,20 @@ import { BranchEditorSheet, branchAddressText } from "./BranchEditorSheet";
 import { BranchesTable } from "./BranchesTable";
 import * as Icons from "lucide-react";
 
-type Props = { partyId: string; canWrite: boolean };
+type Props = {
+  partyId: string;
+  canWrite: boolean;
+  /** Inside the Branches page: one compact toolbar row; the page header owns Add branch. */
+  embedded?: boolean;
+  /** Shown at the start of the embedded toolbar (the customer's name). */
+  title?: React.ReactNode;
+};
 
 /**
  * Delivery branches of one customer. Adding or renaming one here updates the
  * supermarket's branch in SFA (one shared master), so reps see the same name.
  */
-export function CustomerBranchesPanel({ partyId, canWrite }: Props) {
+export function CustomerBranchesPanel({ partyId, canWrite, embedded = false, title }: Props) {
   const [sites, setSites] = React.useState<PartySiteRow[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [search, setSearch] = React.useState("");
@@ -44,8 +51,29 @@ export function CustomerBranchesPanel({ partyId, canWrite }: Props) {
     return rows.filter((s) => [s.name, s.code, s.phone, branchAddressText(s)].filter(Boolean).join(" ").toLowerCase().includes(q));
   }, [sites, search]);
 
+  const searchBox = (
+    <Input
+      aria-label="Search branches"
+      placeholder="Search name, code, address, phone…"
+      value={search}
+      onChange={(e) => setSearch(e.target.value)}
+      className={embedded ? "h-8 w-full sm:w-72" : "max-w-md"}
+    />
+  );
+  const countText = sites && sites.length > 0
+    ? visible.length === sites.length ? `${sites.length} branch${sites.length === 1 ? "" : "es"}` : `${visible.length} of ${sites.length}`
+    : null;
+
   return (
-    <section className="space-y-4" aria-label="Branches">
+    <section className={embedded ? "space-y-2" : "space-y-4"} aria-label="Branches">
+      {embedded ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <div className="min-w-0 flex-1">{title}</div>
+          {countText ? <span className="text-xs text-muted-foreground" role="status">{countText}</span> : null}
+          {searchBox}
+        </div>
+      ) : (
+      <>
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="space-y-1">
           <h2 className="text-base font-semibold">Branches</h2>
@@ -61,13 +89,9 @@ export function CustomerBranchesPanel({ partyId, canWrite }: Props) {
         ) : null}
       </div>
 
-      <Input
-        aria-label="Search branches"
-        placeholder="Search name, code, address, phone…"
-        value={search}
-        onChange={(e) => setSearch(e.target.value)}
-        className="max-w-md"
-      />
+      {searchBox}
+      </>
+      )}
 
       {error ? (
         <div role="alert" className="space-y-2 text-sm">
@@ -84,7 +108,7 @@ export function CustomerBranchesPanel({ partyId, canWrite }: Props) {
           action={sites.length === 0 && canWrite ? { label: "Add branch", onClick: () => setEditor({ site: null }) } : undefined}
         />
       ) : (
-        <BranchesTable rows={visible} canWrite={canWrite} onEdit={(site) => setEditor({ site })} onChanged={() => void load()} />
+        <BranchesTable rows={visible} dense={embedded} canWrite={canWrite} onEdit={(site) => setEditor({ site })} onChanged={() => void load()} />
       )}
 
       <BranchEditorSheet

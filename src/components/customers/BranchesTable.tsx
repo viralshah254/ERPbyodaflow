@@ -9,6 +9,7 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { mergePartySiteApi, syncPartySiteToSfaApi, type BranchTwin, type PartySiteRow } from "@/lib/api/party-sites";
 import { announceBranchSync, branchAddressText } from "./BranchEditorSheet";
 import { toast } from "sonner";
+import { cn } from "@/lib/utils";
 
 export function branchOrdersHref(site: Pick<PartySiteRow, "id" | "partyId">): string {
   return `/sales/customers/${encodeURIComponent(site.partyId)}?tab=orders&branch=${encodeURIComponent(site.id)}`;
@@ -23,13 +24,18 @@ const SFA_LABEL: Record<NonNullable<PartySiteRow["sfa"]>, { text: string; varian
 type Props = {
   rows: PartySiteRow[];
   showCustomer?: boolean;
+  /** Tighter rows: one line per branch. */
+  dense?: boolean;
   canWrite: boolean;
   onEdit: (site: PartySiteRow) => void;
   /** After Send to SFA or a merge, so the list can reload. */
   onChanged: () => void;
 };
 
-export function BranchesTable({ rows, showCustomer = false, canWrite, onEdit, onChanged }: Props) {
+export function BranchesTable({ rows, showCustomer = false, dense = false, canWrite, onEdit, onChanged }: Props) {
+  const th = dense ? "h-8 px-2.5 text-xs" : undefined;
+  const td = dense ? "px-2.5 py-1" : undefined;
+  const btn = dense ? "h-7 px-2.5 text-xs" : undefined;
   const [sendingId, setSendingId] = React.useState<string | null>(null);
   const [merging, setMerging] = React.useState<{ site: PartySiteRow; into: BranchTwin } | null>(null);
 
@@ -66,15 +72,15 @@ export function BranchesTable({ rows, showCustomer = false, canWrite, onEdit, on
 
   return (
     <>
-      <Table>
+      <Table searchable={false}>
         <TableHeader>
           <TableRow>
-            <TableHead>Branch</TableHead>
-            {showCustomer ? <TableHead>Customer</TableHead> : null}
-            <TableHead>Code</TableHead>
-            <TableHead>Address</TableHead>
-            <TableHead>SFA</TableHead>
-            <TableHead className="text-right">Actions</TableHead>
+            <TableHead className={th}>Branch</TableHead>
+            {showCustomer ? <TableHead className={th}>Customer</TableHead> : null}
+            <TableHead className={th}>Code</TableHead>
+            <TableHead className={th}>Address</TableHead>
+            <TableHead className={th}>SFA</TableHead>
+            <TableHead className={cn("text-right", th)}>Actions</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -82,22 +88,22 @@ export function BranchesTable({ rows, showCustomer = false, canWrite, onEdit, on
             const sfa = site.sfa ? SFA_LABEL[site.sfa] : null;
             return (
               <TableRow key={site.id}>
-                <TableCell>
+                <TableCell className={td}>
                   <p className="font-medium">{site.name}</p>
                   {site.phone ? <p className="text-xs text-muted-foreground">{site.phone}</p> : null}
                 </TableCell>
                 {showCustomer ? (
-                  <TableCell>
+                  <TableCell className={td}>
                     <Link href={`/sales/customers/${encodeURIComponent(site.partyId)}?tab=branches`} className="hover:underline">
                       {site.partyName || "Customer"}
                     </Link>
                   </TableCell>
                 ) : null}
-                <TableCell className="font-mono text-xs text-muted-foreground">{site.code || "—"}</TableCell>
-                <TableCell className="max-w-[260px] text-sm text-muted-foreground">
-                  <span className="line-clamp-2">{branchAddressText(site) || "—"}</span>
+                <TableCell className={cn("font-mono text-xs text-muted-foreground", td)}>{site.code || "—"}</TableCell>
+                <TableCell className={cn("max-w-[260px] text-sm text-muted-foreground", td)}>
+                  <span className={dense ? "line-clamp-1" : "line-clamp-2"} title={branchAddressText(site) || undefined}>{branchAddressText(site) || "—"}</span>
                 </TableCell>
-                <TableCell>
+                <TableCell className={td}>
                   {site.duplicateOf ? (
                     <div className="space-y-1">
                       <Badge variant="outline">{site.duplicateOf.exact ? "Duplicate" : "Possible duplicate"}</Badge>
@@ -105,26 +111,26 @@ export function BranchesTable({ rows, showCustomer = false, canWrite, onEdit, on
                     </div>
                   ) : sfa ? <Badge variant={sfa.variant}>{sfa.text}</Badge> : "—"}
                 </TableCell>
-                <TableCell className="text-right">
-                  <div className="flex flex-wrap justify-end gap-2">
-                    <Button size="sm" variant="outline" asChild>
+                <TableCell className={cn("text-right", td)}>
+                  <div className={cn("flex flex-wrap justify-end", dense ? "gap-1.5" : "gap-2")}>
+                    <Button size="sm" variant="outline" className={btn} asChild>
                       <Link href={branchOrdersHref(site)}>View orders</Link>
                     </Button>
                     {canWrite ? (
-                      <Button size="sm" variant="outline" onClick={() => onEdit(site)}>Edit</Button>
+                      <Button size="sm" variant="outline" className={btn} onClick={() => onEdit(site)}>Edit</Button>
                     ) : null}
                     {canWrite && site.duplicateOf ? (
-                      <Button size="sm" disabled={sendingId === site.id} onClick={() => setMerging({ site, into: site.duplicateOf! })}>
+                      <Button size="sm" className={btn} disabled={sendingId === site.id} onClick={() => setMerging({ site, into: site.duplicateOf! })}>
                         Merge into {site.duplicateOf.name}
                       </Button>
                     ) : null}
                     {canWrite && site.duplicateOf && !site.duplicateOf.exact ? (
-                      <Button size="sm" variant="outline" disabled={sendingId === site.id} onClick={() => void send(site, true)}>
+                      <Button size="sm" variant="outline" className={btn} disabled={sendingId === site.id} onClick={() => void send(site, true)}>
                         Different branch: send to SFA
                       </Button>
                     ) : null}
                     {canWrite && site.sfa === "not_in_sfa" && !site.duplicateOf ? (
-                      <Button size="sm" disabled={sendingId === site.id} onClick={() => void send(site)}>
+                      <Button size="sm" className={btn} disabled={sendingId === site.id} onClick={() => void send(site)}>
                         {sendingId === site.id ? "Sending…" : "Send to SFA"}
                       </Button>
                     ) : null}
