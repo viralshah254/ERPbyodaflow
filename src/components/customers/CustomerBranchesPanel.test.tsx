@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { CustomerBranchesPanel } from "./CustomerBranchesPanel";
 import { CustomerOrdersPanel } from "./CustomerHistoryPanels";
 import CustomerBranchesPage from "@/app/(dashboard)/sales/customer-branches/page";
-import { createPartySiteApi, fetchBranchCustomersApi, fetchPartySiteApi, fetchPartySitesApi, fetchSimilarPartySitesApi, syncPartySiteToSfaApi, updatePartySiteApi } from "@/lib/api/party-sites";
+import { createPartySiteApi, fetchBranchCustomersApi, fetchPartySiteApi, fetchPartySitesApi, fetchSimilarPartySitesApi, mergePartySiteApi, syncPartySiteToSfaApi, updatePartySiteApi } from "@/lib/api/party-sites";
 import { fetchDocumentListPageApi } from "@/lib/api/documents";
 import { toast } from "sonner";
 
@@ -16,6 +16,7 @@ vi.mock("@/lib/api/party-sites", () => ({
   fetchSimilarPartySitesApi: vi.fn(),
   fetchPartySiteApi: vi.fn(),
   fetchBranchCustomersApi: vi.fn(),
+  mergePartySiteApi: vi.fn(),
 }));
 const nav = vi.hoisted(() => ({ params: new URLSearchParams(), replace: vi.fn() }));
 vi.mock("next/navigation", async (importOriginal) => ({
@@ -42,6 +43,7 @@ beforeEach(() => {
   vi.mocked(syncPartySiteToSfaApi).mockReset();
   vi.mocked(fetchSimilarPartySitesApi).mockReset().mockResolvedValue({ erp: [], sfa: [], sfaChecked: true });
   vi.mocked(fetchPartySiteApi).mockReset();
+  vi.mocked(mergePartySiteApi).mockReset();
   vi.mocked(fetchBranchCustomersApi).mockReset().mockResolvedValue([
     { partyId: "hq", name: "Cleanshelf", supermarket: true, branchCount: 2 },
     { partyId: "duka", name: "Duka Moja", supermarket: false, branchCount: 1 },
@@ -134,7 +136,7 @@ it("offers no deactivate, links each branch to its orders, and sends a missing b
   expect(screen.getAllByRole("link", { name: "View orders" })[1]).toHaveAttribute("href", "/sales/customers/hq?tab=orders&branch=site-km");
   expect(screen.getByText("Not in SFA")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Send to SFA" }));
-  await waitFor(() => expect(syncPartySiteToSfaApi).toHaveBeenCalledWith("site-ju"));
+  await waitFor(() => expect(syncPartySiteToSfaApi).toHaveBeenCalledWith("site-ju", { force: false }));
   expect(toast.success).toHaveBeenCalledWith(expect.stringContaining("Cleanshelf Juja sent"));
 });
 
@@ -185,4 +187,37 @@ it("filters the customer's orders and deliveries to one branch", async () => {
     expect(fetchDocumentListPageApi).toHaveBeenCalledWith("sales-order", expect.objectContaining({ partyId: "hq", shipToSiteId: "site-km" }));
     expect(fetchDocumentListPageApi).toHaveBeenCalledWith("delivery-note", expect.objectContaining({ partyId: "hq", shipToSiteId: "site-km" }));
   });
+});
+
+it("merges a duplicate branch into the one SFA has instead of sending it again", async () => {
+  const copy = { ...juja, id: "site-dup", name: "K MALL", duplicateOf: { siteId: "site-km", name: "Cleanshelf K mall", exact: true } };
+  vi.mocked(fetchPartySitesApi).mockResolvedValue({ items: [kmall, copy], nextCursor: null });
+  vi.mocked(mergePartySiteApi).mockResolvedValue({ fromSiteId: "site-dup", intoSiteId: "site-km", intoName: "Cleanshelf K mall", documents: 4, expectedOrders: 0, loadNotes: 0, movedSfaLink: false });
+  render(<CustomerBranchesPanel partyId="hq" canWrite />);
+  await screen.findByText("Same as Cleanshelf K mall");
+  expect(screen.queryByRole("button", { name: "Send to SFA" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Different branch/ })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Merge into Cleanshelf K mall" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Merge" }));
+  await waitFor(() => expect(mergePartySiteApi).toHaveBeenCalledWith("site-dup", "site-km"));
+  expect(toast.success).toHaveBeenCalledWith("K MALL merged into Cleanshelf K mall. 4 documents moved.");
+});
+
+it("offers to merge when Send to SFA finds the branch is already there, and lets a close name be sent anyway", async () => {
+  const close = { ...juja, duplicateOf: { siteId: "site-km", name: "Cleanshelf K mall", exact: false } };
+  vi.mocked(fetchPartySitesApi).mockResolvedValue({ items: [kmall, close], nextCursor: null });
+  vi.mocked(syncPartySiteToSfaApi).mockResolvedValue({ sfaSync: { synced: true, applies: true, message: "created" } });
+  render(<CustomerBranchesPanel partyId="hq" canWrite />);
+  fireEvent.click(await screen.findByRole("button", { name: "Different branch: send to SFA" }));
+  await waitFor(() => expect(syncPartySiteToSfaApi).toHaveBeenCalledWith("site-ju", { force: true }));
+});
+
+it("opens the add form for the customer when it comes from an order's Ship to", async () => {
+  nav.params = new URLSearchParams("customer=hq&add=1&name=Cleanshelf Thika");
+  render(<CustomerBranchesPage />);
+  expect(await screen.findByLabelText("Branch name")).toHaveValue("Cleanshelf Thika");
+  vi.mocked(createPartySiteApi).mockResolvedValue({ id: "new", sfaSync: { synced: true, applies: true, message: "created" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save branch" }));
+  await waitFor(() => expect(createPartySiteApi).toHaveBeenCalledWith(expect.objectContaining({ partyId: "hq", name: "Cleanshelf Thika" })));
+  await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Branch saved. Go back to the order: it is in the Ship to list now."));
 });

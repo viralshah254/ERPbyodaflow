@@ -8,7 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { AsyncSearchableSelect, type AsyncSearchableSelectOption } from "@/components/ui/async-searchable-select";
 import { fetchWarehouseOptions } from "@/lib/api/lookups";
 import { fetchPartyByIdApi } from "@/lib/api/parties";
-import { createPartySiteApi, fetchPartySiteApi, fetchPartySitesApi, type PartySiteRow } from "@/lib/api/party-sites";
+import { fetchPartySiteApi, fetchPartySitesApi, newBranchHref, type PartySiteRow } from "@/lib/api/party-sites";
 import {
   updateJoySalesOrderAssignment,
   type JoyOrderAssignment,
@@ -268,53 +268,18 @@ export function JoyOrderShipToField({
     }
   }, [partyId, mainAddress]);
 
-  const saveTyped = async (query: string) => {
-    const text = query.trim();
-    if (!partyId) return;
-    if (!text) {
-      toast.error("Type the delivery address, then save it.");
-      return;
-    }
-    if (!/[A-Za-z]/.test(text) || text.length < 2) {
-      toast.error("Type the delivery place name, not a number.");
-      return;
-    }
-    try {
-      const existing = await fetchPartySitesApi({ partyId, status: "ACTIVE", search: text, limit: 20 });
-      const typed = text.toLowerCase();
-      const match = existing.items.find((site) => {
-        const name = site.name.trim().toLowerCase();
-        const line = customerDeliveryAddressText(site.address).toLowerCase();
-        return name === typed || line === typed;
-      });
-      const site: PartySiteRow = match ?? await (async () => {
-        const created = await createPartySiteApi({
-          partyId,
-          siteType: "BRANCH",
-          name: text.slice(0, 120),
-          address: { line1: text },
-          status: "ACTIVE",
-        });
-        return {
-          id: created.id,
-          partyId,
-          siteType: "BRANCH" as const,
-          name: text.slice(0, 120),
-          address: { line1: text },
-          status: "ACTIVE",
-        };
-      })();
-      cache.current.set(site.id, site);
-      setPicked(site);
-      setListVersion((version) => version + 1);
-      await save(
-        { shipToSiteId: site.id, deliveryAddress: siteDeliveryText(site) },
-        match ? "That branch is already on this customer." : "Saved on this customer and on this order.",
-      );
-    } catch (saveError) {
-      toast.error(saveError instanceof Error ? saveError.message : "Could not save this address.");
-    }
+  // New branches are made on the Branches page (one list shared with SFA), in a new tab.
+  const openNewBranch = (query: string) => {
+    if (partyId) window.open(newBranchHref(partyId, query), "_blank", "noopener");
   };
+
+  React.useEffect(() => {
+    if (!canEdit || !partyId) return;
+    // Back from the new tab: reload so the new branch is in the list.
+    const reload = () => setListVersion((version) => version + 1);
+    window.addEventListener("focus", reload);
+    return () => window.removeEventListener("focus", reload);
+  }, [canEdit, partyId]);
 
   if (!canEdit) {
     return <ReadOnlyValue value={deliveryAddress?.trim() || "Not selected"} />;
@@ -355,10 +320,10 @@ export function JoyOrderShipToField({
         reloadToken={`${partyId ?? ""}:${listVersion}:${mainAddress}`}
         disabled={busy || !partyId}
         placeholder={partyId ? "Select a branch" : "Choose a customer first"}
-        searchPlaceholder="Search a branch, or type an address"
-        emptyMessage="No branch matches. Save what you typed and it stays on this customer."
-        onCreateNew={(query) => { void saveTyped(query); }}
-        createNewLabel="Save typed address on this customer"
+        searchPlaceholder="Search this customer's branches"
+        emptyMessage="No branch matches. Use Save new branch to add it."
+        onCreateNew={openNewBranch}
+        createNewLabel="Save new branch"
         recentStorageKey={partyId ? `lookup:recent-ship-to:${partyId}` : undefined}
         wrapLabels
         minDropdownWidth={300}
@@ -391,7 +356,7 @@ export function JoyOrderShipToField({
           {busy ? "Saving…" : "Save address"}
         </Button>
         <p className={`text-xs ${error ? "text-destructive" : "text-muted-foreground"}`}>
-          {error || "Pick a branch, or type the address for this order."}
+          {error || "Branches come from the Branches page, the same list SFA reps see."}
         </p>
       </div>
     </div>

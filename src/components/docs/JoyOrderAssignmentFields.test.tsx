@@ -5,7 +5,6 @@ import { JoyOrderShipToField } from "./JoyOrderAssignmentFields";
 
 const update = vi.hoisted(() => vi.fn());
 const sites = vi.hoisted(() => vi.fn());
-const createSite = vi.hoisted(() => vi.fn());
 
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/lib/api/joy-route-orders", () => ({ updateJoySalesOrderAssignment: update }));
@@ -22,7 +21,7 @@ vi.mock("@/lib/api/parties", () => ({
 vi.mock("@/lib/api/party-sites", () => ({
   fetchPartySitesApi: sites,
   fetchPartySiteApi: vi.fn(),
-  createPartySiteApi: createSite,
+  newBranchHref: (partyId: string, name?: string) => `/sales/customer-branches?customer=${partyId}&add=1&name=${name ?? ""}`,
 }));
 vi.mock("@/components/ui/async-searchable-select", () => ({
   AsyncSearchableSelect: ({
@@ -33,7 +32,9 @@ vi.mock("@/components/ui/async-searchable-select", () => ({
     placeholder,
     disabled,
     onCreateNew,
+    reloadToken,
   }: {
+    reloadToken?: string;
     id?: string;
     value?: string;
     placeholder: string;
@@ -50,14 +51,14 @@ vi.mock("@/components/ui/async-searchable-select", () => ({
         setOptions(Array.isArray(result) ? result : result.options);
       });
       return () => { live = false; };
-    }, [loadOptions]);
+    }, [loadOptions, reloadToken]);
     return (
       <div>
         <select aria-label={placeholder} id={id} disabled={disabled} value={value ?? ""} onChange={(event) => onValueChange(event.target.value)}>
           <option value="">Choose</option>
           {options.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}
         </select>
-        {onCreateNew ? <button type="button" onClick={() => onCreateNew("Westlands shop")}>Save typed address</button> : null}
+        {onCreateNew ? <button type="button" onClick={() => onCreateNew("Westlands shop")}>Save new branch</button> : null}
       </div>
     );
   },
@@ -66,7 +67,6 @@ vi.mock("@/components/ui/async-searchable-select", () => ({
 beforeEach(() => {
   update.mockReset();
   sites.mockReset();
-  createSite.mockReset();
   update.mockImplementation(async (_id: string, body: { sourceWarehouseId?: string; shipToSiteId?: string; deliveryAddress?: string }) => body);
   sites.mockResolvedValue({
     items: [{
@@ -105,33 +105,17 @@ it("lists the customer branches and saves a typed delivery address", async () =>
   await waitFor(() => expect(update).toHaveBeenCalledWith("so-1", { deliveryAddress: "Gate B, behind the stage" }));
 });
 
-it("saves a typed address as a branch on the customer", async () => {
-  createSite.mockResolvedValue({ id: "site-2" });
-  sites.mockImplementation(async (params?: { search?: string }) => {
-    if (params?.search === "Westlands shop") return { items: [], nextCursor: null };
-    return {
-      items: [{
-        id: "site-1",
-        partyId: "cust",
-        siteType: "BRANCH",
-        name: "Kimbo",
-        address: { line1: "Kimbo stage" },
-        status: "ACTIVE",
-      }],
-      nextCursor: null,
-    };
-  });
+it("Save new branch opens the Branches page for this customer in a new tab, and the list reloads on return", async () => {
+  const open = vi.spyOn(window, "open").mockReturnValue(null);
   render(
     <JoyOrderShipToField documentId="so-1" partyId="cust" deliveryAddress="" canEdit onSaved={vi.fn()} />,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "Save typed address" }));
-  await waitFor(() => expect(createSite).toHaveBeenCalledWith(expect.objectContaining({
-    partyId: "cust",
-    siteType: "BRANCH",
-    name: "Westlands shop",
-  })));
-  await waitFor(() => expect(update).toHaveBeenCalledWith("so-1", {
-    shipToSiteId: "site-2",
-    deliveryAddress: "Westlands shop",
-  }));
+  fireEvent.click(await screen.findByRole("button", { name: "Save new branch" }));
+  expect(open).toHaveBeenCalledWith("/sales/customer-branches?customer=cust&add=1&name=Westlands shop", "_blank", "noopener");
+  expect(update).not.toHaveBeenCalled();
+
+  const loadsBefore = sites.mock.calls.length;
+  window.dispatchEvent(new Event("focus"));
+  await waitFor(() => expect(sites.mock.calls.length).toBeGreaterThan(loadsBefore));
+  open.mockRestore();
 });

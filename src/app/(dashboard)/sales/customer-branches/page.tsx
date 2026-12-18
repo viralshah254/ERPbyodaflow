@@ -14,6 +14,7 @@ import { fetchBranchCustomersApi, type BranchCustomerRow } from "@/lib/api/party
 import { useCanWriteSales } from "@/lib/rbac/use-write-guard";
 import { cn } from "@/lib/utils";
 import * as Icons from "lucide-react";
+import { toast } from "sonner";
 
 /** Customers that have branches; choosing one shows its branches beside the list. */
 export default function CustomerBranchesPage() {
@@ -21,11 +22,15 @@ export default function CustomerBranchesPage() {
   const searchParams = useSearchParams();
   const canWrite = useCanWriteSales();
   const selectedId = searchParams.get("customer") ?? "";
+  // Opened from an order's Ship to ("Save new branch"): the add form for that customer, name filled in.
+  const addRequested = searchParams.get("add") === "1" && Boolean(selectedId);
+  const addName = searchParams.get("name") ?? "";
   const [search, setSearch] = React.useState("");
   const [query, setQuery] = React.useState("");
   const [customers, setCustomers] = React.useState<BranchCustomerRow[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [adding, setAdding] = React.useState(false);
+  const [addingForSelected, setAddingForSelected] = React.useState(addRequested);
   const [panelKey, setPanelKey] = React.useState(0);
   const requestRef = React.useRef(0);
 
@@ -139,6 +144,25 @@ export default function CustomerBranchesPage() {
         onOpenChange={setAdding}
         site={null}
         onSaved={() => { void load(); setPanelKey((n) => n + 1); }}
+      />
+      <BranchEditorSheet
+        open={addingForSelected && Boolean(selectedId)}
+        onOpenChange={(open) => {
+          if (open) return;
+          setAddingForSelected(false);
+          const params = new URLSearchParams(searchParams.toString());
+          params.delete("add");
+          params.delete("name");
+          router.replace(`/sales/customer-branches?${params.toString()}`, { scroll: false });
+        }}
+        site={null}
+        partyId={selectedId}
+        initialName={addName}
+        onSaved={() => {
+          void load();
+          setPanelKey((n) => n + 1);
+          if (addRequested) toast.success("Branch saved. Go back to the order: it is in the Ship to list now.");
+        }}
       />
     </PageShell>
   );

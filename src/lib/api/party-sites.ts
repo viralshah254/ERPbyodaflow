@@ -26,7 +26,11 @@ export type PartySiteRow = {
   partyName?: string;
   /** With `withDetails`: SFA holds it, SFA should but does not yet, or the ERP's own (direct customer). */
   sfa?: "in_sfa" | "not_in_sfa" | "erp_only";
+  /** With `withDetails`: this is a second copy of that branch, which SFA has. `exact` when the names match. */
+  duplicateOf?: BranchTwin;
 };
+
+export type BranchTwin = { siteId: string; name: string; exact: boolean };
 
 export type PartySitePayload = {
   partyId: string;
@@ -50,6 +54,8 @@ export type PartySiteSfaSync = {
   applies: boolean;
   message: string;
   odaflowBranchId?: string;
+  /** Not sent: the customer already has this branch in SFA under that name. */
+  duplicateOf?: BranchTwin;
 };
 
 export async function fetchPartySitesApi(params?: {
@@ -98,9 +104,39 @@ export async function updatePartySiteApi(
 }
 
 /** Send a branch to SFA again. */
-export async function syncPartySiteToSfaApi(id: string): Promise<{ sfaSync: PartySiteSfaSync }> {
+export async function syncPartySiteToSfaApi(id: string, options?: { force?: boolean }): Promise<{ sfaSync: PartySiteSfaSync }> {
   requireLiveApi("send branch to SFA");
-  return apiRequest<{ sfaSync: PartySiteSfaSync }>(`/api/party-sites/${encodeURIComponent(id)}/sync-sfa`, { method: "POST" });
+  return apiRequest<{ sfaSync: PartySiteSfaSync }>(`/api/party-sites/${encodeURIComponent(id)}/sync-sfa`, {
+    method: "POST",
+    body: options?.force ? { force: true } : {},
+  });
+}
+
+export type PartySiteMergeResult = {
+  fromSiteId: string;
+  intoSiteId: string;
+  intoName: string;
+  documents: number;
+  expectedOrders: number;
+  loadNotes: number;
+  movedSfaLink: boolean;
+};
+
+/** A duplicate branch: move its orders and deliveries to `intoSiteId`, then remove it from the list. */
+export async function mergePartySiteApi(id: string, intoSiteId: string): Promise<PartySiteMergeResult> {
+  requireLiveApi("merge branches");
+  return apiRequest<PartySiteMergeResult>(`/api/party-sites/${encodeURIComponent(id)}/merge`, {
+    method: "POST",
+    body: { intoSiteId },
+  });
+}
+
+/** The Branches page, opened on a customer with the add form showing (e.g. from an order's Ship to). */
+export function newBranchHref(partyId: string, name?: string): string {
+  const params = new URLSearchParams({ customer: partyId, add: "1" });
+  const typed = name?.replace(/\s+/g, " ").trim();
+  if (typed) params.set("name", typed.slice(0, 120));
+  return `/sales/customer-branches?${params.toString()}`;
 }
 
 /** A branch SFA's shared master has for this supermarket that this ERP does not have yet. */

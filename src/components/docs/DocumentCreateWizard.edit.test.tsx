@@ -47,8 +47,8 @@ vi.mock("@/lib/api/sfa-sales-reps", () => ({
 vi.mock("@/lib/api/party-sites", () => ({
   fetchPartySitesApi: vi.fn().mockResolvedValue({ items: [], nextCursor: null }),
   fetchPartySiteApi: vi.fn(),
-  createPartySiteApi: vi.fn(),
   updatePartySiteApi: vi.fn(),
+  newBranchHref: (partyId: string) => `/sales/customer-branches?customer=${partyId}&add=1`,
 }));
 vi.mock("@/components/ui/select", () => ({
   Select: ({ children, value, onValueChange }: any) => <select value={value ?? ""} onChange={(event) => onValueChange?.(event.target.value)}>{children}</select>,

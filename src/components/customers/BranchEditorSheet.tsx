@@ -69,6 +69,8 @@ type Props = {
   site: PartySiteRow | null;
   /** Customer of a new branch. Without it the sheet asks for the customer. */
   partyId?: string;
+  /** Name to start a new branch with (what was typed in an order's Ship to). */
+  initialName?: string;
   onSaved: () => void;
 };
 
@@ -100,7 +102,7 @@ function conflictSiteId(err: unknown): string | undefined {
   return e.status === 409 ? e.body?.details?.siteId : undefined;
 }
 
-export function BranchEditorSheet({ open, onOpenChange, site, partyId, onSaved }: Props) {
+export function BranchEditorSheet({ open, onOpenChange, site, partyId, initialName, onSaved }: Props) {
   /** Branch being edited. Starts as `site`, or becomes an existing branch picked instead of adding a duplicate. */
   const [current, setCurrent] = React.useState<PartySiteRow | null>(site);
   const [draft, setDraft] = React.useState<Draft>(() => draftFrom(site));
@@ -113,11 +115,11 @@ export function BranchEditorSheet({ open, onOpenChange, site, partyId, onSaved }
   React.useEffect(() => {
     if (!open) return;
     setCurrent(site);
-    setDraft(draftFrom(site));
+    setDraft(site ? draftFrom(site) : { ...draftFrom(null), name: initialName?.trim() ?? "" });
     setCustomer(null);
     setAdopt(null);
     setSimilar({ erp: [], sfa: [] });
-  }, [open, site]);
+  }, [open, site, initialName]);
 
   const ownerId = current?.partyId || partyId || customer?.id || "";
   const askCustomer = !site && !partyId;

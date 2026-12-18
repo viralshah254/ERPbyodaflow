@@ -5,7 +5,7 @@ import { fetchJoyOrderRoute, type CollectionRoute } from "@/lib/api/joy-route-or
 import { JoyOrderRouteFields } from "./JoyOrderRouteFields";
 import { RouteDeliveryKindDialog } from "./RouteDeliveryKindDialog";
 import type { PickedSalesRep } from "@/components/sales/SfaSalesRepPicker";
-import { createPartySiteApi, fetchPartySiteApi, fetchPartySitesApi, updatePartySiteApi, type PartySiteRow } from "@/lib/api/party-sites";
+import { fetchPartySiteApi, fetchPartySitesApi, newBranchHref, updatePartySiteApi, type PartySiteRow } from "@/lib/api/party-sites";
 import * as React from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -1014,75 +1014,18 @@ export function DocumentCreateWizard({
     selectedPartyDetail,
   ]);
 
-  const saveTypedDeliveryAddress = React.useCallback(async (query: string) => {
-    const text = query.trim();
-    const partyId = selectedPartyId;
-    if (!partyId) return;
-    if (!text) {
-      toast.error("Type the delivery address in the search, then save it on this customer.");
-      return;
-    }
-    if (!/[A-Za-z]/.test(text) || text.length < 2) {
-      toast.error("Type the delivery place name, not a number.");
-      return;
-    }
-    if (!isApiConfigured()) return;
-    setShipAddressSaving(true);
-    setDeliverySiteError("");
-    try {
-      const existing = await fetchPartySitesApi({ partyId, status: "ACTIVE", search: text, limit: 20 });
-      const typed = text.toLowerCase();
-      const match = existing.items.find((site) => {
-        const name = site.name.trim().toLowerCase();
-        const address = customerDeliveryAddressText(site.address).toLowerCase();
-        return name === typed || address === typed;
-      });
-      let reused: PartySiteRow | null = null;
-      const site: PartySiteRow = match ?? await (async () => {
-        let created: { id: string };
-        try {
-          created = await createPartySiteApi({
-            partyId,
-            siteType: "OUTLET",
-            name: text.slice(0, 120),
-            address: { line1: text },
-            status: "ACTIVE",
-          });
-        } catch (err) {
-          // Same branch typed slightly differently: use the one the customer already has.
-          const existingId = (err as { status?: number; body?: { details?: { siteId?: string } } }).status === 409
-            ? (err as { body?: { details?: { siteId?: string } } }).body?.details?.siteId
-            : undefined;
-          if (!existingId) throw err;
-          reused = await fetchPartySiteApi(existingId);
-          return reused;
-        }
-        return {
-          id: created.id,
-          partyId,
-          siteType: "OUTLET" as const,
-          name: text.slice(0, 120),
-          address: { line1: text },
-          status: "ACTIVE",
-        };
-      })();
-      if (shipToPartyRef.current !== partyId) return;
-      shipToCacheRef.current.set(site.id, site);
-      setResolvedShipTo({ partyId, site });
-      setDeliverySiteSelection({ partyId, id: site.id });
-      setShipAddressDraft(null);
-      setShipToListVersion((version) => version + 1);
-      toast.success(match || reused
-        ? "That delivery address is already on this customer."
-        : "Saved on this customer. It shows in the list next time.");
-    } catch (error) {
-      if (shipToPartyRef.current === partyId) {
-        setDeliverySiteError((error as Error).message || "Could not save this delivery address.");
-      }
-    } finally {
-      if (shipToPartyRef.current === partyId) setShipAddressSaving(false);
-    }
+  // New branches are made on the Branches page (one list shared with SFA), in a new tab.
+  // Coming back to this tab reloads the Ship to list so the new branch is there.
+  const openNewBranch = React.useCallback((query: string) => {
+    if (!selectedPartyId) return;
+    window.open(newBranchHref(selectedPartyId, query), "_blank", "noopener");
   }, [selectedPartyId]);
+  React.useEffect(() => {
+    if (!showShipTo || !selectedPartyId) return;
+    const reload = () => setShipToListVersion((version) => version + 1);
+    window.addEventListener("focus", reload);
+    return () => window.removeEventListener("focus", reload);
+  }, [showShipTo, selectedPartyId]);
 
   React.useEffect(() => {
     if (!showShipTo || !selectedPartyId || !selectedDeliverySite || !isApiConfigured()) return;
@@ -3623,13 +3566,16 @@ export function DocumentCreateWizard({
                       loadOptions={loadShipToOptions}
                       selectedOption={selectedShipToOption}
                       placeholder="Customer’s main address"
-                      searchPlaceholder="Search a delivery address, or type a new one"
-                      emptyMessage="No delivery address matches. Save what you typed and it stays on this customer."
-                      onCreateNew={(query) => { void saveTypedDeliveryAddress(query); }}
-                      createNewLabel="Save typed address on this customer"
+                      searchPlaceholder="Search this customer's branches"
+                      emptyMessage="No branch matches. Use Save new branch to add it."
+                      onCreateNew={openNewBranch}
+                      createNewLabel="Save new branch"
                       reloadToken={`${selectedPartyId}:${shipToListVersion}`}
                       recentStorageKey={`lookup:recent-ship-to:${selectedPartyId}`}
                     />
+                    <p className="text-xs text-muted-foreground">
+                      These are the customer’s branches from the Branches page, the same list SFA reps see.
+                    </p>
                   </div>
                   <div className="space-y-1">
                     <Label htmlFor="delivery-address">Delivery address</Label>
