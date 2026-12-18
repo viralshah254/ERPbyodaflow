@@ -410,6 +410,15 @@ export const NAV_SECTIONS_CONFIG: NavSectionConfig[] = [
         requiresTemplates: [...FMCG_SELLING_TEMPLATE_IDS],
       },
       {
+        key: "customer-branches",
+        label: "Branches",
+        href: "/sales/customer-branches",
+        icon: "GitBranch",
+        moduleKey: "sales",
+        requiresPermissions: ["sales.customers.read"],
+        requiresTemplates: [...FMCG_SELLING_TEMPLATE_IDS],
+      },
+      {
         key: "odaflow-product-matching",
         label: "Product matching",
         href: "/sales/odaflow-product-matching",

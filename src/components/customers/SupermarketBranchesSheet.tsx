@@ -27,6 +27,7 @@ import { fetchPartiesApi, hidePartyInOrgApi, updatePartyApi } from "@/lib/api/pa
 import { fetchPartySitesApi, type PartySiteRow } from "@/lib/api/party-sites";
 import type { PartyRow } from "@/lib/types/masters";
 import { CustomerHideConfirmDialog, type CustomerHideKind } from "@/components/customers/CustomerHideConfirmDialog";
+import { BranchEditorSheet } from "@/components/customers/BranchEditorSheet";
 
 type SupermarketBranchesSheetProps = {
   open: boolean;
@@ -65,6 +66,7 @@ export function SupermarketBranchesSheet({
     name: string;
     kind: CustomerHideKind;
   } | null>(null);
+  const [editSite, setEditSite] = React.useState<PartySiteRow | null>(null);
   const [chainBillTo, setChainBillTo] = React.useState<"PARENT" | "BRANCH">("PARENT");
   const [savingBillTo, setSavingBillTo] = React.useState(false);
 
@@ -312,7 +314,17 @@ export function SupermarketBranchesSheet({
                         {site.address?.line1 || site.address?.city || "—"}
                       </span>
                     </TableCell>
-                    <TableCell />
+                    <TableCell className="text-right">
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        aria-label={`Rename ${site.name}`}
+                        onClick={() => setEditSite(site)}
+                      >
+                        <Icons.Pencil className="h-4 w-4" />
+                      </Button>
+                    </TableCell>
                   </TableRow>
                 ))}
                 {filtered.map((branch) => (
@@ -379,6 +391,12 @@ export function SupermarketBranchesSheet({
         </div>
       </SheetContent>
     </Sheet>
+      <BranchEditorSheet
+        open={editSite !== null}
+        onOpenChange={(next) => { if (!next) setEditSite(null); }}
+        site={editSite}
+        onSaved={() => void loadBranches()}
+      />
       <CustomerHideConfirmDialog
         open={!!hideTarget}
         onOpenChange={(next) => {

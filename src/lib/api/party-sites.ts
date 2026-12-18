@@ -22,6 +22,10 @@ export type PartySiteRow = {
   longitude?: number;
   googlePlaceId?: string;
   status: string;
+  /** With `withDetails`: the customer's name. */
+  partyName?: string;
+  /** With `withDetails`: SFA holds it, SFA should but does not yet, or the ERP's own (direct customer). */
+  sfa?: "in_sfa" | "not_in_sfa" | "erp_only";
 };
 
 export type PartySitePayload = {
@@ -52,6 +56,10 @@ export async function fetchPartySitesApi(params?: {
   limit?: number;
   search?: string;
   cursor?: string | null;
+  /** Add customer name and SFA state to each row. */
+  withDetails?: boolean;
+  /** Only branches of supermarket customers that SFA does not hold yet. */
+  sfaMissing?: boolean;
 }): Promise<{ items: PartySiteRow[]; nextCursor: string | null }> {
   requireLiveApi("party sites");
   const qs = new URLSearchParams();
@@ -60,6 +68,8 @@ export async function fetchPartySitesApi(params?: {
   if (params?.limit) qs.set("limit", String(params.limit));
   if (params?.search) qs.set("search", params.search);
   if (params?.cursor) qs.set("cursor", params.cursor);
+  if (params?.withDetails) qs.set("withDetails", "1");
+  if (params?.sfaMissing) qs.set("sfa", "missing");
   const query = qs.toString();
   const data = await apiRequest<{ items: PartySiteRow[]; nextCursor?: string | null }>(
     `/api/party-sites${query ? `?${query}` : ""}`
@@ -83,4 +93,10 @@ export async function updatePartySiteApi(
 ): Promise<PartySiteRow & { sfaSync?: PartySiteSfaSync }> {
   requireLiveApi("update party site");
   return apiRequest<PartySiteRow & { sfaSync?: PartySiteSfaSync }>(`/api/party-sites/${id}`, { method: "PATCH", body: payload });
+}
+
+/** Send a branch to SFA again. */
+export async function syncPartySiteToSfaApi(id: string): Promise<{ sfaSync: PartySiteSfaSync }> {
+  requireLiveApi("send branch to SFA");
+  return apiRequest<{ sfaSync: PartySiteSfaSync }>(`/api/party-sites/${encodeURIComponent(id)}/sync-sfa`, { method: "POST" });
 }

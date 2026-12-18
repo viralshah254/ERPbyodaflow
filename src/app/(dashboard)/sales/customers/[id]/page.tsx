@@ -339,7 +339,7 @@ export default function Customer360Page() {
 
             {fmcg ? (
               <TabsContent value="branches">
-                <CustomerBranchesPanel partyId={id} canWrite={canWriteSales} onViewOrders={showOrdersForBranch} />
+                <CustomerBranchesPanel partyId={id} canWrite={canWriteSales} />
               </TabsContent>
             ) : null}
 
