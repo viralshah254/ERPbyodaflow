@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { CustomerBranchesPanel } from "./CustomerBranchesPanel";
 import { CustomerOrdersPanel } from "./CustomerHistoryPanels";
 import CustomerBranchesPage from "@/app/(dashboard)/sales/customer-branches/page";
-import { createPartySiteApi, fetchPartySitesApi, syncPartySiteToSfaApi, updatePartySiteApi } from "@/lib/api/party-sites";
+import { createPartySiteApi, fetchPartySiteApi, fetchPartySitesApi, fetchSimilarPartySitesApi, syncPartySiteToSfaApi, updatePartySiteApi } from "@/lib/api/party-sites";
 import { fetchDocumentListPageApi } from "@/lib/api/documents";
 import { toast } from "sonner";
 
@@ -13,6 +13,8 @@ vi.mock("@/lib/api/party-sites", () => ({
   createPartySiteApi: vi.fn(),
   updatePartySiteApi: vi.fn(),
   syncPartySiteToSfaApi: vi.fn(),
+  fetchSimilarPartySitesApi: vi.fn(),
+  fetchPartySiteApi: vi.fn(),
 }));
 vi.mock("@/lib/api/parties", () => ({ fetchPartiesApi: vi.fn().mockResolvedValue([]) }));
 vi.mock("@/lib/api/documents", () => ({ fetchDocumentListPageApi: vi.fn() }));
@@ -30,6 +32,8 @@ beforeEach(() => {
   vi.mocked(createPartySiteApi).mockReset();
   vi.mocked(updatePartySiteApi).mockReset();
   vi.mocked(syncPartySiteToSfaApi).mockReset();
+  vi.mocked(fetchSimilarPartySitesApi).mockReset().mockResolvedValue({ erp: [], sfa: [], sfaChecked: true });
+  vi.mocked(fetchPartySiteApi).mockReset();
   vi.mocked(fetchDocumentListPageApi).mockReset().mockResolvedValue({ items: [], hasMore: false, nextCursor: null, limit: 25, offset: 0 });
   vi.mocked(toast.success).mockReset();
   vi.mocked(toast.warning).mockReset();
@@ -58,14 +62,54 @@ it("adds a branch and warns when SFA could not be updated", async () => {
   expect(toast.warning).toHaveBeenCalledWith(expect.stringContaining("SFA was not updated"));
 });
 
-it("refuses a second branch with the same name", async () => {
+it("shows the existing branch while a new one is typed and edits it instead", async () => {
+  vi.mocked(fetchSimilarPartySitesApi).mockResolvedValue({ erp: [kmall], sfa: [], sfaChecked: true });
+  vi.mocked(updatePartySiteApi).mockResolvedValue({ ...kmall, sfaSync: { synced: true, applies: true, message: "updated" } });
   render(<CustomerBranchesPanel partyId="hq" canWrite />);
   await screen.findByText("Cleanshelf K mall");
   fireEvent.click(screen.getByRole("button", { name: /Add branch/ }));
-  fireEvent.change(screen.getByLabelText("Branch name"), { target: { value: "cleanshelf k MALL" } });
+  fireEvent.change(screen.getByLabelText("Branch name"), { target: { value: "cleanshelf kmall" } });
+  await waitFor(() => expect(fetchSimilarPartySitesApi).toHaveBeenCalledWith({ partyId: "hq", name: "cleanshelf kmall" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Edit this branch" }));
+  expect(screen.getByText("Edit branch")).toBeInTheDocument();
+  expect(screen.getByLabelText("Branch name")).toHaveValue("Cleanshelf K mall");
   fireEvent.click(screen.getByRole("button", { name: "Save branch" }));
-  await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("already has a branch")));
+  await waitFor(() => expect(updatePartySiteApi).toHaveBeenCalledWith("site-km", expect.objectContaining({ name: "Cleanshelf K mall" })));
   expect(createPartySiteApi).not.toHaveBeenCalled();
+});
+
+it("adds a branch SFA already has by linking it, not by creating a second one", async () => {
+  vi.mocked(fetchSimilarPartySitesApi).mockResolvedValue({
+    erp: [],
+    sfa: [{ odaflowBranchId: "686a858526b9838cabbefe95", name: "Cleanshelf South B", address: "Mombasa Rd" }],
+    sfaChecked: true,
+  });
+  vi.mocked(createPartySiteApi).mockResolvedValue({ id: "new", sfaSync: { synced: true, applies: true, message: "updated" } });
+  render(<CustomerBranchesPanel partyId="hq" canWrite />);
+  await screen.findByText("Cleanshelf K mall");
+  fireEvent.click(screen.getByRole("button", { name: /Add branch/ }));
+  fireEvent.change(screen.getByLabelText("Branch name"), { target: { value: "cleanshelf south B" } });
+  fireEvent.click(await screen.findByRole("button", { name: "Use this branch" }));
+  expect(screen.getByLabelText("Branch name")).toHaveValue("Cleanshelf South B");
+  fireEvent.click(screen.getByRole("button", { name: "Save branch" }));
+  await waitFor(() => expect(createPartySiteApi).toHaveBeenCalledWith(expect.objectContaining({
+    partyId: "hq",
+    name: "Cleanshelf South B",
+    odaflowBranchId: "686a858526b9838cabbefe95",
+  })));
+});
+
+it("opens the existing branch when the server says the name is taken", async () => {
+  vi.mocked(createPartySiteApi).mockRejectedValue(Object.assign(new Error("already has a branch"), { status: 409, body: { details: { siteId: "site-km" } } }));
+  vi.mocked(fetchPartySiteApi).mockResolvedValue(kmall);
+  render(<CustomerBranchesPanel partyId="hq" canWrite />);
+  await screen.findByText("Cleanshelf K mall");
+  fireEvent.click(screen.getByRole("button", { name: /Add branch/ }));
+  fireEvent.change(screen.getByLabelText("Branch name"), { target: { value: "K-Mall" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save branch" }));
+  await screen.findByText("Edit branch");
+  expect(screen.getByLabelText("Branch name")).toHaveValue("Cleanshelf K mall");
+  expect(toast.error).toHaveBeenCalledWith(expect.stringContaining("open here to edit instead"));
 });
 
 it("offers no deactivate, links each branch to its orders, and sends a missing branch to SFA", async () => {

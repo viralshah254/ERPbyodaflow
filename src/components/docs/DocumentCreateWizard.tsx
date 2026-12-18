@@ -1033,14 +1033,26 @@ export function DocumentCreateWizard({
         const address = customerDeliveryAddressText(site.address).toLowerCase();
         return name === typed || address === typed;
       });
+      let reused: PartySiteRow | null = null;
       const site: PartySiteRow = match ?? await (async () => {
-        const created = await createPartySiteApi({
-          partyId,
-          siteType: "OUTLET",
-          name: text.slice(0, 120),
-          address: { line1: text },
-          status: "ACTIVE",
-        });
+        let created: { id: string };
+        try {
+          created = await createPartySiteApi({
+            partyId,
+            siteType: "OUTLET",
+            name: text.slice(0, 120),
+            address: { line1: text },
+            status: "ACTIVE",
+          });
+        } catch (err) {
+          // Same branch typed slightly differently: use the one the customer already has.
+          const existingId = (err as { status?: number; body?: { details?: { siteId?: string } } }).status === 409
+            ? (err as { body?: { details?: { siteId?: string } } }).body?.details?.siteId
+            : undefined;
+          if (!existingId) throw err;
+          reused = await fetchPartySiteApi(existingId);
+          return reused;
+        }
         return {
           id: created.id,
           partyId,
@@ -1056,7 +1068,7 @@ export function DocumentCreateWizard({
       setDeliverySiteSelection({ partyId, id: site.id });
       setShipAddressDraft(null);
       setShipToListVersion((version) => version + 1);
-      toast.success(match
+      toast.success(match || reused
         ? "That delivery address is already on this customer."
         : "Saved on this customer. It shows in the list next time.");
     } catch (error) {

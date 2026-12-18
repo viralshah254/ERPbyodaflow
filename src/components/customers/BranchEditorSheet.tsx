@@ -10,10 +10,12 @@ import { LocationPickerField } from "@/components/location/LocationPickerField";
 import type { ResolvedLocation } from "@/lib/api/places";
 import {
   createPartySiteApi,
-  fetchPartySitesApi,
+  fetchPartySiteApi,
+  fetchSimilarPartySitesApi,
   updatePartySiteApi,
   type PartySiteRow,
   type PartySiteSfaSync,
+  type SfaBranchSuggestion,
 } from "@/lib/api/party-sites";
 import { fetchPartiesApi } from "@/lib/api/parties";
 import { normalizeKenyaPhoneOptional } from "@/lib/phone";
@@ -74,20 +76,81 @@ type Props = {
  * Add or rename a customer's delivery branch. A supermarket's branches are one shared
  * SFA master, so the name saved here is the one every rep sees. There is no deactivate.
  */
+function draftFromSfa(branch: SfaBranchSuggestion): Draft {
+  return {
+    name: branch.name,
+    code: branch.code ?? "",
+    phone: branch.phone ?? "",
+    location: branch.address || branch.latitude != null
+      ? {
+          formattedAddress: branch.address ?? "",
+          line1: branch.address,
+          latitude: branch.latitude,
+          longitude: branch.longitude,
+          placeId: branch.googlePlaceId,
+        }
+      : null,
+  };
+}
+
+type Similar = { erp: PartySiteRow[]; sfa: SfaBranchSuggestion[] };
+
+function conflictSiteId(err: unknown): string | undefined {
+  const e = err as { status?: number; body?: { details?: { siteId?: string } } };
+  return e.status === 409 ? e.body?.details?.siteId : undefined;
+}
+
 export function BranchEditorSheet({ open, onOpenChange, site, partyId, onSaved }: Props) {
+  /** Branch being edited. Starts as `site`, or becomes an existing branch picked instead of adding a duplicate. */
+  const [current, setCurrent] = React.useState<PartySiteRow | null>(site);
   const [draft, setDraft] = React.useState<Draft>(() => draftFrom(site));
   const [customer, setCustomer] = React.useState<AsyncSearchableSelectOption | null>(null);
+  const [adopt, setAdopt] = React.useState<SfaBranchSuggestion | null>(null);
+  const [similar, setSimilar] = React.useState<Similar>({ erp: [], sfa: [] });
   const [saving, setSaving] = React.useState(false);
   const [portalHost, setPortalHost] = React.useState<HTMLElement | null>(null);
 
   React.useEffect(() => {
     if (!open) return;
+    setCurrent(site);
     setDraft(draftFrom(site));
     setCustomer(null);
+    setAdopt(null);
+    setSimilar({ erp: [], sfa: [] });
   }, [open, site]);
 
-  const ownerId = site?.partyId || partyId || customer?.id || "";
+  const ownerId = current?.partyId || partyId || customer?.id || "";
   const askCustomer = !site && !partyId;
+  const adding = !current;
+
+  // While adding, look for the same branch already in this ERP or in SFA's shared master.
+  const typedName = draft.name.replace(/\s+/g, " ").trim();
+  React.useEffect(() => {
+    if (!open || !adding || adopt || !ownerId || typedName.length < 3) {
+      setSimilar({ erp: [], sfa: [] });
+      return;
+    }
+    let cancelled = false;
+    const t = setTimeout(() => {
+      void fetchSimilarPartySitesApi({ partyId: ownerId, name: typedName })
+        .then((found) => { if (!cancelled) setSimilar({ erp: found.erp, sfa: found.sfa }); })
+        .catch(() => { if (!cancelled) setSimilar({ erp: [], sfa: [] }); });
+    }, 350);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [open, adding, adopt, ownerId, typedName]);
+
+  const editInstead = (existing: PartySiteRow) => {
+    setCurrent(existing);
+    setDraft(draftFrom(existing));
+    setAdopt(null);
+    setSimilar({ erp: [], sfa: [] });
+  };
+
+  const adoptSfaBranch = (branch: SfaBranchSuggestion) => {
+    setAdopt(branch);
+    setDraft(draftFromSfa(branch));
+    setSimilar({ erp: [], sfa: [] });
+  };
 
   const loadCustomers = React.useCallback(async (query: string) => {
     const rows = await fetchPartiesApi({ role: "customer", status: "ACTIVE", search: query, limit: 20 });
@@ -106,12 +169,6 @@ export function BranchEditorSheet({ open, onOpenChange, site, partyId, onSaved }
     }
     setSaving(true);
     try {
-      const siblings = await fetchPartySitesApi({ partyId: ownerId, limit: 2000 });
-      const clash = siblings.items.find((s) => s.id !== site?.id && s.name.trim().toLowerCase() === name.toLowerCase());
-      if (clash) {
-        toast.error(`This customer already has a branch called ${clash.name}.`);
-        return;
-      }
       const loc = draft.location;
       const line1 = loc?.formattedAddress?.trim() || loc?.line1?.trim();
       const payload = {
@@ -125,16 +182,33 @@ export function BranchEditorSheet({ open, onOpenChange, site, partyId, onSaved }
         longitude: loc?.longitude,
         googlePlaceId: loc?.placeId,
       };
-      if (site) {
-        const updated = await updatePartySiteApi(site.id, payload);
+      if (current) {
+        const updated = await updatePartySiteApi(current.id, payload);
         announceBranchSync(name, updated.sfaSync, "saved");
       } else {
-        const created = await createPartySiteApi({ ...payload, partyId: ownerId, siteType: "BRANCH", status: "ACTIVE" });
+        const created = await createPartySiteApi({
+          ...payload,
+          partyId: ownerId,
+          siteType: "BRANCH",
+          status: "ACTIVE",
+          ...(adopt ? { odaflowBranchId: adopt.odaflowBranchId } : {}),
+        });
         announceBranchSync(name, created.sfaSync, "added");
       }
       onOpenChange(false);
       onSaved();
     } catch (err) {
+      const existingId = conflictSiteId(err);
+      if (existingId && existingId !== current?.id) {
+        try {
+          const existing = await fetchPartySiteApi(existingId);
+          editInstead(existing);
+          toast.error(`${existing.name} already exists. It is open here to edit instead.`);
+          return;
+        } catch {
+          /* fall through to the server's message */
+        }
+      }
       toast.error(err instanceof Error ? err.message : "Could not save the branch.");
     } finally {
       setSaving(false);
@@ -145,7 +219,7 @@ export function BranchEditorSheet({ open, onOpenChange, site, partyId, onSaved }
     <Sheet open={open} onOpenChange={(next) => { if (!saving) onOpenChange(next); }}>
       <SheetContent ref={setPortalHost} className="flex w-full flex-col gap-0 p-0">
         <SheetHeader className="border-b px-6 pb-4 pt-6">
-          <SheetTitle>{site ? "Edit branch" : "Add branch"}</SheetTitle>
+          <SheetTitle>{current ? "Edit branch" : "Add branch"}</SheetTitle>
           <SheetDescription>
             Use the branch&apos;s real name. Supermarket branches are shared in SFA, so every rep sees the name saved here.
           </SheetDescription>
@@ -170,8 +244,51 @@ export function BranchEditorSheet({ open, onOpenChange, site, partyId, onSaved }
           ) : null}
           <div className="space-y-1.5">
             <Label htmlFor="branch-name">Branch name</Label>
-            <Input id="branch-name" autoFocus value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+            <Input
+              id="branch-name"
+              autoFocus
+              value={draft.name}
+              disabled={Boolean(adopt)}
+              onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+            />
           </div>
+          {adopt ? (
+            <div className="rounded-md border p-3 text-sm" role="status">
+              <p>
+                Adds <span className="font-medium">{adopt.name}</span>, the branch already in SFA, to this customer. SFA gets no second copy.
+              </p>
+              <Button size="sm" variant="ghost" className="mt-2 px-0" onClick={() => { setAdopt(null); setDraft(draftFrom(null)); }}>
+                No, this is a different branch
+              </Button>
+            </div>
+          ) : null}
+          {adding && (similar.erp.length > 0 || similar.sfa.length > 0) ? (
+            <div className="space-y-3 rounded-md border border-amber-500/50 bg-amber-500/5 p-3 text-sm" aria-label="Branches with a similar name">
+              <p className="font-medium">Is it one of these? Use it instead of adding a duplicate.</p>
+              {similar.erp.map((existing) => (
+                <div key={existing.id} className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-medium">{existing.name}</p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      Already a branch of this customer{branchAddressText(existing) ? ` · ${branchAddressText(existing)}` : ""}
+                    </p>
+                  </div>
+                  <Button size="sm" variant="outline" onClick={() => editInstead(existing)}>Edit this branch</Button>
+                </div>
+              ))}
+              {similar.sfa.map((branch) => (
+                <div key={branch.odaflowBranchId} className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-medium">{branch.name}</p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      In SFA, not in this ERP yet{branch.address ? ` · ${branch.address}` : ""}
+                    </p>
+                  </div>
+                  <Button size="sm" variant="outline" onClick={() => adoptSfaBranch(branch)}>Use this branch</Button>
+                </div>
+              ))}
+            </div>
+          ) : null}
           <div className="space-y-1.5">
             <Label htmlFor="branch-code">Branch code (optional)</Label>
             <Input id="branch-code" value={draft.code} onChange={(e) => setDraft({ ...draft, code: e.target.value })} />

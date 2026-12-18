@@ -40,6 +40,8 @@ export type PartySitePayload = {
   longitude?: number;
   googlePlaceId?: string;
   status?: "ACTIVE" | "INACTIVE";
+  /** New branch that is this existing SFA branch: link it instead of adding one to SFA. */
+  odaflowBranchId?: string;
 };
 
 /** What happened in SFA when a branch was saved. `applies` is false when the customer has no SFA branches. */
@@ -99,4 +101,31 @@ export async function updatePartySiteApi(
 export async function syncPartySiteToSfaApi(id: string): Promise<{ sfaSync: PartySiteSfaSync }> {
   requireLiveApi("send branch to SFA");
   return apiRequest<{ sfaSync: PartySiteSfaSync }>(`/api/party-sites/${encodeURIComponent(id)}/sync-sfa`, { method: "POST" });
+}
+
+/** A branch SFA's shared master has for this supermarket that this ERP does not have yet. */
+export type SfaBranchSuggestion = {
+  odaflowBranchId: string;
+  name: string;
+  code?: string;
+  address?: string;
+  phone?: string;
+  latitude?: number;
+  longitude?: number;
+  googlePlaceId?: string;
+};
+
+/** Branches that may already be the one being typed. */
+export async function fetchSimilarPartySitesApi(params: {
+  partyId: string;
+  name: string;
+  excludeId?: string;
+}): Promise<{ erp: PartySiteRow[]; sfa: SfaBranchSuggestion[]; sfaChecked: boolean }> {
+  requireLiveApi("similar branches");
+  const qs = new URLSearchParams({ partyId: params.partyId, name: params.name });
+  if (params.excludeId) qs.set("excludeId", params.excludeId);
+  const data = await apiRequest<{ erp?: PartySiteRow[]; sfa?: SfaBranchSuggestion[]; sfaChecked?: boolean }>(
+    `/api/party-sites/similar?${qs.toString()}`
+  );
+  return { erp: data.erp ?? [], sfa: data.sfa ?? [], sfaChecked: Boolean(data.sfaChecked) };
 }
