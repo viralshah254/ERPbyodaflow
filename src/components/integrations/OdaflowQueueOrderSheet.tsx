@@ -49,6 +49,9 @@ import {
 } from "@/lib/odaflow/queue-order-draft";
 import { fetchPartiesApi } from "@/lib/api/parties";
 import { fetchProductsPageApi } from "@/lib/api/products";
+import { fetchProductPackagingBatchApi } from "@/lib/api/product-master";
+import { nameWithSize, packBreakdown, packDefinitions } from "@/lib/products/pack-breakdown";
+import type { ProductPackaging } from "@/lib/products/pricing-types";
 import type { PartyRow, ProductRow } from "@/lib/types/masters";
 
 function packingValue(raw?: string | null, unit?: string | null): string {
@@ -57,6 +60,58 @@ function packingValue(raw?: string | null, unit?: string | null): string {
   const orderUnit = unit?.trim();
   if (orderUnit && !/^pcs$/i.test(orderUnit)) return orderUnit;
   return "PCS";
+}
+
+/**
+ * Quantity stays in pieces; packing is read from the ERP product's own packs,
+ * biggest first (1 CARTON + 1 OUTER + 2 PCS). No packs → ask for them, in a new tab.
+ */
+function LinePackBreakdown({
+  productId,
+  packaging,
+  qty,
+  unit,
+}: {
+  productId?: string;
+  packaging?: ProductPackaging[];
+  qty: number;
+  unit?: string;
+}) {
+  const pieceUnit = (unit || "PCS").toUpperCase();
+  if (!productId) {
+    return <p className="flex h-8 items-center text-xs text-muted-foreground">Pick the ERP product to see packing</p>;
+  }
+  if (!/^(PCS|PC|PIECES?|EA|EACH|UNITS?)$/.test(pieceUnit)) {
+    return <p className="flex h-8 items-center font-mono text-sm">{pieceUnit}</p>;
+  }
+  if (!packaging) {
+    return (
+      <p className="flex h-8 items-center gap-1.5 text-xs text-muted-foreground">
+        <Icons.Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading packing…
+      </p>
+    );
+  }
+  const breakdown = packBreakdown(qty, packaging, pieceUnit);
+  if (!breakdown) {
+    return (
+      <a
+        href={`/master/products/${encodeURIComponent(productId)}/packaging`}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="flex min-h-8 items-center gap-1.5 rounded-md border border-red-300 bg-red-50 px-2 py-1 text-xs font-medium text-red-700 hover:underline dark:border-red-800 dark:bg-red-950/30 dark:text-red-300"
+      >
+        <Icons.AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+        Please add packaging to this product
+        <Icons.ExternalLink className="h-3 w-3 shrink-0" />
+      </a>
+    );
+  }
+  return (
+    <div className="min-h-8">
+      <p className="font-mono text-sm font-medium">{breakdown}</p>
+      <p className="text-[11px] text-muted-foreground">{packDefinitions(packaging, pieceUnit)}</p>
+    </div>
+  );
 }
 
 type Props = {
@@ -226,6 +281,8 @@ export function OdaflowQueueOrderSheet({
   /** Line indexes currently checking product ERM conflicts. */
   const [checkingProductLines, setCheckingProductLines] = React.useState<Set<number>>(() => new Set());
   const deepLinkAppliedRef = React.useRef(false);
+  /** ERP packaging per product id; undefined while loading. Drives the packing breakdown. */
+  const [packagingByProduct, setPackagingByProduct] = React.useState<Record<string, ProductPackaging[]>>({});
 
   const setProductLineChecking = React.useCallback((lineIndex: number, busy: boolean) => {
     setCheckingProductLines((prev) => {
@@ -355,6 +412,42 @@ export function OdaflowQueueOrderSheet({
     }
   }, [queueId, onOpenChange, initialCustomerId, initialCustomerName, showPricingReminder, onDeepLinkConsumed]);
 
+  const selectedProductIds = React.useMemo(
+    () => [...new Set(Object.values(lineProducts).map((opt) => opt?.id).filter((id): id is string => Boolean(id)))],
+    [lineProducts]
+  );
+
+  const loadPackaging = React.useCallback(async (ids: string[]) => {
+    if (!ids.length) return;
+    try {
+      const byProduct = await fetchProductPackagingBatchApi(ids);
+      setPackagingByProduct((prev) => {
+        const next = { ...prev };
+        for (const id of ids) next[id] = byProduct[id] ?? [];
+        return next;
+      });
+    } catch {
+      // Packing is a display aid; the order can still be created without it.
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (!open) return;
+    const missing = selectedProductIds.filter((id) => !(id in packagingByProduct));
+    void loadPackaging(missing);
+  }, [open, selectedProductIds, packagingByProduct, loadPackaging]);
+
+  // Back from setting packaging in another tab: reload the products that had none.
+  React.useEffect(() => {
+    if (!open) return;
+    const onFocus = () => {
+      const empty = selectedProductIds.filter((id) => (packagingByProduct[id] ?? []).every((r) => !(r.unitsPer > 1)));
+      void loadPackaging(empty);
+    };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [open, selectedProductIds, packagingByProduct, loadPackaging]);
+
   React.useEffect(() => {
     if (open && queueId) {
       deepLinkAppliedRef.current = false;
@@ -366,6 +459,7 @@ export function OdaflowQueueOrderSheet({
       setOrder(null);
       setExtraLines([]);
       setLinePacking({});
+      setPackagingByProduct({});
       setMappingConflict(null);
       setPricingReminderDismissed(false);
       setCheckingProductLines(new Set());
@@ -760,7 +854,9 @@ export function OdaflowQueueOrderSheet({
                       )}
                     >
                       <div>
-                        <p className={cn("font-medium", CAPS_ON_PRODUCT_CLASS)}>{line.productName ?? "Unknown product"}</p>
+                        <p className={cn("font-medium", CAPS_ON_PRODUCT_CLASS)}>
+                          {nameWithSize(line.productName, line.packSize) || "Unknown product"}
+                        </p>
                         {line.packSize && (
                           <p className="mt-0.5 text-xs text-muted-foreground">Size {line.packSize}</p>
                         )}
@@ -802,15 +898,13 @@ export function OdaflowQueueOrderSheet({
                         </div>
                         <div className="space-y-1">
                           <p className="text-xs text-muted-foreground">Packing</p>
-                          <Input
-                            data-arrow-field="packing"
-                            className="h-8"
-                            value={linePacking[line.index] ?? packingValue(line.packing, line.unit)}
-                            onChange={(e) =>
-                              setLinePacking((prev) => ({ ...prev, [line.index]: e.target.value }))
+                          <LinePackBreakdown
+                            productId={lineProducts[line.index]?.id}
+                            packaging={
+                              lineProducts[line.index]?.id ? packagingByProduct[lineProducts[line.index]!.id] : undefined
                             }
-                            placeholder="PCS"
-                            aria-label={`Packing for ${line.productName ?? "line"}`}
+                            qty={lineQty[line.index] ?? line.qty}
+                            unit={line.unit}
                           />
                         </div>
                       </div>
