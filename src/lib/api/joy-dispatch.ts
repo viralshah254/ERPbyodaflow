@@ -188,6 +188,10 @@ export type JoySecondInvoice = {
   partyId?: string;
   customerName?: string;
   shipTo?: string;
+  /** The delivery note that goes with it: the order's original one again (REUSED) or one made for it (NEW). */
+  deliveryNote?: "REUSED" | "NEW";
+  deliveryNoteId?: string;
+  deliveryNoteNumber?: string;
   amount: number;
   recordedAt?: string;
   stockIssued: true;
@@ -368,6 +372,10 @@ export type JoyLoadSurplusEntry = {
   deliveryNoteNumber?: string;
   firstInvoiceId?: string;
   firstInvoiceNumber?: string;
+  /** CUSTOMER_BILLED on an order: the delivery note on the second invoice, the original again or a new one. */
+  secondDeliveryNote?: "REUSED" | "NEW";
+  secondDeliveryNoteId?: string;
+  secondDeliveryNoteNumber?: string;
   /** CUSTOMER_BILLED to a customer not on the load: where it went. */
   partyId?: string;
   shipTo?: string;
@@ -660,13 +668,24 @@ export async function fetchJoySurplusStores(): Promise<JoySurplusStores> {
   return apiRequest("/api/joy-dispatch/surplus-stores");
 }
 
+/** Which delivery note goes with a second invoice on an order: the original one again, or a new one. */
+export type JoySecondDeliveryNoteChoice = "REUSE" | "NEW";
+
 /** Account for extra stock of one product on the truck: returned, damaged, or billed to a sales rep. */
 export async function accountForJoyLoadSurplus(
   id: string,
   input: {
     productId: string;
     reason?: string;
-    entries: Array<{ outcome: JoyLoadSurplusOutcome; quantity: number; warehouseId?: string; salesRepId?: string; salesOrderId?: string }>;
+    entries: Array<{
+      outcome: JoyLoadSurplusOutcome;
+      quantity: number;
+      warehouseId?: string;
+      salesRepId?: string;
+      salesOrderId?: string;
+      /** CUSTOMER_BILLED: the order's original delivery note on the second invoice, or a new delivery note for it. */
+      deliveryNote?: JoySecondDeliveryNoteChoice;
+    }>;
   },
 ): Promise<JoyLoadNote> {
   requireLiveApi(LOADS);
@@ -685,6 +704,8 @@ export async function invoiceJoyLoadSurplusToCustomer(
     partyId?: string;
     shipTo?: string;
     shipToSiteId?: string;
+    /** With salesOrderId: the order's original delivery note on the invoice, or a new delivery note for it. */
+    deliveryNote?: JoySecondDeliveryNoteChoice;
     reason?: string;
     lines: Array<{ productId: string; quantity: number }>;
   },

@@ -65,3 +65,28 @@ it("invoices the customer a second time for what their goods received note shows
     entries: [{ outcome: "CUSTOMER_BILLED", quantity: 2, salesOrderId: "so-n" }],
   });
 });
+
+it("asks whether the second invoice uses the order's delivery note again or gets a new one, before it is made", async () => {
+  account.mockResolvedValue({});
+  const withDeliveryNote = {
+    ...note({ ready: true, waiting: [] }),
+    results: [{ salesOrderId: "so-n", deliveryNoteId: "dn", deliveryNoteNumber: "DN1310", invoiceId: "inv", invoiceNumber: "INV1" }],
+  } as unknown as JoyLoadNote;
+  render(<JoyTruckSurplusPanel canEdit onChanged={async () => {}} note={withDeliveryNote} />);
+  await userEvent.click(screen.getByRole("button", { name: "Account for it" }));
+  await userEvent.clear(await screen.findByLabelText("Came back good"));
+  await userEvent.type(screen.getByLabelText("Customer took it"), "2");
+
+  expect(screen.getByRole("group", { name: "Delivery note for the second invoice" })).toBeVisible();
+  expect(screen.getByRole("button", { name: /Record 2/ })).toBeDisabled();
+  expect(screen.getByRole("status")).toHaveTextContent(/uses DN1310 again or gets a new delivery note/);
+  expect(screen.getByLabelText(/Use DN1310 again/)).not.toBeChecked();
+
+  await userEvent.click(screen.getByLabelText(/Make a new delivery note/));
+  await userEvent.click(screen.getByRole("button", { name: /Record 2/ }));
+  expect(account).toHaveBeenCalledWith("n66", {
+    productId: "mandazi",
+    reason: undefined,
+    entries: [{ outcome: "CUSTOMER_BILLED", quantity: 2, salesOrderId: "so-n", deliveryNote: "NEW" }],
+  });
+});

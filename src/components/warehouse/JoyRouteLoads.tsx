@@ -522,6 +522,19 @@ function SecondInvoiceRows({
                 <span className="text-xs text-muted-foreground">
                   KES {invoice.amount.toLocaleString("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
+                {invoice.deliveryNoteId ? (
+                  <span className="text-xs text-muted-foreground">
+                    {invoice.deliveryNote === "NEW" ? "new delivery note " : "same delivery note "}
+                    <Link
+                      className="font-mono text-primary hover:underline"
+                      href={`/docs/delivery-note/${encodeURIComponent(invoice.deliveryNoteId)}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {invoice.deliveryNoteNumber ?? "delivery note"}
+                    </Link>
+                  </span>
+                ) : null}
               </span>
               <span className="mt-0.5 block text-xs text-muted-foreground" title={items.join("\n")}>
                 {offLoad ? "Not on this load's orders, took: " : "Extra stock the customer took: "}

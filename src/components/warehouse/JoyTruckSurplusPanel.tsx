@@ -20,6 +20,7 @@ import {
   type JoyLoadNote,
   type JoyLoadSurplusEntry,
   type JoyLoadSurplusLine,
+  type JoySecondDeliveryNoteChoice,
   type JoySurplusStores,
 } from "@/lib/api/joy-dispatch";
 
@@ -45,7 +46,10 @@ function entryText(entry: JoyLoadSurplusEntry) {
   }
   if (entry.outcome === "CUSTOMER_BILLED") {
     const against = [entry.deliveryNoteNumber, entry.firstInvoiceNumber].filter(Boolean).join(" / ");
-    return `Second invoice to ${entry.customerName ?? "the customer"}${entry.salesOrderNumber ? ` on order ${entry.salesOrderNumber}` : ""}${against ? `, against ${against}` : ""}`;
+    const deliveryNote = entry.secondDeliveryNote === "NEW"
+      ? `, on new delivery note ${entry.secondDeliveryNoteNumber ?? ""}`.trimEnd()
+      : entry.secondDeliveryNote === "REUSED" ? `, on the same delivery note ${entry.secondDeliveryNoteNumber ?? ""}`.trimEnd() : "";
+    return `Second invoice to ${entry.customerName ?? "the customer"}${entry.salesOrderNumber ? ` on order ${entry.salesOrderNumber}` : ""}${against ? `, against ${against}` : ""}${deliveryNote}`;
   }
   return `Not accounted for, billed to ${entry.salesRepName ?? "the sales rep"}`;
 }
@@ -90,6 +94,62 @@ function CutSources({ note, productId }: { note: JoyLoadNote; productId: string 
   );
 }
 
+/** The order's first delivery note on this load, if it has one. */
+function originalDeliveryNote(note: JoyLoadNote, salesOrderId: string) {
+  const result = (note.results ?? []).find((row) => row.salesOrderId === salesOrderId);
+  return result?.deliveryNoteId ? { id: result.deliveryNoteId, number: result.deliveryNoteNumber ?? "the delivery note" } : null;
+}
+
+/**
+ * Asked before a second invoice is made on an order that has a delivery note: does the customer (Naivas) take it
+ * against the original delivery note, or does it go with a new delivery note of its own on the same route?
+ */
+function SecondDeliveryNoteQuestion({
+  idPrefix,
+  original,
+  value,
+  onChange,
+}: {
+  idPrefix: string;
+  original: { id: string; number: string };
+  value: JoySecondDeliveryNoteChoice | "";
+  onChange: (value: JoySecondDeliveryNoteChoice) => void;
+}) {
+  const options: Array<{ value: JoySecondDeliveryNoteChoice; label: string; hint: string }> = [
+    {
+      value: "REUSE",
+      label: `Use ${original.number} again`,
+      hint: `The second invoice prints delivery note ${original.number}. No new delivery note is made.`,
+    },
+    {
+      value: "NEW",
+      label: "Make a new delivery note",
+      hint: "A new delivery note with just these products goes with the second invoice, to send to the customer on the same route.",
+    },
+  ];
+  return (
+    <fieldset className="space-y-1.5 rounded-md border bg-background p-3">
+      <legend className="px-1 text-sm font-medium">Delivery note for the second invoice</legend>
+      {options.map((option) => (
+        <label key={option.value} htmlFor={`${idPrefix}-${option.value}`} className="flex cursor-pointer items-start gap-2 text-sm">
+          <input
+            id={`${idPrefix}-${option.value}`}
+            type="radio"
+            name={idPrefix}
+            className="mt-1"
+            checked={value === option.value}
+            onChange={() => onChange(option.value)}
+          />
+          <span>
+            <span className="font-medium">{option.label}</span>
+            <span className="block text-xs text-muted-foreground">{option.hint}</span>
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
 /** One product: how many came back good, damaged, go on the rep's bill, or are invoiced to the customer. */
 function AccountForm({
   note,
@@ -122,10 +182,12 @@ function AccountForm({
   const [order, setOrder] = React.useState(
     () => orders.find((row) => (row.truckCutQty ?? 0) > 0)?.salesOrderId ?? (orders.length === 1 ? orders[0].salesOrderId : ""),
   );
+  const [deliveryNote, setDeliveryNote] = React.useState<JoySecondDeliveryNoteChoice | "">("");
   const [reason, setReason] = React.useState("");
   const [busy, setBusy] = React.useState(false);
 
   const amounts = { good: num(good), damaged: num(damaged), billed: num(billed), customer: num(customerQty) };
+  const firstDeliveryNote = order ? originalDeliveryNote(note, order) : null;
   const total = amounts.good + amounts.damaged + amounts.billed + amounts.customer;
   const left = Math.round((line.outstandingQty - total) * 10000) / 10000;
   const invalid = Object.values(amounts).some((n) => Number.isNaN(n) || n < 0);
@@ -143,7 +205,9 @@ function AccountForm({
               ? reps.length ? "Choose the sales rep to bill." : "Add the sales rep to this load before billing them."
               : amounts.customer > 0 && !order
                 ? "Choose the customer order to invoice."
-                : null;
+                : amounts.customer > 0 && firstDeliveryNote && !deliveryNote
+                  ? `Choose whether the second invoice uses ${firstDeliveryNote.number} again or gets a new delivery note.`
+                  : null;
 
   async function save() {
     if (problem) return;
@@ -156,7 +220,12 @@ function AccountForm({
           ...(amounts.good > 0 ? [{ outcome: "RETURNED" as const, quantity: amounts.good, warehouseId: goodStore }] : []),
           ...(amounts.damaged > 0 ? [{ outcome: "DAMAGED" as const, quantity: amounts.damaged, warehouseId: damagedStore }] : []),
           ...(amounts.billed > 0 ? [{ outcome: "REP_BILLED" as const, quantity: amounts.billed, salesRepId: rep }] : []),
-          ...(amounts.customer > 0 ? [{ outcome: "CUSTOMER_BILLED" as const, quantity: amounts.customer, salesOrderId: order }] : []),
+          ...(amounts.customer > 0
+            ? [{
+              outcome: "CUSTOMER_BILLED" as const, quantity: amounts.customer, salesOrderId: order,
+              ...(firstDeliveryNote && deliveryNote ? { deliveryNote } : {}),
+            }]
+            : []),
         ],
       });
       toast.success(`${line.name}: ${qty(total)} accounted for.`);
@@ -229,7 +298,10 @@ function AccountForm({
             id={`order-${line.productId}`}
             storageKey="truck-surplus-customer"
             value={order}
-            onValueChange={setOrder}
+            onValueChange={(next) => {
+              if (next !== order) setDeliveryNote("");
+              setOrder(next);
+            }}
             placeholder="Search the customer"
             searchPlaceholder="Search customer, ship to, order or sales rep…"
             emptyMessage="No customer on this load matches."
@@ -247,6 +319,14 @@ function AccountForm({
           />
         </div>
       </div>
+      {amounts.customer > 0 && firstDeliveryNote ? (
+        <SecondDeliveryNoteQuestion
+          idPrefix={`second-dn-${line.productId}`}
+          original={firstDeliveryNote}
+          value={deliveryNote}
+          onChange={setDeliveryNote}
+        />
+      ) : null}
       <p className="text-xs text-muted-foreground">
         Good stock moves out of {note.routeWarehouseName} by transfer. Damaged stock goes to the damaged-goods store.
         What is not accounted for becomes an invoice to the sales rep at the customer&apos;s price, for them to pay.
@@ -326,11 +406,13 @@ function CustomerInvoiceForm({
   const [site, setSite] = React.useState<AsyncSearchableSelectOption | null>(null);
   const [shipTo, setShipTo] = React.useState("");
   const [quantities, setQuantities] = React.useState<Record<string, string>>({});
+  const [deliveryNote, setDeliveryNote] = React.useState<JoySecondDeliveryNoteChoice | "">("");
   const [reason, setReason] = React.useState("");
   const [busy, setBusy] = React.useState(false);
 
   const other = mode === "other";
   const chosen = other ? undefined : orders.find((row) => row.salesOrderId === order);
+  const firstDeliveryNote = chosen ? originalDeliveryNote(note, chosen.salesOrderId) : null;
   const customerName = other ? party?.label ?? "" : chosen?.customerName ?? "";
   const onOrder = other ? (party ? lines : []) : chosen ? lines.filter((line) => chosen.products.has(line.productId)) : [];
   const offOrder = chosen ? lines.length - onOrder.length : 0;
@@ -350,7 +432,9 @@ function CustomerInvoiceForm({
             const over = entered.find((row) => row.quantity - row.line.outstandingQty > 0.0001)!;
             return `Only ${qty(over.line.outstandingQty)} ${over.line.name} is left to account for.`;
           })()
-          : null;
+          : firstDeliveryNote && !deliveryNote
+            ? `Choose whether the second invoice uses ${firstDeliveryNote.number} again or gets a new delivery note.`
+            : null;
 
   function setQty(productId: string, value: string) {
     setQuantities((current) => ({ ...current, [productId]: value }));
@@ -386,7 +470,7 @@ function CustomerInvoiceForm({
       const pickedSite = site && site.id !== NO_BRANCH && site.label.trim().toLowerCase() === shipTo.trim().toLowerCase() ? site.id : undefined;
       await invoiceJoyLoadSurplusToCustomer(note.id, {
         ...(chosen
-          ? { salesOrderId: chosen.salesOrderId }
+          ? { salesOrderId: chosen.salesOrderId, ...(firstDeliveryNote && deliveryNote ? { deliveryNote } : {}) }
           : { partyId: party!.id, shipTo: shipTo.trim() || undefined, shipToSiteId: pickedSite }),
         reason: reason.trim() || undefined,
         lines: entered.map((row) => ({ productId: row.line.productId, quantity: row.quantity })),
@@ -481,7 +565,10 @@ function CustomerInvoiceForm({
           storageKey="truck-surplus-customer"
           value={order}
           onValueChange={(next) => {
-            if (next !== order) setQuantities({});
+            if (next !== order) {
+              setQuantities({});
+              setDeliveryNote("");
+            }
             setOrder(next);
           }}
           placeholder="Search the customer"
@@ -550,6 +637,14 @@ function CustomerInvoiceForm({
               </li>
             ))}
           </ul>
+          {firstDeliveryNote ? (
+            <SecondDeliveryNoteQuestion
+              idPrefix="multi-second-dn"
+              original={firstDeliveryNote}
+              value={deliveryNote}
+              onChange={setDeliveryNote}
+            />
+          ) : null}
           {offOrder > 0 ? (
             <p className="text-xs text-muted-foreground">
               {offOrder} other {offOrder === 1 ? "product is" : "products are"} not on this order, so {offOrder === 1 ? "it has" : "they have"} no
