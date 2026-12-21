@@ -1,11 +1,12 @@
 import React from "react";
 import { beforeEach, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import Page from "./page";
 import { fetchPartyByIdApi, fetchPartyContactsApi, fetchPartyCreditSummaryApi } from "@/lib/api/parties";
 import { fetchArOpenPageApi } from "@/lib/api/payments";
 import { fetchDocumentListPageApi } from "@/lib/api/documents";
-vi.mock("next/navigation", () => ({ useParams: () => ({ id: "customer" }), useRouter: () => ({ replace: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
+const nav = vi.hoisted(() => ({ replace: vi.fn() }));
+vi.mock("next/navigation", () => ({ useParams: () => ({ id: "customer" }), useRouter: () => ({ replace: nav.replace }), useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/stores/auth-store", () => ({ useAuthStore: (selector: any) => selector({ user: {} }) }));
 const orgFixture = vi.hoisted(() => ({ templateId: "bakex" }));
 vi.mock("@/stores/orgContextStore", () => ({ useOrgContext: () => orgFixture }));
@@ -31,6 +32,12 @@ it("renders the customer before slow finance data and never downloads hidden his
   expect(fetchArOpenPageApi).toHaveBeenCalledWith("customer", { limit: 1, offset: 0 });
   expect(fetchDocumentListPageApi).not.toHaveBeenCalled();
   expect(screen.getByRole("link", { name: "New invoice" })).toHaveAttribute("href", "/docs/invoice/new?party=customer");
+});
+it("opens the kept customer when this one was merged into it", async () => {
+  vi.mocked(fetchPartyByIdApi).mockResolvedValue({ id: "customer", name: "RYMATT", roles: ["customer"], mergedIntoPartyId: "raymatt" } as never);
+  vi.mocked(fetchPartyCreditSummaryApi).mockResolvedValue(null);
+  render(<Page />);
+  await waitFor(() => expect(nav.replace).toHaveBeenCalledWith("/sales/customers/raymatt"));
 });
 it("shows unavailable credit information explicitly rather than a zero balance", async () => {
   vi.mocked(fetchPartyCreditSummaryApi).mockResolvedValue(null);

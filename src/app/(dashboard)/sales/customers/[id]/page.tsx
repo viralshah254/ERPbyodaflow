@@ -105,6 +105,14 @@ export default function Customer360Page() {
 
   React.useEffect(() => { void load(); return cancelLoad; }, [load, cancelLoad]);
 
+  // A duplicate merged into another customer: show the customer that was kept.
+  const mergedIntoPartyId = party?.mergedIntoPartyId;
+  React.useEffect(() => {
+    if (!mergedIntoPartyId) return;
+    toast.message("This customer was merged into another customer. Showing that customer.");
+    router.replace(`/sales/customers/${encodeURIComponent(mergedIntoPartyId)}`);
+  }, [mergedIntoPartyId, router]);
+
   /** Orders tab branch filter, kept in the URL so it can be shared. */
   const shipToSiteId = searchParams.get("branch") ?? "";
   const replaceParams = (edit: (params: URLSearchParams) => void) => {

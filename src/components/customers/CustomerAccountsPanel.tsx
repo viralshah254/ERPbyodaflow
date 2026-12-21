@@ -3,6 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { CustomerLink } from "@/components/customers/CustomerLink";
+import { CustomerMergeDialog } from "@/components/customers/CustomerMergeDialog";
 import { useRouter } from "next/navigation";
 import { LIST_TABLE_PAGINATION_CLASS, LIST_TABLE_STATIC_CLASS } from "@/components/layout/page-shell";
 import { DataTable } from "@/components/ui/data-table";
@@ -72,6 +73,7 @@ export function CustomerAccountsPanel({
   const [paymentClass, setPaymentClass] = React.useState<"all" | "CASH" | "CREDIT">("all");
   const [drawerOpen, setDrawerOpen] = React.useState(false);
   const [editingId, setEditingId] = React.useState<string | null>(null);
+  const [mergingCustomer, setMergingCustomer] = React.useState<{ id: string; name: string; code?: string } | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [summaries, setSummaries] = React.useState<ArCustomerSummary[]>([]);
@@ -478,13 +480,22 @@ export function CustomerAccountsPanel({
                 icon: "BarChart2",
                 onClick: () => router.push("/ar/aging"),
               },
+              ...(canWriteSales
+                ? [
+                    {
+                      label: "Merge into another customer…",
+                      icon: "Merge" as const,
+                      onClick: () => setMergingCustomer({ id: row.id, name: row.name, code: row.code }),
+                    },
+                  ]
+                : []),
             ]}
           />
         ),
         className: "w-[50px]",
       },
     ],
-    [currency, onEditCustomerIdChange, router, termById, terms]
+    [canWriteSales, currency, onEditCustomerIdChange, router, termById, terms]
   );
 
   const openCreate = () => {
@@ -880,6 +891,14 @@ export function CustomerAccountsPanel({
           </div>
         </div>
       </EntityDrawer>
+      <CustomerMergeDialog
+        open={mergingCustomer !== null}
+        onOpenChange={(next) => {
+          if (!next) setMergingCustomer(null);
+        }}
+        customer={mergingCustomer}
+        onMerged={() => void reload()}
+      />
     </div>
   );
 }

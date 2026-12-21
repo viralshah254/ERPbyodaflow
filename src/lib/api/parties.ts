@@ -57,6 +57,8 @@ type BackendParty = {
   uomAliases?: Array<{ customerUom: string; erpUom: string }>;
   status?: string;
   hiddenInOrgAt?: string | Date | null;
+  /** Set on a duplicate that was merged into another customer. */
+  mergedIntoPartyId?: string | null;
   coolcatchSupplierKind?: CoolcatchSupplierKind;
   contactPersonFirstName?: string;
   contactPersonLastName?: string;
@@ -145,6 +147,8 @@ export type PartyPayload = {
 };
 
 export type PartyDetail = PartyRow & {
+  /** Set on a duplicate that was merged into another customer. */
+  mergedIntoPartyId?: string | null;
   customerCategoryId?: string;
   supplierCategoryId?: string;
   taxId?: string;
@@ -530,6 +534,7 @@ export async function fetchPartyByIdApi(id: string): Promise<PartyDetail | null>
   const mapped = mapParty(data);
   return {
     ...mapped,
+    mergedIntoPartyId: data.mergedIntoPartyId ?? null,
     taxId: data.taxId,
     creditLimit: data.creditLimit,
     creditLimitAmount: data.creditLimitAmount ?? data.creditLimit,
