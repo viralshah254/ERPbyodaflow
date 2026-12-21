@@ -58,3 +58,16 @@ describe("payment recording command search", () => {
     expect(paymentRecordingCommands("payment runs")).toEqual([]);
   });
 });
+
+describe("pages named with & in command search", () => {
+  it("finds Pick & Pack for 'pick and pack' and treats it as a best match", async () => {
+    const { isStrongTitleMatch } = await import("@/lib/nav/command-palette-nav");
+    const pickPack = { label: "Pick & Pack", keywords: [] };
+    expect(scoreNavItem(pickPack, ["pick", "and", "pack"])).toBeGreaterThan(0);
+    expect(scoreNavItem(pickPack, ["pick", "&", "pack"])).toBeGreaterThan(0);
+    expect(isStrongTitleMatch("Pick & Pack", "pick and pack")).toBe(true);
+    expect(isStrongTitleMatch("Pick & Pack", "pick pack")).toBe(true);
+    expect(isStrongTitleMatch("T/F PICKLED ONIONS 500GM", "pick and pack")).toBe(false);
+    expect(scoreNavItem(pickPack, ["and"])).toBeLessThan(0);
+  });
+});

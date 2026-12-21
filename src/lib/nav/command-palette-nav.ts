@@ -222,17 +222,52 @@ export function paymentRecordingCommands(query: string): typeof PAYMENT_RECORD_C
   return aboutPayment ? PAYMENT_RECORD_COMMANDS : [];
 }
 
+/** Lowercase, "&" read as "and", punctuation as spaces: "Pick & Pack" → "pick and pack". */
+export function normalizeSearchText(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/** Small words people type between the real ones ("pick and pack"); never required to match. */
+const FILLER_TOKENS = new Set(["and", "the", "of", "for", "a", "an", "to", "in"]);
+
+function searchTokens(tokens: string[]): string[] {
+  return tokens.flatMap((token) => normalizeSearchText(token).split(" ")).filter(Boolean);
+}
+
 /** Score a nav item for relevance against query tokens (higher = better match). */
 export function scoreNavItem(item: { label: string; keywords?: string[] }, tokens: string[]): number {
-  const label = item.label.toLowerCase();
-  const keywords = (item.keywords ?? []).join(" ").toLowerCase();
+  const label = normalizeSearchText(item.label);
+  const keywords = normalizeSearchText((item.keywords ?? []).join(" "));
+  const words = searchTokens(tokens);
+  if (!words.length) return -1;
 
   let score = 0;
-  for (const token of tokens) {
+  let matched = 0;
+  for (const token of words) {
+    if (FILLER_TOKENS.has(token)) continue;
     if (label.startsWith(token)) score += 4;
     else if (label.includes(token)) score += 3;
     else if (keywords.includes(token)) score += 1;
     else return -1; // token must appear somewhere
+    matched += 1;
   }
-  return score;
+  return matched > 0 ? score : -1;
+}
+
+/**
+ * The query names this page or record outright: same words, or the start of its name,
+ * or every real word of the query is in its name. "pick and pack" → Pick & Pack.
+ */
+export function isStrongTitleMatch(title: string, query: string): boolean {
+  const label = normalizeSearchText(title);
+  const q = normalizeSearchText(query);
+  if (!label || !q) return false;
+  if (label === q || label.startsWith(`${q} `) || label.startsWith(q)) return true;
+  const labelWords = label.split(" ");
+  const words = q.split(" ").filter((word) => !FILLER_TOKENS.has(word));
+  return words.length > 0 && words.every((word) => labelWords.some((lw) => lw.startsWith(word)));
 }

@@ -37,6 +37,8 @@ import {
   recordRecentRoute,
   paymentRecordingCommands,
   scoreNavItem,
+  isStrongTitleMatch,
+  normalizeSearchText,
   type RecentRoute,
 } from "@/lib/nav/command-palette-nav";
 import { fetchPreferencesApi } from "@/lib/api/preferences";
@@ -363,15 +365,20 @@ export function CommandPalette() {
       })),
       ...paymentRecordingCommands(q),
     ];
+    // Accurate first: a record whose name is the query, then pages the query names
+    // ("pick and pack" → Pick & Pack), then records that only look like it, then other pages.
+    const exactRecords = searchResults.filter(
+      (hit) => normalizeSearchText(hit.label) === normalizeSearchText(q)
+    );
+    const strongPages = filteredNav.filter((item) => isStrongTitleMatch(item.label, q));
+    const best: DisplayItem[] = [...exactRecords, ...strongPages].map((item) => ({
+      ...(item as DisplayItem),
+      _section: "Best match",
+    })) as DisplayItem[];
+    out.push(...best);
     if (askAiItem) out.push(askAiItem);
-
-    // ERP search results first when available
-    if (searchResults.length > 0) {
-      out.push(...(searchResults as DisplayItem[]));
-    }
-
-    // Ranked nav items
-    out.push(...(filteredNav as unknown as DisplayItem[]));
+    out.push(...(searchResults.filter((hit) => !exactRecords.includes(hit)) as DisplayItem[]));
+    out.push(...(filteredNav.filter((item) => !strongPages.includes(item)) as unknown as DisplayItem[]));
 
     // Create / Copilot items
     out.push(...(filteredStatic as DisplayItem[]));
@@ -624,8 +631,10 @@ export function CommandPalette() {
                   return displayList.map((item, i) => {
                     const rawGroup = item.group as string;
                     const displayGroup = rawGroup === "recent" ? "recent" : rawGroup;
-                    const showHeader = prevGroup !== displayGroup;
-                    if (showHeader) prevGroup = displayGroup;
+                    const isBestMatch = "_section" in item && (item as { _section?: string })._section === "Best match";
+                    const headerKey = isBestMatch ? "best-match" : displayGroup;
+                    const showHeader = prevGroup !== headerKey;
+                    if (showHeader) prevGroup = headerKey;
                     const isSelected = i === selected;
                     const isAskAi = item.group === "ask";
 

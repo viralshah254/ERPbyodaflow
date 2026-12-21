@@ -46,6 +46,21 @@ export async function fetchProductPackagingBatchApi(
   return payload.byProduct ?? {};
 }
 
+/** Packaging plus each product's own base unit (null when the product has none). */
+export async function fetchProductPackagingWithBaseUomBatchApi(productIds: string[]): Promise<{
+  byProduct: Record<string, ProductPackaging[]>;
+  baseUomByProduct: Record<string, string | null>;
+}> {
+  requireLiveApi("Product packaging batch");
+  const ids = [...new Set(productIds.map((id) => id.trim()).filter(Boolean))].slice(0, 200);
+  if (!ids.length) return { byProduct: {}, baseUomByProduct: {} };
+  const payload = await apiRequest<{
+    byProduct?: Record<string, ProductPackaging[]>;
+    baseUomByProduct?: Record<string, string | null>;
+  }>(`/api/settings/products/packaging-batch`, { params: { ids: ids.join(",") } });
+  return { byProduct: payload.byProduct ?? {}, baseUomByProduct: payload.baseUomByProduct ?? {} };
+}
+
 export async function fetchProductPackagingDetailApi(
   productId: string,
 ): Promise<ProductPackagingPayload> {

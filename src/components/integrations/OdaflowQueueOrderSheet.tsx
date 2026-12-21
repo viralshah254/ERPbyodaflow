@@ -50,7 +50,7 @@ import {
 } from "@/lib/odaflow/queue-order-draft";
 import { fetchPartiesApi } from "@/lib/api/parties";
 import { fetchProductsPageApi } from "@/lib/api/products";
-import { fetchProductPackagingBatchApi } from "@/lib/api/product-master";
+import { fetchProductPackagingWithBaseUomBatchApi } from "@/lib/api/product-master";
 import { nameWithSize, packBreakdown, packDefinitions } from "@/lib/products/pack-breakdown";
 import type { ProductPackaging } from "@/lib/products/pricing-types";
 import type { PartyRow, ProductRow } from "@/lib/types/masters";
@@ -63,54 +63,90 @@ function packingValue(raw?: string | null, unit?: string | null): string {
   return "PCS";
 }
 
+const PIECE_UNIT = /^(PCS|PC|PIECES?|EA|EACH|UNITS?)$/;
+
 /**
- * Quantity stays in pieces; packing is read from the ERP product's own packs,
- * biggest first (1 CARTON + 1 OUTER + 2 PCS). No packs → ask for them, in a new tab.
+ * Unit the quantity is in. An order in pieces becomes the ERP product's own base unit
+ * (Chandarana's 20 of a PLU spice is 20 KG), so show that unit, and follow the picked product.
+ * undefined while loading; null when the product has no base unit.
+ */
+function lineQtyUnit(
+  orderUnit: string | undefined,
+  productId: string | undefined,
+  baseUomByProduct: Record<string, string | null>
+): string | null | undefined {
+  const unit = (orderUnit || "PCS").trim().toUpperCase();
+  if (!productId || !PIECE_UNIT.test(unit)) return unit;
+  return productId in baseUomByProduct ? baseUomByProduct[productId] : undefined;
+}
+
+function PackagingLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="flex min-h-8 items-center gap-1.5 rounded-md border border-red-300 bg-red-50 px-2 py-1 text-xs font-medium text-red-700 hover:underline dark:border-red-800 dark:bg-red-950/30 dark:text-red-300"
+    >
+      <Icons.AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+      {children}
+      <Icons.ExternalLink className="h-3 w-3 shrink-0" />
+    </a>
+  );
+}
+
+/**
+ * Quantity in the product's base unit; packing is read from the ERP product's own packs,
+ * biggest first (1 CARTON + 1 OUTER + 2 PCS, or 1 BAG + 5 KG). No base unit or no packs → ask for them, in a new tab.
  */
 function LinePackBreakdown({
   productId,
   packaging,
   qty,
-  unit,
+  qtyUnit,
+  productBaseUom,
 }: {
   productId?: string;
   packaging?: ProductPackaging[];
   qty: number;
-  unit?: string;
+  /** From lineQtyUnit. */
+  qtyUnit: string | null | undefined;
+  /** The product's own base unit; undefined while loading, null when it has none. */
+  productBaseUom: string | null | undefined;
 }) {
-  const pieceUnit = (unit || "PCS").toUpperCase();
   if (!productId) {
     return <p className="flex h-8 items-center text-xs text-muted-foreground">Pick the ERP product to see packing</p>;
   }
-  if (!/^(PCS|PC|PIECES?|EA|EACH|UNITS?)$/.test(pieceUnit)) {
-    return <p className="flex h-8 items-center font-mono text-sm">{pieceUnit}</p>;
-  }
-  if (!packaging) {
+  if (!packaging || qtyUnit === undefined || productBaseUom === undefined) {
     return (
       <p className="flex h-8 items-center gap-1.5 text-xs text-muted-foreground">
         <Icons.Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading packing…
       </p>
     );
   }
-  const breakdown = packBreakdown(qty, packaging, pieceUnit);
+  if (qtyUnit === null || productBaseUom === null) {
+    return (
+      <PackagingLink href={`/master/products/${encodeURIComponent(productId)}`}>
+        This product has no base unit. Please update its packaging
+      </PackagingLink>
+    );
+  }
+  if (qtyUnit !== productBaseUom) {
+    // The order is in a pack (e.g. CARTON); the ERP maps it on the sales order.
+    return <p className="flex h-8 items-center font-mono text-sm">{qtyUnit}</p>;
+  }
+  const breakdown = packBreakdown(qty, packaging, qtyUnit);
   if (!breakdown) {
     return (
-      <a
-        href={`/master/products/${encodeURIComponent(productId)}/packaging`}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="flex min-h-8 items-center gap-1.5 rounded-md border border-red-300 bg-red-50 px-2 py-1 text-xs font-medium text-red-700 hover:underline dark:border-red-800 dark:bg-red-950/30 dark:text-red-300"
-      >
-        <Icons.AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+      <PackagingLink href={`/master/products/${encodeURIComponent(productId)}/packaging`}>
         Please add packaging to this product
-        <Icons.ExternalLink className="h-3 w-3 shrink-0" />
-      </a>
+      </PackagingLink>
     );
   }
   return (
     <div className="min-h-8">
       <p className="font-mono text-sm font-medium">{breakdown}</p>
-      <p className="text-[11px] text-muted-foreground">{packDefinitions(packaging, pieceUnit)}</p>
+      <p className="text-[11px] text-muted-foreground">{packDefinitions(packaging, qtyUnit)}</p>
     </div>
   );
 }
@@ -284,6 +320,8 @@ export function OdaflowQueueOrderSheet({
   const deepLinkAppliedRef = React.useRef(false);
   /** ERP packaging per product id; undefined while loading. Drives the packing breakdown. */
   const [packagingByProduct, setPackagingByProduct] = React.useState<Record<string, ProductPackaging[]>>({});
+  /** Each picked ERP product's own base unit; null when it has none. Drives the qty unit. */
+  const [baseUomByProduct, setBaseUomByProduct] = React.useState<Record<string, string | null>>({});
 
   const setProductLineChecking = React.useCallback((lineIndex: number, busy: boolean) => {
     setCheckingProductLines((prev) => {
@@ -421,10 +459,15 @@ export function OdaflowQueueOrderSheet({
   const loadPackaging = React.useCallback(async (ids: string[]) => {
     if (!ids.length) return;
     try {
-      const byProduct = await fetchProductPackagingBatchApi(ids);
+      const { byProduct, baseUomByProduct: bases } = await fetchProductPackagingWithBaseUomBatchApi(ids);
       setPackagingByProduct((prev) => {
         const next = { ...prev };
         for (const id of ids) next[id] = byProduct[id] ?? [];
+        return next;
+      });
+      setBaseUomByProduct((prev) => {
+        const next = { ...prev };
+        for (const id of ids) next[id] = bases[id] ?? null;
         return next;
       });
     } catch {
@@ -442,12 +485,14 @@ export function OdaflowQueueOrderSheet({
   React.useEffect(() => {
     if (!open) return;
     const onFocus = () => {
-      const empty = selectedProductIds.filter((id) => (packagingByProduct[id] ?? []).every((r) => !(r.unitsPer > 1)));
+      const empty = selectedProductIds.filter(
+        (id) => baseUomByProduct[id] === null || (packagingByProduct[id] ?? []).every((r) => !(r.unitsPer > 1))
+      );
       void loadPackaging(empty);
     };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [open, selectedProductIds, packagingByProduct, loadPackaging]);
+  }, [open, selectedProductIds, packagingByProduct, baseUomByProduct, loadPackaging]);
 
   React.useEffect(() => {
     if (open && queueId) {
@@ -895,7 +940,12 @@ export function OdaflowQueueOrderSheet({
                               }}
                             />
                             <span className="text-xs font-medium text-muted-foreground">
-                              {(line.unit || "PCS").toUpperCase()}
+                              {(() => {
+                                const unit = lineQtyUnit(line.unit, lineProducts[line.index]?.id, baseUomByProduct);
+                                if (unit === undefined) return "…";
+                                if (unit === null) return <span className="text-red-600 dark:text-red-400">No unit</span>;
+                                return unit;
+                              })()}
                             </span>
                           </div>
                         </div>
@@ -907,7 +957,10 @@ export function OdaflowQueueOrderSheet({
                               lineProducts[line.index]?.id ? packagingByProduct[lineProducts[line.index]!.id] : undefined
                             }
                             qty={lineQty[line.index] ?? line.qty}
-                            unit={line.unit}
+                            qtyUnit={lineQtyUnit(line.unit, lineProducts[line.index]?.id, baseUomByProduct)}
+                            productBaseUom={
+                              lineProducts[line.index]?.id ? baseUomByProduct[lineProducts[line.index]!.id] : undefined
+                            }
                           />
                         </div>
                       </div>
