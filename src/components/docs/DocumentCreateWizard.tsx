@@ -4,6 +4,7 @@ import { todayNairobiYmd } from "@/lib/format/nairobi-datetime";
 import { fetchJoyOrderRoute, type CollectionRoute } from "@/lib/api/joy-route-orders";
 import { JoyOrderRouteFields } from "./JoyOrderRouteFields";
 import { RouteDeliveryKindDialog } from "./RouteDeliveryKindDialog";
+import { RouteReceivedAboveDialog, isReceivedAbovePlan, type ReceivedAbovePlan, type ReceivedAboveSource } from "./RouteReceivedAboveDialog";
 import type { PickedSalesRep } from "@/components/sales/SfaSalesRepPicker";
 import { fetchPartySiteApi, fetchPartySitesApi, newBranchHref, updatePartySiteApi, type PartySiteRow } from "@/lib/api/party-sites";
 import * as React from "react";
@@ -659,6 +660,11 @@ export function DocumentCreateWizard({
   const submitLockRef = React.useRef(false);
   /** The answer to "what is this change" for a Naivas-type delivery note, chosen in the dialog on save. */
   const chosenDeliveryKindRef = React.useRef<"GOODS_RECEIVED" | "CORRECTION" | undefined>(undefined);
+  /** The customer received more than the route delivery note carried: where the user chose to take it from. */
+  const receivedAboveSourceRef = React.useRef<ReceivedAboveSource | undefined>(undefined);
+  /** The delivery kind of the save that asked for that choice, so the retry does not ask it again. */
+  const receivedAboveKindRef = React.useRef<"GOODS_RECEIVED" | "CORRECTION" | undefined>(undefined);
+  const [receivedAbovePlan, setReceivedAbovePlan] = React.useState<ReceivedAbovePlan | null>(null);
   const [deliveryKindOpen, setDeliveryKindOpen] = React.useState(false);
   const autoFilledPartyRef = React.useRef<string | null>(null);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = React.useState(false);
@@ -2671,6 +2677,7 @@ export function DocumentCreateWizard({
         ...((routeDeliveryKind ?? chosenDeliveryKindRef.current)
           ? { routeDeliveryKind: routeDeliveryKind ?? chosenDeliveryKindRef.current }
           : {}),
+        ...(receivedAboveSourceRef.current ? { receivedAboveSource: receivedAboveSourceRef.current } : {}),
       };
       const patched = await patchDocumentApi(type as DocTypeKey, existingDocument.id, payload);
       toast.success(`${label} updated.`);
@@ -2799,8 +2806,13 @@ export function DocumentCreateWizard({
     } catch (error) {
       submitLockRef.current = false;
       setSubmitting(false);
-      const err = error as Error & { status?: number; silent?: boolean };
+      const err = error as Error & { status?: number; silent?: boolean; body?: { code?: string; details?: unknown } };
       if (err.silent) return;
+      if (isEditMode && err.body?.code === "ROUTE_STOCK_CHOICE" && isReceivedAbovePlan(err.body.details)) {
+        receivedAboveKindRef.current = chosenDeliveryKindRef.current;
+        setReceivedAbovePlan(err.body.details);
+        return;
+      }
       if (err.status === 403 || err.message?.toLowerCase().includes("forbidden")) {
         toast.error(`You don't have permission to ${isEditMode ? "update" : "create"} this document.`);
       } else {
@@ -4452,6 +4464,20 @@ export function DocumentCreateWizard({
           }}
         />
       ) : null}
+      <RouteReceivedAboveDialog
+        plan={receivedAbovePlan}
+        submitting={submitting}
+        onCancel={() => setReceivedAbovePlan(null)}
+        onChoose={(source) => {
+          setReceivedAbovePlan(null);
+          receivedAboveSourceRef.current = source;
+          chosenDeliveryKindRef.current = receivedAboveKindRef.current;
+          void onSubmit().finally(() => {
+            receivedAboveSourceRef.current = undefined;
+            chosenDeliveryKindRef.current = undefined;
+          });
+        }}
+      />
       {(!isEditMode || explicitSheetEdit) ? (
         <ConfirmDialog
           open={leaveConfirmOpen}
