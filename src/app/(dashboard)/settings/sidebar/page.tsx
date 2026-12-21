@@ -32,8 +32,17 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { fetchPreferencesApi, updatePreferencesApi, type Preferences } from "@/lib/api/preferences";
-import type { SidebarLayout } from "@/config/navigation/sidebar-layout";
+import { fetchPreferencesApi, updatePreferencesApi } from "@/lib/api/preferences";
+import { mergeSidebarLayouts, type SidebarLayout } from "@/config/navigation/sidebar-layout";
+import {
+  fetchRoleSidebarLayoutApi,
+  fetchSidebarLayoutLayersApi,
+  saveMySidebarLayoutApi,
+  saveRoleSidebarLayoutApi,
+} from "@/lib/api/sidebar-layout";
+import { fetchRolesApi, type RoleDetailRow } from "@/lib/api/users-roles";
+import { useHasPermission } from "@/lib/rbac/use-write-guard";
+import { useSidebarLayoutStore } from "@/stores/sidebar-layout-store";
 import type { ResolvedNavSection } from "@/config/navigation";
 import {
   computeDashboardSidebarSections,
@@ -213,7 +222,19 @@ export default function SidebarSettingsPage() {
 
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
-  const [prefs, setPrefs] = React.useState<Preferences | null>(null);
+  /** Whose sidebar is being edited: the signed-in user's, one role's, or the organisation default. */
+  const isAdmin = useHasPermission("admin.settings");
+  const [scope, setScope] = React.useState<"me" | "role" | "org">("me");
+  const [roles, setRoles] = React.useState<RoleDetailRow[]>([]);
+  const [roleId, setRoleId] = React.useState<string>("");
+  /** Layout the editor starts from (what this audience sees today). */
+  const [startLayout, setStartLayout] = React.useState<SidebarLayout | null>(null);
+  /** Whether this scope has a layout of its own (enables Reset). */
+  const [scopeHasOwn, setScopeHasOwn] = React.useState(false);
+  /** Pins live on the user's layout; carried through saves from this page. */
+  const [myExtras, setMyExtras] = React.useState<SidebarLayout>({});
+  const [reloadTick, setReloadTick] = React.useState(0);
+  const reloadSidebar = useSidebarLayoutStore((st) => st.load);
 
   const [sectionOrder, setSectionOrder] = React.useState<string[]>([]);
   const [itemOrders, setItemOrders] = React.useState<Record<string, string[]>>({});
@@ -243,12 +264,12 @@ export default function SidebarSettingsPage() {
   );
 
   const applyDraftFromPrefs = React.useCallback(
-    (p: Preferences | null, base: typeof baseSections) => {
-      const draft = buildLayoutDraftFromPrefs(base, p?.sidebarLayout ?? undefined);
+    (layout: SidebarLayout | null, base: typeof baseSections) => {
+      const draft = buildLayoutDraftFromPrefs(base, layout ?? undefined);
       setItemOrders(draft.itemOrders);
       setHidden(draft.hidden);
 
-      const savedMainKeys = p?.sidebarLayout?.mainSectionKeys;
+      const savedMainKeys = layout?.mainSectionKeys;
       let nextSectionOrder = draft.sectionOrder;
       if (Array.isArray(savedMainKeys)) {
         setRailPlacementExplicit(true);
@@ -270,19 +291,55 @@ export default function SidebarSettingsPage() {
   );
 
   React.useEffect(() => {
+    if (!isAdmin || !isApiConfigured()) return;
+    fetchRolesApi()
+      .then((rows) => {
+        setRoles(rows);
+        setRoleId((prev) => prev || rows[0]?.id || "");
+      })
+      .catch(() => setRoles([]));
+  }, [isAdmin]);
+
+  React.useEffect(() => {
     if (!isApiConfigured()) {
-      applyDraftFromPrefs(null, baseSections);
+      setStartLayout(null);
       setLoading(false);
       return;
     }
     let cancelled = false;
     setLoading(true);
-    fetchPreferencesApi()
-      .then((data) => {
-        if (!cancelled) setPrefs(data);
+    const load = async (): Promise<{ layout: SidebarLayout | null; own: boolean }> => {
+      if (scope === "me") {
+        const layers = await fetchSidebarLayoutLayersApi();
+        if (!cancelled) {
+          const u = layers.user ?? {};
+          setMyExtras({
+            ...(u.pinnedItemKeys ? { pinnedItemKeys: u.pinnedItemKeys } : {}),
+            ...(u.collapsedSectionKeys ? { collapsedSectionKeys: u.collapsedSectionKeys } : {}),
+            ...(u.openGroupKeys ? { openGroupKeys: u.openGroupKeys } : {}),
+          });
+        }
+        return {
+          layout: mergeSidebarLayouts(layers.org, layers.role?.layout, layers.user),
+          own: Boolean(layers.user),
+        };
+      }
+      if (scope === "role") {
+        if (!roleId) return { layout: null, own: false };
+        const [prefsNow, roleLayout] = await Promise.all([fetchPreferencesApi(), fetchRoleSidebarLayoutApi(roleId)]);
+        return { layout: mergeSidebarLayouts(prefsNow.sidebarLayout, roleLayout), own: Boolean(roleLayout) };
+      }
+      const prefsNow = await fetchPreferencesApi();
+      return { layout: prefsNow.sidebarLayout ?? null, own: Boolean(prefsNow.sidebarLayout) };
+    };
+    load()
+      .then(({ layout, own }) => {
+        if (cancelled) return;
+        setStartLayout(layout);
+        setScopeHasOwn(own);
       })
       .catch(() => {
-        if (!cancelled) toast.error("Failed to load preferences.");
+        if (!cancelled) toast.error("Failed to load the sidebar layout.");
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -290,12 +347,11 @@ export default function SidebarSettingsPage() {
     return () => {
       cancelled = true;
     };
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- mount-only preferences fetch
-  }, []);
+  }, [scope, roleId, reloadTick]);
 
   React.useEffect(() => {
-    applyDraftFromPrefs(prefs, baseSections);
-  }, [prefs, baseSections, applyDraftFromPrefs]);
+    applyDraftFromPrefs(startLayout, baseSections);
+  }, [startLayout, baseSections, applyDraftFromPrefs]);
 
   React.useEffect(() => {
     if (railPlacementExplicit) return;
@@ -409,6 +465,9 @@ export default function SidebarSettingsPage() {
     setSectionOrder(recombineSectionsByMembership(sectionOrder, mem));
   }, [sectionOrder, baseSections]);
 
+  const scopeLabel =
+    scope === "me" ? "your sidebar" : scope === "role" ? "this role's sidebar" : "the organisation default";
+
   const handleSave = async () => {
     if (!isApiConfigured()) {
       toast.error("Set NEXT_PUBLIC_API_URL to save.");
@@ -420,13 +479,26 @@ export default function SidebarSettingsPage() {
         ? sectionOrder.filter((k) => railMainMembership.has(k))
         : null;
       const sidebarLayout = buildSidebarPayload(sectionOrder, itemOrders, hidden, mainSectionKeysForApi);
-      const updated = await updatePreferencesApi({ sidebarLayout });
-      setPrefs(updated);
-      toast.success("Sidebar layout saved.");
+      if (scope === "me") {
+        const { mainSectionKeys, ...rest } = sidebarLayout;
+        await saveMySidebarLayoutApi({
+          ...rest,
+          ...(mainSectionKeys ? { mainSectionKeys } : {}),
+          ...myExtras,
+        });
+      } else if (scope === "role") {
+        const { mainSectionKeys, ...rest } = sidebarLayout;
+        await saveRoleSidebarLayoutApi(roleId, { ...rest, ...(mainSectionKeys ? { mainSectionKeys } : {}) });
+      } else {
+        await updatePreferencesApi({ sidebarLayout });
+      }
+      void reloadSidebar();
+      setReloadTick((t) => t + 1);
+      toast.success(`Saved ${scopeLabel}.`);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       if (msg.includes("403") || /forbidden/i.test(msg)) {
-        toast.error("Saving requires admin organization settings permission (admin.settings).");
+        toast.error("Saving a role or organisation layout requires the admin.settings permission.");
       } else {
         toast.error(msg || "Failed to save.");
       }
@@ -442,16 +514,21 @@ export default function SidebarSettingsPage() {
     }
     setSaving(true);
     try {
-      const updated = await updatePreferencesApi({ sidebarLayout: null });
-      setPrefs(updated);
-      toast.success("Sidebar layout reset to defaults.");
+      if (scope === "me") await saveMySidebarLayoutApi(null);
+      else if (scope === "role") await saveRoleSidebarLayoutApi(roleId, null);
+      else await updatePreferencesApi({ sidebarLayout: null });
+      void reloadSidebar();
+      setReloadTick((t) => t + 1);
+      toast.success(
+        scope === "me"
+          ? "Your sidebar follows your role / organisation layout again."
+          : scope === "role"
+            ? "This role follows the organisation layout again."
+            : "Organisation sidebar reset to the built-in layout.",
+      );
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
-      if (msg.includes("403") || /forbidden/i.test(msg)) {
-        toast.error("Reset requires admin organization settings permission (admin.settings).");
-      } else {
-        toast.error(msg || "Failed to reset.");
-      }
+      toast.error(msg || "Failed to reset.");
     } finally {
       setSaving(false);
     }
@@ -486,16 +563,69 @@ export default function SidebarSettingsPage() {
   return (
     <PageLayout
       title="Sidebar navigation"
-      description="Reorder sidebar sections and top-level links for your organization (after permissions and modules)."
+      description="Arrange the sidebar around the work you do. Permissions still decide which links exist."
     >
       <Card>
         <CardHeader>
-          <CardTitle>Modular sidebar</CardTitle>
+          <CardTitle>Whose sidebar</CardTitle>
           <CardDescription>
-            Changes apply organization-wide after modules and permission checks. Until you customize Main / More, placement
-            uses built‑in tiers (primary sections above the divider, secondary under &ldquo;More&rdquo;). Core stays first,
-            and Processing stays immediately after Core when manufacturing is enabled. Saving requires the{" "}
-            <code className="rounded bg-muted px-1">admin.settings</code> permission.
+            {isAdmin
+              ? "Your own changes apply only to you. A role layout applies to everyone with that role who has not arranged their own; the organisation default applies to everyone else."
+              : "Changes here apply only to you. Tip: use “Customise sidebar” at the bottom of the sidebar to pin and hide links in place."}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-wrap items-end gap-3">
+          <div className="space-y-1.5">
+            <Label>Editing</Label>
+            <Select value={scope} onValueChange={(v) => setScope(v as typeof scope)} disabled={!isAdmin || saving}>
+              <SelectTrigger className="w-56">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="me">Just me</SelectItem>
+                {isAdmin ? <SelectItem value="role">A role</SelectItem> : null}
+                {isAdmin ? <SelectItem value="org">Whole organisation (default)</SelectItem> : null}
+              </SelectContent>
+            </Select>
+          </div>
+          {scope === "role" ? (
+            <div className="space-y-1.5">
+              <Label>Role</Label>
+              <Select value={roleId} onValueChange={setRoleId} disabled={saving || roles.length === 0}>
+                <SelectTrigger className="w-64">
+                  <SelectValue placeholder="Choose a role" />
+                </SelectTrigger>
+                <SelectContent>
+                  {roles.map((r) => (
+                    <SelectItem key={r.id} value={r.id}>
+                      {r.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : null}
+          {!loading ? (
+            <p className="pb-2 text-xs text-muted-foreground">
+              {scopeHasOwn
+                ? `Showing ${scopeLabel} as saved.`
+                : scope === "me"
+                  ? "You have not customised yet: showing your role / organisation layout."
+                  : scope === "role"
+                    ? "This role has no layout yet: showing the organisation default."
+                    : "Using the built-in layout."}
+            </p>
+          ) : null}
+        </CardContent>
+      </Card>
+
+      <Card className="mt-4">
+        <CardHeader>
+          <CardTitle>Layout</CardTitle>
+          <CardDescription>
+            Until you customise Main / More, placement uses built‑in tiers (primary sections above the divider, secondary
+            under &ldquo;More&rdquo;). Core stays first, and Processing stays immediately after Core when manufacturing is
+            enabled.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
@@ -671,9 +801,9 @@ export default function SidebarSettingsPage() {
           <div className="flex flex-wrap gap-2">
             <Button onClick={handleSave} disabled={saving || loading}>
               <Icons.Save className="mr-2 h-4 w-4" />
-              {saving ? "Saving…" : "Save layout"}
+              {saving ? "Saving…" : scope === "me" ? "Save my sidebar" : scope === "role" ? "Save for this role" : "Save for everyone"}
             </Button>
-            <Button type="button" variant="outline" onClick={handleReset} disabled={saving || loading}>
+            <Button type="button" variant="outline" onClick={handleReset} disabled={saving || loading || !scopeHasOwn}>
               <Icons.RotateCcw className="mr-2 h-4 w-4" />
               Reset to default
             </Button>

@@ -54,7 +54,7 @@ export const SETTINGS_HUB_GROUPS: SettingsHubGroup[] = [
       {
         href: "/settings/sidebar",
         label: "Sidebar navigation",
-        description: "Reorder sidebar sections and links for your organization",
+        description: "Arrange your own sidebar; admins set role and organisation layouts",
         icon: "PanelLeft",
         requiresPermissions: ["settings.preferences.read"],
       },

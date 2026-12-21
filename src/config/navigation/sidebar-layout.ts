@@ -9,7 +9,83 @@ export type SidebarLayout = {
   mainSectionKeys?: string[] | null;
   topLevelItemOrder?: Partial<Record<string, string[]>>;
   hiddenItemKeys?: string[];
+  /** Links the user keeps in a "Pinned" block at the top of the sidebar, in this order. */
+  pinnedItemKeys?: string[];
+  /** Personal only: sections the user closed. */
+  collapsedSectionKeys?: string[];
+  /** Personal only: link groups the user opened. */
+  openGroupKeys?: string[];
 };
+
+/** Key of the synthetic section that holds the user's pinned links. */
+export const PINNED_SECTION_KEY = "pinned";
+/** Prefix on the ids of pinned copies, so a link can be pinned and still sit in its own section. */
+export const PINNED_ID_PREFIX = "pin:";
+
+/**
+ * Layers organisation default → role → user into one layout. Each field comes from the most
+ * specific layer that sets it, so a user who only reorders sections still gets later org hides.
+ */
+export function mergeSidebarLayouts(
+  ...layers: Array<SidebarLayout | null | undefined>
+): SidebarLayout | null {
+  let out: SidebarLayout | null = null;
+  for (const layer of layers) {
+    if (!layer) continue;
+    out = { ...(out ?? {}) };
+    if (layer.sectionOrder !== undefined) out.sectionOrder = layer.sectionOrder;
+    if (layer.mainSectionKeys !== undefined) out.mainSectionKeys = layer.mainSectionKeys;
+    if (layer.hiddenItemKeys !== undefined) out.hiddenItemKeys = layer.hiddenItemKeys;
+    if (layer.pinnedItemKeys !== undefined) out.pinnedItemKeys = layer.pinnedItemKeys;
+    if (layer.collapsedSectionKeys !== undefined) out.collapsedSectionKeys = layer.collapsedSectionKeys;
+    if (layer.openGroupKeys !== undefined) out.openGroupKeys = layer.openGroupKeys;
+    if (layer.topLevelItemOrder !== undefined) {
+      out.topLevelItemOrder = { ...(out.topLevelItemOrder ?? {}), ...layer.topLevelItemOrder };
+    }
+  }
+  return out;
+}
+
+function findNavItem(items: ResolvedNavItem[], key: string): ResolvedNavItem | undefined {
+  for (const item of items) {
+    if (item.key === key) return item;
+    const hit = item.children ? findNavItem(item.children, key) : undefined;
+    if (hit) return hit;
+  }
+  return undefined;
+}
+
+function prefixIds(item: ResolvedNavItem): ResolvedNavItem {
+  return {
+    ...item,
+    id: `${PINNED_ID_PREFIX}${item.id}`,
+    navGroupLabel: undefined,
+    children: item.children?.map(prefixIds),
+  };
+}
+
+/**
+ * The "Pinned" section: copies of the pinned links, found anywhere in the permission-gated nav
+ * (a pin the user may no longer open simply drops out). Null when nothing is pinned.
+ */
+export function buildPinnedSection(
+  gated: ResolvedNavSection[],
+  pinnedKeys: readonly string[] | undefined
+): ResolvedNavSection | null {
+  if (!pinnedKeys?.length) return null;
+  const items: ResolvedNavItem[] = [];
+  for (const key of pinnedKeys) {
+    for (const sec of gated) {
+      const hit = findNavItem(sec.items, key);
+      if (hit) {
+        items.push(prefixIds(hit));
+        break;
+      }
+    }
+  }
+  if (!items.length) return null;
+  return { id: PINNED_SECTION_KEY, key: PINNED_SECTION_KEY, label: "Pinned", tier: "primary", items };
+}
 
 export type SidebarLayoutPins = {
   dashboardEnabled: boolean;

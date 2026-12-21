@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ResolvedNavItem, ResolvedNavSection } from "./index";
-import { applySidebarLayout } from "./sidebar-layout";
+import { applySidebarLayout, buildPinnedSection, mergeSidebarLayouts } from "./sidebar-layout";
 
 const item = (key: string): ResolvedNavItem => ({ id: key, key, label: key, icon: "Receipt", href: `/${key}` });
 
@@ -38,5 +38,31 @@ describe("finance payment links", () => {
   it("falls back to where the group already was when AP Bills is hidden", () => {
     const sections = [finance(["gl", "ap-general-payments", "x", "ar-payments", "ap-payments"])];
     expect(keysOf(applySidebarLayout(sections, null, pins))).toEqual(["gl", "ar-payments", "ap-payments", "ap-general-payments", "x"]);
+  });
+});
+
+
+describe("personal sidebar layers", () => {
+  it("lets the most specific layer win field by field", () => {
+    const merged = mergeSidebarLayouts(
+      { hiddenItemKeys: ["gl"], sectionOrder: ["finance", "sales"] },
+      { sectionOrder: ["sales", "finance"] },
+      { pinnedItemKeys: ["ap-bills"] },
+    );
+    expect(merged).toEqual({
+      hiddenItemKeys: ["gl"],
+      sectionOrder: ["sales", "finance"],
+      pinnedItemKeys: ["ap-bills"],
+    });
+  });
+
+  it("returns null when no layer is set", () => {
+    expect(mergeSidebarLayouts(null, undefined, null)).toBeNull();
+  });
+
+  it("builds Pinned from links the user can still open, in pin order", () => {
+    const sec = buildPinnedSection([finance(["gl", "ap-bills"])], ["ap-bills", "gone", "gl"]);
+    expect(sec?.items.map((i) => i.id)).toEqual(["pin:ap-bills", "pin:gl"]);
+    expect(sec?.items.map((i) => i.key)).toEqual(["ap-bills", "gl"]);
   });
 });
