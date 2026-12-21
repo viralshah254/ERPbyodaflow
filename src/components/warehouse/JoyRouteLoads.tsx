@@ -341,7 +341,7 @@ function invoiceNeedsSignPost(row?: LoadInvoiceResult) {
 }
 
 /** After an order's invoice: its credit notes and the invoice it was invoiced again on (a credited, corrected invoice). */
-function InvoiceCorrectionLinks({ note, orderId, newTab }: { note: JoyLoadNote; orderId: string; newTab?: boolean }) {
+function InvoiceCorrectionLinks({ note, orderId, newTab = true }: { note: JoyLoadNote; orderId: string; newTab?: boolean }) {
   const row = (note.invoiceCorrections ?? []).find((item) => item.salesOrderId === orderId);
   if (!row) return null;
   const target = newTab ? { target: "_blank", rel: "noopener noreferrer" } : {};
@@ -516,7 +516,7 @@ function SecondInvoiceRows({
                 <Badge variant="outline" className="border-amber-500/60 text-amber-700 dark:text-amber-400">
                   {offLoad ? "From extra stock" : "Second invoice"}
                 </Badge>
-                <Link className="font-mono font-medium text-primary hover:underline" href={`/docs/invoice/${encodeURIComponent(invoice.invoiceId)}`}>
+                <Link className="font-mono font-medium text-primary hover:underline" href={`/docs/invoice/${encodeURIComponent(invoice.invoiceId)}`} target="_blank" rel="noopener noreferrer">
                   {invoice.invoiceNumber ?? "Invoice"}
                 </Link>
                 <span className="text-xs text-muted-foreground">
@@ -1191,7 +1191,7 @@ function FinanceNoteCard({ note, canFinance, canEdit, onChanged }: { note: JoyLo
             {ordersOnNote(note)[0] ? (
               <>
                 {" "}
-                <Link className="text-primary underline" href={`/docs/sales-order/${encodeURIComponent(ordersOnNote(note)[0].id)}`}>Open the sales order</Link>
+                <Link className="text-primary underline" href={`/docs/sales-order/${encodeURIComponent(ordersOnNote(note)[0].id)}`} target="_blank" rel="noopener noreferrer">Open the sales order</Link>
               </>
             ) : null}
           </p>
@@ -1268,7 +1268,7 @@ function FinanceNoteCard({ note, canFinance, canEdit, onChanged }: { note: JoyLo
                     <p className="flex flex-wrap gap-x-2 text-muted-foreground">
                       <span>Sales unit <strong className="text-foreground">{issue.unit}</strong></span>
                       {issue.orders.map((order) => (
-                        <Link key={order.id} className="text-primary underline underline-offset-2" href={`/docs/sales-order/${encodeURIComponent(order.id)}`}>{order.number}</Link>
+                        <Link key={order.id} className="text-primary underline underline-offset-2" href={`/docs/sales-order/${encodeURIComponent(order.id)}`} target="_blank" rel="noopener noreferrer">{order.number}</Link>
                       ))}
                     </p>
                   </div>
@@ -1295,6 +1295,8 @@ function FinanceNoteCard({ note, canFinance, canEdit, onChanged }: { note: JoyLo
                     key={result.invoiceId}
                     className="rounded-md border border-border/80 bg-background px-2 py-0.5 font-mono text-xs font-medium text-primary hover:bg-muted/40"
                     href={`/docs/invoice/${encodeURIComponent(result.invoiceId)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
                   >
                     {result.invoiceNumber || "Invoice"}
                   </Link>
@@ -1304,6 +1306,8 @@ function FinanceNoteCard({ note, canFinance, canEdit, onChanged }: { note: JoyLo
                     key={result.deliveryNoteId}
                     className="rounded-md border border-border/80 bg-background px-2 py-0.5 font-mono text-xs font-medium text-primary hover:bg-muted/40"
                     href={`/docs/delivery-note/${encodeURIComponent(result.deliveryNoteId)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
                   >
                     {result.deliveryNoteNumber || "Delivery note"}
                   </Link>
@@ -1346,7 +1350,7 @@ function FinanceNoteCard({ note, canFinance, canEdit, onChanged }: { note: JoyLo
                   {allocations.map(({ row, key }) => (
                     <tr key={key} className="border-t">
                       <td className="px-3 py-1.5">
-                        <Link className="text-primary hover:underline" href={`/docs/sales-order/${row.salesOrderId}`}>
+                        <Link className="text-primary hover:underline" href={`/docs/sales-order/${row.salesOrderId}`} target="_blank" rel="noopener noreferrer">
                           {row.salesOrderNumber}
                         </Link>
                       </td>
@@ -1960,6 +1964,8 @@ function ConfirmedNoteCard({
                       <Link
                         className="font-mono font-medium text-primary hover:underline"
                         href={`/docs/sales-order/${encodeURIComponent(order.id)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
                       >
                         {order.number}
                       </Link>
@@ -2360,7 +2366,7 @@ function DocumentsDoneCard({ note, canLoad, onChanged }: { note: JoyLoadNote; ca
                   <span className="block font-medium">{order.customer}</span>
                   <span className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
                     {order.salesRep ? <span>{order.salesRep}</span> : null}
-                    <Link className="font-mono font-medium text-primary hover:underline" href={`/docs/sales-order/${encodeURIComponent(order.id)}`}>
+                    <Link className="font-mono font-medium text-primary hover:underline" href={`/docs/sales-order/${encodeURIComponent(order.id)}`} target="_blank" rel="noopener noreferrer">
                       {order.number}
                     </Link>
                   </span>
@@ -2369,13 +2375,13 @@ function DocumentsDoneCard({ note, canLoad, onChanged }: { note: JoyLoadNote; ca
                   {order.shipTo?.trim() || "—"}
                 </span>
                 {row?.invoiceId ? (
-                  <Link className="text-primary hover:underline" href={`/docs/invoice/${row.invoiceId}`}>
+                  <Link className="text-primary hover:underline" href={`/docs/invoice/${row.invoiceId}`} target="_blank" rel="noopener noreferrer">
                     {row.invoiceNumber}
                   </Link>
                 ) : null}
                 {row?.invoiceId ? <InvoiceCorrectionLinks note={note} orderId={order.id} /> : null}
                 {row?.deliveryNoteId ? (
-                  <Link className="text-primary hover:underline" href={`/docs/delivery-note/${row.deliveryNoteId}`}>
+                  <Link className="text-primary hover:underline" href={`/docs/delivery-note/${row.deliveryNoteId}`} target="_blank" rel="noopener noreferrer">
                     {row.deliveryNoteNumber}
                   </Link>
                 ) : null}
@@ -2479,12 +2485,12 @@ function ClosedNoteCard({ note }: { note: JoyLoadNote }) {
         {note.results.map((row) => (
           <div key={row.salesOrderId} className="flex flex-wrap gap-3">
             {row.invoiceId ? (
-              <Link className="text-primary hover:underline" href={`/docs/invoice/${row.invoiceId}`}>
+              <Link className="text-primary hover:underline" href={`/docs/invoice/${row.invoiceId}`} target="_blank" rel="noopener noreferrer">
                 {row.invoiceNumber}
               </Link>
             ) : null}
             {row.deliveryNoteId ? (
-              <Link className="text-primary hover:underline" href={`/docs/delivery-note/${row.deliveryNoteId}`}>
+              <Link className="text-primary hover:underline" href={`/docs/delivery-note/${row.deliveryNoteId}`} target="_blank" rel="noopener noreferrer">
                 {row.deliveryNoteNumber}
               </Link>
             ) : null}
