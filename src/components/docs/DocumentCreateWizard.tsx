@@ -695,16 +695,21 @@ export function DocumentCreateWizard({
     () => (skipEmptyQuantities ? lines.filter((line) => line.qty > 0) : lines),
     [lines, skipEmptyQuantities]
   );
+  /** PO expense lines may be saved at 0: the cost is set when the PO is edited into a bill. */
+  const linesOperationalOptions = React.useMemo(
+    () => ({ allowZeroPriceExpenseLines: type === "purchase-order" }),
+    [type]
+  );
   const linesOperational = React.useMemo(
-    () => documentLinesOperational(billableLines),
-    [billableLines]
+    () => documentLinesOperational(billableLines, linesOperationalOptions),
+    [billableLines, linesOperationalOptions]
   );
   const linesBlockedMessage = React.useCallback(
     (context: "continue" | "review" | "submit") =>
       skipEmptyQuantities && lines.length > 0 && billableLines.length === 0
         ? "Enter a quantity for at least one product."
-        : documentLinesOperationalErrorMessage(billableLines, context),
-    [billableLines, lines.length, skipEmptyQuantities]
+        : documentLinesOperationalErrorMessage(billableLines, context, linesOperationalOptions),
+    [billableLines, lines.length, skipEmptyQuantities, linesOperationalOptions]
   );
   const [submitting, setSubmitting] = React.useState(false);
   const [invoiceCopyFile, setInvoiceCopyFile] = React.useState<File | null>(null);

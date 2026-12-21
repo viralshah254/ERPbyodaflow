@@ -44,4 +44,13 @@ describe("expense (GL) lines", () => {
     expect(documentLinesOperationalErrorMessage([gl({ accountId: "" })], "submit")).toMatch(/needs a ledger account/);
     expect(documentLinesOperationalErrorMessage([gl({ price: 0 })], "submit")).toMatch(/no unit price/);
   });
+
+  it("allows a 0 price on purchase order expense lines only", () => {
+    const opts = { allowZeroPriceExpenseLines: true };
+    expect(documentLinesOperational([gl({ price: 0, amount: 0 })], opts)).toBe(true);
+    expect(documentLinesOperational([gl({ price: -1 })], opts)).toBe(false);
+    expect(documentLinesOperational([gl({ price: 0, amount: 0 })])).toBe(false);
+    const product: DocumentLine = { ...gl({ price: 0 }), isGl: false, productId: "p1" };
+    expect(documentLinesOperational([product], opts)).toBe(false);
+  });
 });
