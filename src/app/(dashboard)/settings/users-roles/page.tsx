@@ -87,6 +87,14 @@ function isFranchiseOrSeafoodOnlyRole(role: {
   return name.includes("franchise");
 }
 
+/** "MANUFACTURER_DELIVERY_CLERK" -> "Delivery clerk"; SFA admins read "Admin". */
+function sfaRoleLabel(role?: string): string {
+  if (!role) return "—";
+  const words = role.replace(/^(MANUFACTURER|HR)_/, "").toLowerCase().split("_");
+  const text = words.join(" ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 export default function UsersRolesPage() {
   const copilotProductEnabled = useCopilotFeatureEnabled();
   const router = useRouter();
@@ -141,6 +149,12 @@ export default function UsersRolesPage() {
     () => new Set(passwordResetRequests.map((r) => r.userId)),
     [passwordResetRequests],
   );
+  /** People who opened ERP from SFA and wait for an admin to approve them. */
+  const pendingAccessUsers = React.useMemo(
+    () => users.filter((u) => u.status === "PENDING_APPROVAL"),
+    [users],
+  );
+  const [decidingAccess, setDecidingAccess] = React.useState(false);
 
   const clearResetUserFromUrl = React.useCallback(() => {
     if (searchParams.get("userId")) {
@@ -432,6 +446,7 @@ export default function UsersRolesPage() {
   );
 
   // Is the user being edited currently an Owner?
+  const editingUserPending = editingUser?.status === "PENDING_APPROVAL";
   const editingUserIsOwner = editingUser
     ? editingUser.roleIds.some((id) => ownerRoleIds.includes(id))
     : false;
@@ -475,12 +490,12 @@ export default function UsersRolesPage() {
           <TabsList>
             <TabsTrigger value="users" className="gap-2">
               Users
-              {passwordResetRequests.length > 0 ? (
+              {passwordResetRequests.length + pendingAccessUsers.length > 0 ? (
                 <Badge
                   variant="secondary"
                   className="h-5 min-w-5 px-1.5 text-xs bg-amber-500/15 text-amber-800 dark:text-amber-200"
                 >
-                  {passwordResetRequests.length}
+                  {passwordResetRequests.length + pendingAccessUsers.length}
                 </Badge>
               ) : null}
             </TabsTrigger>
@@ -494,6 +509,64 @@ export default function UsersRolesPage() {
           </TabsList>
 
           <TabsContent value="users" className="space-y-4">
+            {pendingAccessUsers.length > 0 && (
+              <Card className="border-sky-500/40 bg-sky-500/5">
+                <CardHeader className="pb-3">
+                  <CardTitle className="flex items-center gap-2 text-base">
+                    <Icons.UserPlus className="h-4 w-4 text-sky-600" />
+                    Waiting for ERP access
+                  </CardTitle>
+                  <p className="text-sm text-muted-foreground">
+                    These people opened ERP from Odaflow SFA. They cannot use ERP until
+                    you approve them and choose their roles.
+                  </p>
+                </CardHeader>
+                <CardContent className="p-0">
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>User</TableHead>
+                        <TableHead>Role in SFA</TableHead>
+                        <TableHead>Asked</TableHead>
+                        <TableHead className="w-32 text-right" />
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {pendingAccessUsers.map((u) => (
+                        <TableRow
+                          key={u.id}
+                          className="cursor-pointer hover:bg-muted/50"
+                          onClick={() => openEditUser(u)}
+                        >
+                          <TableCell>
+                            <div className="font-medium">
+                              {[u.firstName, u.lastName].filter(Boolean).join(" ") || u.email}
+                            </div>
+                            <div className="text-sm text-muted-foreground">
+                              {u.email}
+                              {u.phoneNumber ? ` · ${u.phoneNumber}` : ""}
+                            </div>
+                          </TableCell>
+                          <TableCell className="text-sm">
+                            {sfaRoleLabel(u.accessRequest?.sfaRole)}
+                          </TableCell>
+                          <TableCell className="text-sm text-muted-foreground">
+                            {u.accessRequest?.requestedAt
+                              ? new Date(u.accessRequest.requestedAt).toLocaleString()
+                              : "—"}
+                          </TableCell>
+                          <TableCell className="text-right">
+                            <Button size="sm" onClick={(e) => { e.stopPropagation(); openEditUser(u); }}>
+                              Review
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </CardContent>
+              </Card>
+            )}
             {(passwordResetLoading || passwordResetRequests.length > 0) && (
               <Card
                 ref={passwordResetCardRef}
@@ -690,7 +763,15 @@ export default function UsersRolesPage() {
                           </div>
                         </TableCell>
                         <TableCell>{u.email.startsWith("phone+") && u.email.endsWith("@users.odaflow.com") ? u.phoneNumber || "Phone account" : u.email}</TableCell>
-                        <TableCell>{u.status ?? "ACTIVE"}</TableCell>
+                        <TableCell>
+                          {u.status === "PENDING_APPROVAL" ? (
+                            <Badge variant="outline" className="text-xs border-sky-500/50 text-sky-700 dark:text-sky-300">
+                              Waiting approval
+                            </Badge>
+                          ) : (
+                            u.status ?? "ACTIVE"
+                          )}
+                        </TableCell>
                         {copilotProductEnabled ? (
                           <TableCell>
                             {u.copilotEnabled ? "On" : "Off"}
@@ -1027,6 +1108,17 @@ export default function UsersRolesPage() {
             </SheetDescription>
           </SheetHeader>
           <div className="mt-6 space-y-4">
+            {editingUserPending ? (
+              <div className="rounded-md border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-sm text-sky-950 dark:text-sky-100">
+                {[editingUser?.firstName, editingUser?.lastName].filter(Boolean).join(" ") || editingUser?.email}{" "}
+                opened ERP from Odaflow SFA
+                {editingUser?.accessRequest?.sfaRole
+                  ? ` (${sfaRoleLabel(editingUser.accessRequest.sfaRole)} in SFA)`
+                  : ""}
+                . Choose their roles and branches, then approve. Until then they only see
+                &quot;waiting for approval&quot;.
+              </div>
+            ) : null}
             <UserFormFields
               form={userForm}
               onChange={setUserForm}
@@ -1038,7 +1130,7 @@ export default function UsersRolesPage() {
               branches={branchOptions}
             />
 
-            {editingUser ? (
+            {editingUser && !editingUserPending ? (
               <div className="space-y-3 rounded-lg border p-4">
                 {pendingResetUserIds.has(editingUser.id) ? (
                   <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-900 dark:text-amber-100">
@@ -1237,6 +1329,77 @@ export default function UsersRolesPage() {
                 (while keeping at least one other owner).
               </p>
             )}
+            {editingUser && editingUserPending ? (
+            <div className="flex gap-2 w-full">
+              <Button
+                variant="outline"
+                className="flex-1"
+                disabled={decidingAccess}
+                onClick={async () => {
+                  const name = [editingUser.firstName, editingUser.lastName].filter(Boolean).join(" ") || editingUser.email;
+                  if (!confirm(`Reject ERP access for ${name}? They will not be able to open ERP. You can give access later by editing them.`)) return;
+                  try {
+                    setDecidingAccess(true);
+                    await updateUserApi(editingUser.id, { status: "INACTIVE" });
+                    toast.success(`ERP access rejected for ${name}.`);
+                    setUserSheetOpen(false);
+                    await refreshUsers();
+                  } catch (error) {
+                    toast.error(error instanceof Error ? error.message : "Failed to reject.");
+                  } finally {
+                    setDecidingAccess(false);
+                  }
+                }}
+              >
+                Reject
+              </Button>
+              <Button
+                className="flex-1"
+                disabled={decidingAccess || userForm.roleIds.length === 0}
+                onClick={async () => {
+                  if (userForm.roleIds.length === 0) {
+                    toast.error("Choose at least one role.");
+                    return;
+                  }
+                  if (branchOptions.length > 1 && !userForm.allBranches && userForm.branchIds.length === 0) {
+                    toast.error("Tick at least one branch for this user.");
+                    return;
+                  }
+                  const name = [userForm.firstName, userForm.lastName].filter(Boolean).join(" ") || editingUser.email;
+                  try {
+                    setDecidingAccess(true);
+                    const updated = await updateUserApi(editingUser.id, {
+                      status: "ACTIVE",
+                      firstName: userForm.firstName,
+                      lastName: userForm.lastName,
+                      roleIds: userForm.roleIds,
+                      branchIds: userForm.branchIds,
+                      allBranches: userForm.allBranches,
+                      phoneNumber: userForm.phoneNumber || undefined,
+                      nationalId: userForm.nationalId || undefined,
+                      employeeCode: userForm.employeeCode || undefined,
+                    });
+                    toast.success(`${name} approved. They can now open ERP from Odaflow.`);
+                    if (updated.billingImpact?.invoiceId) {
+                      toast.info(
+                        updated.billingImpact.lineItems?.length
+                          ? `Billing updated: ${updated.billingImpact.lineItems.map((line) => line.description).join(", ")}`
+                          : `Billing linked: invoice ${updated.billingImpact.invoiceId.slice(0, 8)}…`,
+                      );
+                    }
+                    setUserSheetOpen(false);
+                    await refreshUsers();
+                  } catch (error) {
+                    toast.error(error instanceof Error ? error.message : "Failed to approve.");
+                  } finally {
+                    setDecidingAccess(false);
+                  }
+                }}
+              >
+                {decidingAccess ? "Saving..." : "Approve"}
+              </Button>
+            </div>
+            ) : (
             <div className="flex gap-2 w-full">
               <Button
                 variant="outline"
@@ -1342,6 +1505,7 @@ export default function UsersRolesPage() {
                     : "Add to billing"}
               </Button>
             </div>
+            )}
           </SheetFooter>
         </SheetContent>
       </Sheet>

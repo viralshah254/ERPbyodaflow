@@ -60,6 +60,7 @@ function LoginContent() {
   const handoffCode = searchParams.get("code")?.trim() || "";
   const [handoffBusy, setHandoffBusy] = React.useState(() => Boolean(handoffCode));
   const [handoffError, setHandoffError] = React.useState<string | null>(null);
+  const [handoffWaiting, setHandoffWaiting] = React.useState<string | null>(null);
 
   React.useEffect(() => {
     const nextPath = searchParams.get("next") || searchParams.get("redirect") || "/dashboard";
@@ -80,6 +81,12 @@ function LoginContent() {
           router.replace(dest.startsWith("/") ? dest : fallback);
         } catch (err) {
           if (cancelled) return;
+          const { isErpApprovalPending } = await import("@/lib/auth/complete-odaflow-handoff");
+          if (isErpApprovalPending(err)) {
+            setHandoffWaiting(err.message);
+            setHandoffBusy(false);
+            return;
+          }
           setHandoffError(
             err instanceof Error ? err.message : "Could not continue from Odaflow."
           );
@@ -206,7 +213,7 @@ function LoginContent() {
 
   const localFormOnly = searchParams.get("local") === "1" && !handoffCode;
   const hubRetry = odaflowHubResumeUrl("erp");
-  const showEmailForm = localFormOnly && !handoffBusy && !existingUser;
+  const showEmailForm = localFormOnly && !handoffBusy && !existingUser && !handoffWaiting;
 
   if (!showEmailForm) {
     return (
@@ -220,6 +227,7 @@ function LoginContent() {
               : "Taking you to sign in"
         }
         error={handoffError}
+        waiting={handoffWaiting ? { title: "Waiting for approval", message: handoffWaiting } : undefined}
         actionHref={hubRetry}
         actionLabel="Back to Odaflow"
         secondaryHref="/auth/sign-out"

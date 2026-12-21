@@ -13,6 +13,18 @@ type ExchangePayload = {
 
 const inFlight = new Map<string, Promise<string>>();
 
+/** The ERP account exists but the company's ERP admin has not approved it yet. */
+export class ErpApprovalPendingError extends Error {
+  constructor(message?: string) {
+    super(message || "Your ERP access is waiting for approval from your company's ERP admin.");
+    this.name = "ErpApprovalPendingError";
+  }
+}
+
+export function isErpApprovalPending(err: unknown): err is ErpApprovalPendingError {
+  return err instanceof ErpApprovalPendingError;
+}
+
 async function exchangeOn(base: string, code: string): Promise<ExchangePayload> {
   const exchangeRes = await fetch(`${base}/api/auth/sso/exchange`, {
     method: "POST",
@@ -65,12 +77,17 @@ async function consumeAssertion(assertion: string): Promise<string> {
         setApiBaseOverride(base);
         return signInWithCustomTokenAndGetIdToken(consumeJson.customToken, true);
       }
+      // A definite answer from the ERP: no point trying another API base.
+      if (consumeJson.code === "ERP_APPROVAL_PENDING") {
+        throw new ErpApprovalPendingError(consumeJson.error);
+      }
       lastError = new Error(
         consumeJson.error ||
           consumeJson.message ||
           (consumeJson.code ? `SSO consume failed (${consumeJson.code})` : "SSO consume failed")
       );
     } catch (err) {
+      if (isErpApprovalPending(err)) throw err;
       lastError = err instanceof Error ? err : new Error("SSO consume failed");
     }
   }

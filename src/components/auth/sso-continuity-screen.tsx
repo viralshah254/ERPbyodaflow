@@ -20,6 +20,7 @@ export function SsoContinuityScreen({
   actionLabel = "Back to Odaflow",
   secondaryHref,
   secondaryLabel,
+  waiting,
 }: {
   title?: string;
   message?: string;
@@ -28,10 +29,18 @@ export function SsoContinuityScreen({
   actionLabel?: string;
   secondaryHref?: string;
   secondaryLabel?: string;
+  /** Not an error: shown to someone whose access is waiting for approval. */
+  waiting?: { title: string; message: string };
 }) {
+  if (waiting) {
+    error = null;
+    title = waiting.title;
+    message = waiting.message;
+  }
+  const settled = Boolean(error || waiting);
   return (
     <div className="fixed inset-0 z-[80] overflow-hidden bg-[#07131f] text-[#e8e2d6]">
-      {!error && <SsoTopProgressBar />}
+      {!settled && <SsoTopProgressBar />}
       <div
         className="pointer-events-none absolute inset-0"
         style={{
@@ -65,7 +74,7 @@ export function SsoContinuityScreen({
             {error || message}
           </p>
 
-          {error && actionHref && (
+          {settled && actionHref && (
             <div className="mt-8 flex flex-wrap items-center gap-3">
               <a
                 href={actionHref}
@@ -73,7 +82,7 @@ export function SsoContinuityScreen({
               >
                 {actionLabel}
               </a>
-              {secondaryHref && secondaryLabel ? (
+              {!waiting && secondaryHref && secondaryLabel ? (
                 <a
                   href={secondaryHref}
                   className="inline-flex rounded-full border border-white/20 px-5 py-2.5 text-sm font-semibold text-[#f4efe4]"

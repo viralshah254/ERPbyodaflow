@@ -3,6 +3,7 @@ import type {
   MobilePersona,
   PermissionCatalogGroupDto,
   RoleRow,
+  UserAccessRequest,
   UserRow,
 } from "@/lib/types/users-roles";
 
@@ -31,6 +32,7 @@ type BackendUser = {
   jobTitle?: string | null;
   employeeCode?: string | null;
   effectiveMobilePersona?: string;
+  accessRequest?: UserAccessRequest | null;
   stagedForCheckout?: boolean;
   checkout?: {
     id: string | null;
@@ -78,6 +80,7 @@ function mapUser(user: BackendUser): UserRow {
     effectiveMobilePersona: user.effectiveMobilePersona as
       | MobilePersona
       | undefined,
+    accessRequest: user.accessRequest ?? null,
     stagedForCheckout: user.stagedForCheckout ?? false,
     checkout: user.checkout,
     billingImpact: user.billingImpact,

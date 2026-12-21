@@ -18,12 +18,24 @@ export const MOBILE_PERSONA_LABELS: Record<MobilePersona, string> = {
   franchise_outlet: "Mobile: Outlet",
 };
 
+export type UserStatus = "ACTIVE" | "INACTIVE" | "SUSPENDED" | "PENDING_APPROVAL";
+
+export type UserAccessRequest = {
+  source: "SFA";
+  requestedAt: string;
+  /** SFA role when they asked, e.g. MANUFACTURER_ADMIN. */
+  sfaRole?: string;
+};
+
 export type UserRow = {
   id: string;
   email: string;
   firstName: string;
   lastName: string;
-  status?: "ACTIVE" | "INACTIVE" | "SUSPENDED";
+  /** PENDING_APPROVAL: opened ERP from SFA; an admin must approve and choose roles. */
+  status?: UserStatus;
+  /** Set while status is PENDING_APPROVAL. */
+  accessRequest?: UserAccessRequest | null;
   copilotEnabled?: boolean;
   roleIds: string[];
   roleNames: string[];

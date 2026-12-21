@@ -6,12 +6,13 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { PhoneWithCountryCode } from "@/components/forms/phone-with-country-code";
 import type { RoleDetailRow } from "@/lib/api/users-roles";
+import type { UserStatus } from "@/lib/types/users-roles";
 
 export type UserFormState = {
   email: string;
   firstName: string;
   lastName: string;
-  status: "ACTIVE" | "INACTIVE" | "SUSPENDED";
+  status: UserStatus;
   copilotEnabled: boolean;
   roleIds: string[];
   /** Branches the user can work in. A user with no branch cannot post anything branch-bound. */
@@ -92,6 +93,12 @@ export function UserFormFields({
       </div>
 
       <div className={copilotProductEnabled ? "grid grid-cols-2 gap-4" : "grid grid-cols-1 gap-4"}>
+        {form.status === "PENDING_APPROVAL" ? (
+          <div className="space-y-2">
+            <Label>Status</Label>
+            <p className="h-10 rounded-md border bg-muted px-3 text-sm leading-10">Waiting for approval</p>
+          </div>
+        ) : (
         <div className="space-y-2">
           <Label>Status</Label>
           <select
@@ -109,6 +116,7 @@ export function UserFormFields({
             <option value="SUSPENDED">Suspended</option>
           </select>
         </div>
+        )}
         {copilotProductEnabled ? (
           <div className="space-y-2">
             <Label>Billing add-ons</Label>
