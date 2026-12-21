@@ -26,10 +26,17 @@ export type ExistingProductMapping = {
 
 const CANONICAL_SIZE_RE = /^\d+(?:\.\d+)?(?:x\d+(?:\.\d+)?)?(?:g|kg|ml|l|cl|pcs)$/i;
 
+/** An SFA product id. Email LPO lines carry "unmatched-line:N" or the supermarket's own item code instead. */
+export function isSfaProductId(value?: string): boolean {
+  return /^[0-9a-f]{24}$/i.test(value?.trim() ?? "");
+}
+
 /** "60G", "60 GM", and "60GM" all become "60g". Other labels stay as written. */
 function normalizePackSizeLabel(value?: string): string {
   const trimmed = value?.trim() ?? "";
   if (!trimmed) return "";
+  // A supermarket item number in the size column (Shivling "672905") is not a size.
+  if (/^\d{5,9}$/.test(trimmed)) return "";
   const sized = normalizeFmcgSize(trimmed);
   if (sized && CANONICAL_SIZE_RE.test(sized)) return sized.toLowerCase();
   return trimmed.toLowerCase().replace(/\s+/g, "");

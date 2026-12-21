@@ -3,6 +3,7 @@ import {
   filterConflictingProductMappings,
   isSameLinkedSfaProduct,
   isSameOdaflowPackSize,
+  isSfaProductId,
 } from "./odaflow-mapping-utils";
 
 describe("odaflow pack size matching", () => {
@@ -75,5 +76,23 @@ describe("odaflow pack size matching", () => {
       ]
     );
     expect(conflicts).toHaveLength(0);
+  });
+});
+
+describe("email LPO lines (supermarket item codes)", () => {
+  it("treats a supermarket item number in the size column as no size", () => {
+    const conflicts = filterConflictingProductMappings(
+      "69784fc413ff4124752b5eb3",
+      "672905",
+      "modern_trade",
+      [{ externalId: "69784fc413ff4124752b5e01", odaflowPackSize: "400g", sfaProductKind: "general_trade" }]
+    );
+    expect(conflicts).toEqual([]);
+  });
+
+  it("only real SFA ids are SFA products", () => {
+    expect(isSfaProductId("69784fc413ff4124752b5eb3")).toBe(true);
+    expect(isSfaProductId("unmatched-line:7")).toBe(false);
+    expect(isSfaProductId("672905")).toBe(false);
   });
 });

@@ -36,6 +36,7 @@ import {
 } from "@/lib/api/odaflow-integration";
 import {
   filterConflictingProductMappings,
+  isSfaProductId,
   hasSameCatalogConflict,
   sfaProductKindFromOrderChannel,
 } from "@/lib/odaflow-mapping-utils";
@@ -554,7 +555,9 @@ export function OdaflowQueueOrderSheet({
     const odaflowProductId = line?.odaflowProductId;
     // Optimistic: show the pick immediately.
     applyProduct(lineIndex, option);
-    if (!odaflowProductId) return;
+    // Email LPO lines with no SFA product ("unmatched-line:N", or a supermarket item code) are saved
+    // per chain as customer item codes, not as SFA product links, so an existing link is no conflict.
+    if (!odaflowProductId || !isSfaProductId(odaflowProductId)) return;
     // User already confirmed override for this line onto this ERP product — keep it.
     if (replacedProductLines[lineIndex] === option.id) return;
 
