@@ -126,6 +126,7 @@ export default function UsersRolesPage() {
   const [savingRole, setSavingRole] = React.useState(false);
   const [seedingRoles, setSeedingRoles] = React.useState(false);
   const [passwordNew, setPasswordNew] = React.useState("");
+  const [showResetPassword, setShowResetPassword] = React.useState(false);
   const [passwordConfirm, setPasswordConfirm] = React.useState("");
   const [passwordMustChange, setPasswordMustChange] = React.useState(true);
   const [passwordReactivate, setPasswordReactivate] = React.useState(true);
@@ -762,7 +763,18 @@ export default function UsersRolesPage() {
                             ) : null}
                           </div>
                         </TableCell>
-                        <TableCell>{u.email.startsWith("phone+") && u.email.endsWith("@users.odaflow.com") ? u.phoneNumber || "Phone account" : u.email}</TableCell>
+                        <TableCell>
+                          {u.email.startsWith("phone+") && u.email.endsWith("@users.odaflow.com") ? (
+                            u.phoneNumber || "Phone account"
+                          ) : (
+                            <>
+                              <div>{u.email}</div>
+                              {u.phoneNumber ? (
+                                <div className="text-xs text-muted-foreground">{u.phoneNumber}</div>
+                              ) : null}
+                            </>
+                          )}
+                        </TableCell>
                         <TableCell>
                           {u.status === "PENDING_APPROVAL" ? (
                             <Badge variant="outline" className="text-xs border-sky-500/50 text-sky-700 dark:text-sky-300">
@@ -1153,26 +1165,60 @@ export default function UsersRolesPage() {
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="user-new-password">New password</Label>
+                  <div className="relative">
                   <Input
                     id="user-new-password"
-                    type="password"
+                    type={showResetPassword ? "text" : "password"}
                     autoComplete="new-password"
+                    className="pr-10"
                     value={passwordNew}
                     onChange={(e) => setPasswordNew(e.target.value)}
                     placeholder="Min 8 characters"
                   />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
+                      aria-label={showResetPassword ? "Hide password" : "Show password"}
+                      onClick={() => setShowResetPassword((p) => !p)}
+                    >
+                      {showResetPassword ? (
+                        <Icons.EyeOff className="h-4 w-4 text-muted-foreground" />
+                      ) : (
+                        <Icons.Eye className="h-4 w-4 text-muted-foreground" />
+                      )}
+                    </Button>
+                  </div>
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="user-confirm-password">
                     Confirm password
                   </Label>
+                  <div className="relative">
                   <Input
                     id="user-confirm-password"
-                    type="password"
+                    type={showResetPassword ? "text" : "password"}
                     autoComplete="new-password"
+                    className="pr-10"
                     value={passwordConfirm}
                     onChange={(e) => setPasswordConfirm(e.target.value)}
                   />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
+                      aria-label={showResetPassword ? "Hide password" : "Show password"}
+                      onClick={() => setShowResetPassword((p) => !p)}
+                    >
+                      {showResetPassword ? (
+                        <Icons.EyeOff className="h-4 w-4 text-muted-foreground" />
+                      ) : (
+                        <Icons.Eye className="h-4 w-4 text-muted-foreground" />
+                      )}
+                    </Button>
+                  </div>
                 </div>
                 {(editingUser.status ?? "ACTIVE") !== "ACTIVE" ? (
                   <div className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2">
