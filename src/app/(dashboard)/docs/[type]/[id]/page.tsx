@@ -3062,7 +3062,11 @@ export default function DocViewPage() {
         {type === "delivery-note" && document?.id && isRouteDispatchMode(document.salesFlow?.mode) ? (
           // Naivas-type customers: record the goods received note here, before editing to its quantities.
           // Kept at the top, not in the collapsed details, so it is seen before Edit.
-          <DeliveryNoteDeliveryBanner deliveryNoteId={document.id} onState={setDeliveryState} />
+          <DeliveryNoteDeliveryBanner
+            deliveryNoteId={document.id}
+            onState={setDeliveryState}
+            onDocumentChanged={() => void refreshDocument(true)}
+          />
         ) : null}
         {type === "sales-order" && packagingBlocksConversion ? (
           <FmcgPackagingConversionBlocker

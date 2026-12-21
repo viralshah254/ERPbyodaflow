@@ -14,7 +14,11 @@ vi.mock("@/lib/api/joy-dispatch", () => ({
   uploadJoyGoodsReceivedNote: vi.fn(),
 }));
 const undo = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/api/joy-delivery-undo", () => ({ undoJoyDeliveryNoteDelivered: (...args: unknown[]) => undo(...args) }));
+const restore = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/api/joy-delivery-undo", () => ({
+  undoJoyDeliveryNoteDelivered: (...args: unknown[]) => undo(...args),
+  restoreJoyDeliveryNoteAsDelivered: (...args: unknown[]) => restore(...args),
+}));
 vi.mock("@/lib/api/documents", () => ({ downloadDocumentAttachmentApi: vi.fn() }));
 
 const waiting = { onRoute: true, noteId: "ln", pickListNumber: "LDN-0066", salesOrderId: "so", deliveryNoteFirst: true, deliveryNoteNumber: "DN1310" };
@@ -57,6 +61,25 @@ it("undoes delivered pressed by mistake", async () => {
   await userEvent.click(await screen.findByRole("button", { name: "Undo delivered" }));
   expect(undo).toHaveBeenCalledWith("dn");
   expect(await screen.findByRole("button", { name: /goods received note back/i })).toBeTruthy();
+});
+
+it("puts a wrong goods received note edit back to the delivery note as delivered, only before an invoice", async () => {
+  const delivered = { ...waiting, stockIssued: true, deliveredAt: "2026-12-21T09:28:37.000Z", deliveredByName: "Lucy" };
+  state.mockResolvedValue({ ...delivered, changedSinceDelivered: true });
+  restore.mockResolvedValue({ ...delivered, changedSinceDelivered: false });
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+  const onDocumentChanged = vi.fn();
+  render(<DeliveryNoteDeliveryBanner deliveryNoteId="dn" onDocumentChanged={onDocumentChanged} />);
+  await userEvent.click(await screen.findByRole("button", { name: /back to the delivery note as delivered/i }));
+  expect(restore).toHaveBeenCalledWith("dn");
+  expect(onDocumentChanged).toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: /back to the delivery note as delivered/i })).toBeNull();
+
+  cleanup();
+  state.mockResolvedValue({ ...delivered, changedSinceDelivered: true, invoiceNumber: "INV1" });
+  render(<DeliveryNoteDeliveryBanner deliveryNoteId="dn" />);
+  expect(await screen.findByRole("button", { name: "Undo delivered" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /back to the delivery note as delivered/i })).toBeNull();
 });
 
 it("says nothing for a customer who is invoiced first", async () => {

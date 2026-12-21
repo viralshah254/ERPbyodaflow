@@ -10,7 +10,7 @@ import {
   markJoyDeliveryNoteDelivered,
   type JoyDeliveryNoteDeliveryState,
 } from "@/lib/api/joy-dispatch";
-import { undoJoyDeliveryNoteDelivered } from "@/lib/api/joy-delivery-undo";
+import { restoreJoyDeliveryNoteAsDelivered, undoJoyDeliveryNoteDelivered } from "@/lib/api/joy-delivery-undo";
 
 /**
  * For a customer who takes the delivery note first (Naivas). Edits are normal edits until the goods received note is
@@ -22,6 +22,7 @@ export function DeliveryNoteDeliveryBanner({
   kind,
   onKind,
   onState,
+  onDocumentChanged,
 }: {
   deliveryNoteId: string;
   /** The choice for an edit before delivery: a correction, sent with the save. */
@@ -29,6 +30,8 @@ export function DeliveryNoteDeliveryBanner({
   onKind?: (kind: "GOODS_RECEIVED" | "CORRECTION" | undefined) => void;
   /** Told the route state each time it loads or changes (the edit page asks on save from it). */
   onState?: (state: JoyDeliveryNoteDeliveryState | null) => void;
+  /** The delivery note's lines changed here (put back as delivered): reload it. */
+  onDocumentChanged?: () => void;
 }) {
   const [state, setState] = React.useState<JoyDeliveryNoteDeliveryState | null>(null);
   const onStateRef = React.useRef(onState);
@@ -104,6 +107,35 @@ export function DeliveryNoteDeliveryBanner({
           >
             {busy ? "Working…" : "Undo delivered"}
           </Button>
+          {state.changedSinceDelivered && !state.invoiceNumber ? (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-7 px-2 text-xs"
+              disabled={busy}
+              title="The goods received note edit was wrong? Back to the quantities that went out, before you enter it again."
+              onClick={async () => {
+                const dn = state.deliveryNoteNumber ?? "this delivery note";
+                if (!window.confirm(
+                  `Put ${dn} back to what went out with the goods? Its lines, the sales order and the pick list go back to the ` +
+                  `delivery note as delivered, and the stock taken back into the route store leaves again. It stays marked ` +
+                  `delivered: then enter the goods received note quantities again.`,
+                )) return;
+                setBusy(true);
+                try {
+                  setState(await restoreJoyDeliveryNoteAsDelivered(deliveryNoteId));
+                  onDocumentChanged?.();
+                  toast.success(`${dn} is back to what went out. Enter the goods received note quantities again.`);
+                } catch (error) {
+                  toast.error(error instanceof Error ? error.message : "Could not put the delivery note back");
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              {busy ? "Working…" : "Back to the delivery note as delivered"}
+            </Button>
+          ) : null}
         </div>
       </div>
     );
