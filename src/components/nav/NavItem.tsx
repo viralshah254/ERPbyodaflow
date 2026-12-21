@@ -55,7 +55,7 @@ export function NavItem({ item, level = 0, dragHandle }: NavItemProps) {
   const pinned = nav.pinnedKeys.has(item.key);
   const savedOpen = hasChildren && nav.isGroupOpen(item.key);
   const [isExpanded, setIsExpanded] = React.useState(isInside || savedOpen);
-  const rowRef = React.useRef<HTMLDivElement | null>(null);
+  const rowRef = React.useRef<HTMLElement | null>(null);
 
   // The user's saved open/closed state (may arrive from another device), then open whenever
   // they land on a page inside this group.
@@ -68,7 +68,7 @@ export function NavItem({ item, level = 0, dragHandle }: NavItemProps) {
 
   // Keep the current link in view after navigation or when its group opens.
   React.useEffect(() => {
-    if (!isActive || nav.collapsed) return;
+    if (!isActive) return;
     const frame = window.requestAnimationFrame(() => {
       const el = rowRef.current;
       const scrollParent = el?.closest("[data-sidebar-scroll]") as HTMLElement | null;
@@ -147,6 +147,9 @@ export function NavItem({ item, level = 0, dragHandle }: NavItemProps) {
       <Tooltip>
         <TooltipTrigger asChild>
           <Link
+            ref={(el) => {
+              rowRef.current = el;
+            }}
             href={item.href}
             aria-label={item.label}
             aria-current={isActive ? "page" : undefined}
@@ -246,7 +249,11 @@ export function NavItem({ item, level = 0, dragHandle }: NavItemProps) {
 
   /* ---------- Normal: links ---------- */
   const row = (
-    <div ref={rowRef} className={cn(rowBase, rowTone, nav.canCustomize && item.href && "group-hover:pr-8")}>
+    <div
+      ref={(el) => {
+        rowRef.current = el;
+      }}
+      className={cn(rowBase, rowTone, nav.canCustomize && item.href && "group-hover:pr-8")}>
       <IconComponent className={cn(iconClass, iconTone)} />
       <span className={cn("min-w-0 flex-1 truncate", nested && !isActive && "font-normal")}>{item.label}</span>
       {badge}
