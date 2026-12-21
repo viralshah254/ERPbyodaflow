@@ -113,6 +113,9 @@ function LedgerPane({
   today,
   focus,
   selectedItemId,
+  activeItemId = null,
+  cursorItemId = null,
+  pickMode = false,
   batchNumber,
   dragFrom,
   setDragFrom,
@@ -128,10 +131,16 @@ function LedgerPane({
   today: string;
   focus: Focus;
   selectedItemId: string | null;
+  /** The receipt being allocated (allocating mode), shown in its own colour. */
+  activeItemId?: string | null;
+  /** The invoice the keyboard points at in allocating mode. */
+  cursorItemId?: string | null;
+  /** Allocating mode: a click on an open invoice allocates to it. */
+  pickMode?: boolean;
   batchNumber: string;
   dragFrom: { pane: Pane; itemId: string } | null;
   setDragFrom: (value: { pane: Pane; itemId: string } | null) => void;
-  onSelectRow: (row: BoardRow) => void;
+  onSelectRow: (row: BoardRow, clickCount: number) => void;
   onActivateItem: (item: AllocationLedgerItem) => void;
   onDropItem: (fromItemId: string, ontoItemId: string) => void;
   docWord: string;
@@ -145,6 +154,20 @@ function LedgerPane({
     firstLoad.current = false;
     ref.current.scrollTop = ref.current.scrollHeight;
   }, [rows.length, ref]);
+
+  // Keep the keyboard cursor on screen (rows are windowed, so scroll by index, not scrollIntoView).
+  React.useEffect(() => {
+    const node = ref.current;
+    if (!cursorItemId || !node) return;
+    const index = rows.findIndex((row) => row.key === `item:${cursorItemId}`);
+    if (index < 0) return;
+    const top = index * ROW_HEIGHT + ROW_HEIGHT + 2;
+    const viewTop = node.scrollTop + ROW_HEIGHT + 2;
+    const viewBottom = node.scrollTop + node.clientHeight;
+    if (top < viewTop || top + ROW_HEIGHT > viewBottom) {
+      node.scrollTop = Math.max(0, top - node.clientHeight / 2);
+    }
+  }, [cursorItemId, rows, ref]);
 
   const canDropOn = (row: BoardRow) =>
     row.kind === "item" && dragFrom !== null && dragFrom.pane !== pane && row.item.allocatable && row.open > EPSILON;
@@ -174,7 +197,11 @@ function LedgerPane({
             const isFocused = focus?.pane === pane && focus.rowKey === row.key;
             if (row.kind === "item") {
               const { item } = row;
-              const selected = selectedItemId === item.id;
+              const active = activeItemId === item.id;
+              const cursor = cursorItemId === item.id;
+              const selected = !active && selectedItemId === item.id;
+              const pickable = pickMode && item.allocatable && row.open > EPSILON;
+              const highlighted = selected || isFocused || active || cursor;
               const debit = item.balanceType === "DEBIT";
               const signedOpen = debit ? row.open : -row.open;
               const inBatch = Boolean(batchNumber && item.batchNumber === batchNumber);
@@ -183,8 +210,11 @@ function LedgerPane({
                 <div
                   key={row.key}
                   role="row"
-                  aria-selected={selected || isFocused}
+                  aria-selected={selected || isFocused || active || cursor}
+                  aria-current={active ? "true" : undefined}
                   data-item-id={item.id}
+                  data-active={active || undefined}
+                  data-cursor={cursor || undefined}
                   draggable={draggable}
                   onDragStart={(event) => {
                     event.dataTransfer.effectAllowed = "link";
@@ -209,16 +239,19 @@ function LedgerPane({
                     setDragFrom(null);
                     if (from && canDropOn(row)) onDropItem(from, item.id);
                   }}
-                  onClick={() => onSelectRow(row)}
+                  onClick={(event) => onSelectRow(row, event.detail || 1)}
                   onDoubleClick={() => onActivateItem(item)}
                   className={cn(
-                    "absolute inset-x-0 grid cursor-default select-none border-b border-border/40 text-[11px] tabular-nums",
+                    "absolute inset-x-0 grid cursor-default select-none border-b border-border/40 text-[11px] tabular-nums [touch-action:manipulation]",
                     index % 2 ? "bg-muted/20" : "bg-background",
                     draggable && "cursor-grab",
+                    pickable && "cursor-pointer hover:bg-emerald-100 dark:hover:bg-emerald-950/50",
                     item.sage && "text-foreground/80",
                     canDropOn(row) && "outline outline-1 outline-dashed outline-primary/40",
                     overKey === row.key && "bg-primary/15 outline-2 outline-solid outline-primary",
-                    (selected || isFocused) && "bg-blue-600 text-white"
+                    (selected || isFocused) && "bg-blue-600 text-white",
+                    cursor && "bg-amber-200 text-foreground outline outline-2 -outline-offset-2 outline-amber-500 dark:bg-amber-800/60",
+                    active && "bg-emerald-600 text-white outline outline-2 -outline-offset-2 outline-emerald-800"
                   )}
                   style={{ top, height: ROW_HEIGHT, gridTemplateColumns: COLUMNS }}
                 >
@@ -237,16 +270,16 @@ function LedgerPane({
                   <span className="truncate px-1.5" title={item.description}>
                     {item.description}
                   </span>
-                  <span className={cn("truncate px-1.5 text-right", !(selected || isFocused) && "bg-[#dbe1f6] dark:bg-[#26305a]")}>
+                  <span className={cn("truncate px-1.5 text-right", !highlighted && "bg-[#dbe1f6] dark:bg-[#26305a]")}>
                     {debit ? amount(item.originalAmount) : ""}
                   </span>
-                  <span className={cn("truncate px-1.5 text-right", !(selected || isFocused) && "bg-[#ddf3d6] dark:bg-[#1f4a2c]")}>
+                  <span className={cn("truncate px-1.5 text-right", !highlighted && "bg-[#ddf3d6] dark:bg-[#1f4a2c]")}>
                     {!debit ? amount(item.originalAmount) : ""}
                   </span>
                   <span
                     className={cn(
                       "truncate px-1.5 text-right font-semibold",
-                      !(selected || isFocused) && "bg-[#f8dedb] dark:bg-[#5a2630]"
+                      !highlighted && "bg-[#f8dedb] dark:bg-[#5a2630]"
                     )}
                   >
                     {Math.abs(row.open) > EPSILON ? amount(signedOpen) : ""}
@@ -262,7 +295,7 @@ function LedgerPane({
                 role="row"
                 aria-selected={isFocused}
                 data-link-state={row.state}
-                onClick={() => onSelectRow(row)}
+                onClick={(event) => onSelectRow(row, event.detail || 1)}
                 className={cn(
                   "absolute inset-x-0 grid cursor-default select-none border-b border-border/30 text-[11px] tabular-nums text-muted-foreground",
                   row.state === "pending" && "bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200",
@@ -395,6 +428,9 @@ export function BatchAllocationBoard({
   const [selectedDocument, setSelectedDocument] = React.useState<string | null>(null);
   const [selectedPayer, setSelectedPayer] = React.useState<string | null>(null);
   const [focus, setFocus] = React.useState<Focus>(null);
+  /** Allocating mode: one receipt stays active and is spent invoice by invoice until it reaches zero. */
+  const [activePayer, setActivePayer] = React.useState<string | null>(null);
+  const [cursorDocument, setCursorDocument] = React.useState<string | null>(null);
   const [dragFrom, setDragFrom] = React.useState<{ pane: Pane; itemId: string } | null>(null);
   const [prompt, setPrompt] = React.useState<PromptState>(null);
   const [usePrompt, setUsePrompt] = React.useState(false);
@@ -463,6 +499,8 @@ export function BatchAllocationBoard({
     setSelectedDocument(null);
     setSelectedPayer(null);
     setFocus(null);
+    setActivePayer(null);
+    setCursorDocument(null);
   }, [partyId]);
 
   const changes = (partyId && changesByParty[partyId]) || NO_CHANGES;
@@ -528,7 +566,74 @@ export function BatchAllocationBoard({
     else requestAllocate(fromItemId, ontoItemId);
   };
 
-  const onSelectRow = (pane: Pane) => (row: BoardRow) => {
+  /** Invoices the active receipt can still go to, top to bottom (oldest first). */
+  const openDocuments = React.useMemo(
+    () =>
+      documentRows.flatMap((row) => (row.kind === "item" && row.item.allocatable && row.open > EPSILON ? [row.item.id] : [])),
+    [documentRows]
+  );
+
+  const startAllocating = (item: AllocationLedgerItem) => {
+    if (activePayer === item.id) {
+      setActivePayer(null);
+      setCursorDocument(null);
+      return;
+    }
+    if (!item.allocatable) {
+      toast.error(`${item.reference} cannot be allocated here.`);
+      return;
+    }
+    if ((open.get(item.id) ?? 0) <= EPSILON) {
+      toast.message(`${item.reference} is fully allocated.`);
+      return;
+    }
+    setActivePayer(item.id);
+    setSelectedPayer(null);
+    setSelectedDocument(null);
+    setFocus(null);
+    setCursorDocument(openDocuments[0] ?? null);
+  };
+
+  const stopAllocating = () => {
+    setActivePayer(null);
+    setCursorDocument(null);
+  };
+
+  // The active receipt is used up: leave allocating mode. Its row keeps its normal colour again.
+  const activeOpen = activePayer ? open.get(activePayer) ?? 0 : 0;
+  React.useEffect(() => {
+    if (!activePayer || activeOpen > EPSILON) return;
+    const item = itemById.get(activePayer);
+    setActivePayer(null);
+    setCursorDocument(null);
+    if (item) toast.success(`${item.reference} is fully allocated.`);
+  }, [activePayer, activeOpen, itemById]);
+
+  // The invoice under the cursor is paid: move on to the next open one, so Enter, Enter, Enter works.
+  React.useEffect(() => {
+    if (!activePayer || !cursorDocument) return;
+    if (openDocuments.includes(cursorDocument)) return;
+    const index = documentRows.findIndex((row) => row.key === `item:${cursorDocument}`);
+    const after = documentRows.slice(index + 1).find((row) => row.kind === "item" && openDocuments.includes(row.item.id));
+    const next = after?.kind === "item" ? after.item.id : openDocuments[openDocuments.length - 1] ?? null;
+    setCursorDocument(next);
+  }, [activePayer, cursorDocument, openDocuments, documentRows]);
+
+  const moveCursor = (delta: number) => {
+    if (!openDocuments.length) return;
+    const index = cursorDocument ? openDocuments.indexOf(cursorDocument) : -1;
+    const next = index < 0 ? (delta > 0 ? 0 : openDocuments.length - 1) : Math.min(openDocuments.length - 1, Math.max(0, index + delta));
+    setCursorDocument(openDocuments[next]);
+  };
+
+  const onSelectRow = (pane: Pane) => (row: BoardRow, clickCount: number) => {
+    if (activePayer && pane === "documents" && row.kind === "item") {
+      // One click (or tap) allocates; the second click of a double-click must not allocate again.
+      if (clickCount > 1) return;
+      setCursorDocument(row.item.id);
+      requestAllocate(activePayer, row.item.id);
+      return;
+    }
     setFocus({ pane, rowKey: row.key });
     if (row.kind === "item") {
       if (pane === "documents") setSelectedDocument((current) => (current === row.item.id ? null : row.item.id));
@@ -536,9 +641,14 @@ export function BatchAllocationBoard({
     }
   };
   const onActivateItem = (pane: Pane) => (item: AllocationLedgerItem) => {
-    if (pane === "documents" && selectedPayer) requestAllocate(selectedPayer, item.id);
-    else if (pane === "payers" && selectedDocument) requestAllocate(item.id, selectedDocument);
-    else toast.message(`Select a ${pane === "documents" ? lineWord : docWord} on the other side first, or drag it here.`);
+    if (pane === "payers") {
+      startAllocating(item);
+      return;
+    }
+    // An invoice double-clicked: allocate the selected receipt to it (allocating mode already did on the click).
+    if (activePayer) return;
+    if (selectedPayer) requestAllocate(selectedPayer, item.id);
+    else toast.message(`Double-click a ${lineWord} to start allocating it, or drag it here.`);
   };
 
   const focusedRow = React.useMemo(() => {
@@ -611,6 +721,23 @@ export function BatchAllocationBoard({
       }
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
       if (event.altKey || event.ctrlKey || event.metaKey || prompt) return;
+      if (activePayer) {
+        if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+          event.preventDefault();
+          moveCursor(event.key === "ArrowDown" ? 1 : -1);
+          return;
+        }
+        if (event.key === "Enter") {
+          event.preventDefault();
+          if (cursorDocument) requestAllocate(activePayer, cursorDocument);
+          return;
+        }
+        if (event.key === "Escape") {
+          event.preventDefault();
+          stopAllocating();
+          return;
+        }
+      }
       if (event.key === "ArrowLeft") go(-1);
       if (event.key === "ArrowRight") go(1);
       if (event.key === "Delete") unallocateFocused();
@@ -880,6 +1007,24 @@ export function BatchAllocationBoard({
               This account is very long; only its newest 20,000 entries are shown.
             </p>
           ) : null}
+          {activePayer && itemById.get(activePayer) ? (
+            <div
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded border border-emerald-600 bg-emerald-50 px-2 py-1 text-[11px] text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-100"
+              role="status"
+              aria-label={`Allocating ${lineWord}`}
+            >
+              <span>
+                Allocating <span className="font-semibold">{itemById.get(activePayer)!.reference}</span> ·{" "}
+                <span className="font-semibold tabular-nums">{formatAmount(currency, activeOpen)}</span> left
+              </span>
+              <span className="text-emerald-800/80 dark:text-emerald-200/80">
+                Tap an {docWord} to allocate, or use ↑ ↓ and Enter. Esc stops.
+              </span>
+              <Button size="sm" variant="outline" className="ml-auto h-6 px-2 text-[11px]" onClick={stopAllocating}>
+                Done
+              </Button>
+            </div>
+          ) : null}
           <div className={cn("grid min-h-0 flex-1 gap-1.5 xl:grid-cols-2", ledgerLoading && "opacity-70")}>
             <LedgerPane
               pane="documents"
@@ -889,6 +1034,8 @@ export function BatchAllocationBoard({
               today={today}
               focus={focus}
               selectedItemId={selectedDocument}
+              cursorItemId={activePayer ? cursorDocument : null}
+              pickMode={Boolean(activePayer)}
               batchNumber={batchNumber}
               dragFrom={dragFrom}
               setDragFrom={setDragFrom}
@@ -905,6 +1052,7 @@ export function BatchAllocationBoard({
               today={today}
               focus={focus}
               selectedItemId={selectedPayer}
+              activeItemId={activePayer}
               batchNumber={batchNumber}
               dragFrom={dragFrom}
               setDragFrom={setDragFrom}
@@ -961,7 +1109,7 @@ export function BatchAllocationBoard({
               </span>
             ) : null}
             <span className="ml-auto text-muted-foreground">
-              Drag a {lineWord} onto a {docWord} (either way), or select both and press Allocate. Double-click also allocates.
+              Double-click a {lineWord} to allocate it {docWord} by {docWord}. Or drag a {lineWord} onto a {docWord}, or select both and press Allocate.
             </span>
           </div>
         </>

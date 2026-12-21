@@ -195,3 +195,65 @@ it("asks for a customer when opened with none", async () => {
   expect(screen.getByText(/Select a customer above/)).toBeInTheDocument();
   expect(fetchAllocationLedgerApi).not.toHaveBeenCalled();
 });
+
+it("double-click a receipt, then tap invoices or use arrows and Enter until the receipt is used up", async () => {
+  const many: AllocationLedger = {
+    ...maisha,
+    items: [
+      item("inv-a", "INV", "DEBIT", 3000),
+      item("inv-b", "INV", "DEBIT", 4000),
+      item("inv-c", "INV", "DEBIT", 5000),
+      item("inv-d", "INV", "DEBIT", 6000),
+      item("rcpt-big", "CASH", "CREDIT", 10000),
+    ],
+    links: [],
+  };
+  vi.mocked(fetchAllocationLedgerApi).mockResolvedValue(many);
+  render(<BatchAllocationBoard batchNumber="" partyId="maisha" onPartyChange={vi.fn()} />);
+  await screen.findByText("INV-A");
+
+  fireEvent.doubleClick(row("RCPT-BIG", "Receipts and credits"));
+  expect(row("RCPT-BIG", "Receipts and credits")).toHaveAttribute("data-active", "true");
+  expect(screen.getByRole("status", { name: "Allocating receipt" }).textContent).toContain("KES 10,000.00 left");
+  // The cursor starts on the oldest open invoice.
+  expect(row("INV-A", "Invoices and debits")).toHaveAttribute("data-cursor", "true");
+
+  // Tap an invoice: allocates in full, and a double-tap does not allocate twice.
+  fireEvent.click(row("INV-B", "Invoices and debits"), { detail: 1 });
+  fireEvent.click(row("INV-B", "Invoices and debits"), { detail: 2 });
+  expect(screen.getByText(/Unsaved: 1 to allocate \(4,000.00\)/)).toBeInTheDocument();
+  expect(screen.getByRole("status", { name: "Allocating receipt" }).textContent).toContain("KES 6,000.00 left");
+
+  // Keyboard: Up to INV-A, Enter allocates it; the cursor moves on to the next open invoice.
+  fireEvent.keyDown(window, { key: "ArrowUp" });
+  expect(row("INV-A", "Invoices and debits")).toHaveAttribute("data-cursor", "true");
+  fireEvent.keyDown(window, { key: "Enter" });
+  expect(row("INV-C", "Invoices and debits")).toHaveAttribute("data-cursor", "true");
+  // Enter again: the last 3,000 goes to INV-C, the receipt is used up and leaves allocating mode.
+  fireEvent.keyDown(window, { key: "Enter" });
+  expect(screen.getByText(/Unsaved: 3 to allocate \(10,000.00\)/)).toBeInTheDocument();
+  expect(row("RCPT-BIG", "Receipts and credits")).not.toHaveAttribute("data-active");
+  expect(screen.queryByRole("status", { name: "Allocating receipt" })).toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: /Save/ }));
+  await waitFor(() =>
+    expect(commitAllocationsApi).toHaveBeenCalledWith("AR", {
+      partyId: "maisha",
+      unallocate: [],
+      allocate: [
+        { payerItemId: "rcpt-big", documentItemId: "inv-b", amount: 4000 },
+        { payerItemId: "rcpt-big", documentItemId: "inv-a", amount: 3000 },
+        { payerItemId: "rcpt-big", documentItemId: "inv-c", amount: 3000 },
+      ],
+    })
+  );
+});
+
+it("Esc stops allocating mode", async () => {
+  render(<BatchAllocationBoard batchNumber="RB-1" />);
+  await screen.findByText("INV-OLD");
+  fireEvent.doubleClick(row("RCPT-1", "Receipts and credits"));
+  expect(row("RCPT-1", "Receipts and credits")).toHaveAttribute("data-active", "true");
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(row("RCPT-1", "Receipts and credits")).not.toHaveAttribute("data-active");
+});
