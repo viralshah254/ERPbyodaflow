@@ -36,6 +36,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { readListFilters, writeListFilters } from "@/lib/list-filters";
 import { COMPLAINT_CREDIT_REASONS } from "@/lib/api/returns-policy";
+import { fetchPartySitesApi } from "@/lib/api/party-sites";
+import { AsyncSearchableSelect, type AsyncSearchableSelectOption } from "@/components/ui/async-searchable-select";
 
 const PAGE_SIZE = 25;
 
@@ -221,6 +223,8 @@ export function SalesBillingListPanel({
   /** Bakery credit notes split into returned notes (RT) and credit notes from invoices (CN). */
   const returnedNotes = type === "credit-note" && isBakeryTemplate(templateId);
   const filterStorageScope = `${scope}:${orgId ?? "anon"}`;
+  /** Credit notes (and returned notes) can be narrowed to one customer branch. */
+  const branchFilter = type === "credit-note";
 
   const [search, setSearch] = React.useState("");
   const [debouncedSearch, setDebouncedSearch] = React.useState("");
@@ -234,6 +238,9 @@ export function SalesBillingListPanel({
   const [sourceFilter, setSourceFilter] = React.useState<"" | Exclude<DocumentListSource, "all">>("");
   const [creditKind, setCreditKind] = React.useState<"" | "returns" | "credits">("");
   const [returnReasonFilter, setReturnReasonFilter] = React.useState("");
+  const [shipToSiteId, setShipToSiteId] = React.useState("");
+  /** "Branch · Customer", for the picker and the filter chip. */
+  const [shipToLabel, setShipToLabel] = React.useState("");
   const [filterOptions, setFilterOptions] = React.useState<SalesOrderListFilterOptions>(EMPTY_FILTER_OPTIONS);
   const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
   const [currentViewId, setCurrentViewId] = React.useState<string | null>(null);
@@ -264,6 +271,8 @@ export function SalesBillingListPanel({
     setCreatedTo(saved.createdTo ?? "");
     setCreditKind(creditKindValue(saved.creditKind));
     setReturnReasonFilter(saved.returnReason ?? "");
+    setShipToSiteId(saved.shipToSiteId ?? "");
+    setShipToLabel(saved.shipToSite ?? "");
     setFiltersReady(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- hydrate once per org/scope; URL status uses the effect below
   }, [filterStorageScope]);
@@ -285,11 +294,15 @@ export function SalesBillingListPanel({
       createdTo,
       creditKind,
       returnReason: returnReasonFilter,
+      shipToSiteId,
+      shipToSite: shipToSiteId ? shipToLabel : "",
     });
   }, [
     filtersReady,
     creditKind,
     returnReasonFilter,
+    shipToSiteId,
+    shipToLabel,
     filterStorageScope,
     search,
     statusFilter,
@@ -352,6 +365,7 @@ export function SalesBillingListPanel({
           source: isDelivery ? undefined : sourceFilter || undefined,
           creditKind: returnedNotes ? creditKind || undefined : undefined,
           returnReason: returnedNotes ? returnReasonFilter || undefined : undefined,
+          shipToSiteId: branchFilter ? shipToSiteId || undefined : undefined,
         });
         if (gen !== generation.current) return;
         setRows((current) => {
@@ -391,6 +405,8 @@ export function SalesBillingListPanel({
       returnedNotes,
       creditKind,
       returnReasonFilter,
+      branchFilter,
+      shipToSiteId,
     ],
   );
 
@@ -465,6 +481,9 @@ export function SalesBillingListPanel({
     }
     if (createdFrom) chips.push({ id: "createdFrom", label: "Created from", value: createdFrom });
     if (createdTo) chips.push({ id: "createdTo", label: "Created to", value: createdTo });
+    if (branchFilter && shipToSiteId) {
+      chips.push({ id: "branch", label: "Branch", value: shipToLabel || "Selected branch" });
+    }
     if (routeFilter) {
       const route = filterOptions.routes.find((row) => row.id === routeFilter);
       chips.push({ id: "route", label: "Route", value: route?.name ?? routeFilter });
@@ -498,6 +517,9 @@ export function SalesBillingListPanel({
     salesRepId,
     salesRepName,
     filterOptions,
+    branchFilter,
+    shipToSiteId,
+    shipToLabel,
     documentIds.length,
     label,
     returnedNotes,
@@ -683,6 +705,8 @@ export function SalesBillingListPanel({
     setSourceFilter("");
     setCreditKind("");
     setReturnReasonFilter("");
+    setShipToSiteId("");
+    setShipToLabel("");
     setSearch("");
   };
 
@@ -691,6 +715,10 @@ export function SalesBillingListPanel({
     if (id === "source") setSourceFilter("");
     if (id === "creditKind") setCreditKind("");
     if (id === "returnReason") setReturnReasonFilter("");
+    if (id === "branch") {
+      setShipToSiteId("");
+      setShipToLabel("");
+    }
     if (id === "route") setRouteFilter("");
     if (id === "warehouse") setWarehouseFilter("");
     if (id === "salesRep") {
@@ -730,6 +758,8 @@ export function SalesBillingListPanel({
         createdTo,
         creditKind,
         returnReason: returnReasonFilter,
+        shipToSiteId,
+        shipToSite: shipToSiteId ? shipToLabel : "",
       },
     });
     setSavedViews(getSavedViews(scope));
@@ -749,6 +779,8 @@ export function SalesBillingListPanel({
       setCreatedTo((v.filters.createdTo as string) ?? "");
       setCreditKind(creditKindValue(v.filters.creditKind as string | undefined));
       setReturnReasonFilter((v.filters.returnReason as string) ?? "");
+      setShipToSiteId((v.filters.shipToSiteId as string) ?? "");
+      setShipToLabel((v.filters.shipToSite as string) ?? "");
     }
     setCurrentViewId(id);
   };
@@ -856,6 +888,26 @@ export function SalesBillingListPanel({
         onDeleteView={handleDeleteView}
         actions={
           <>
+            {branchFilter ? (
+              <div className="w-[15rem]">
+                <AsyncSearchableSelect
+                  value={shipToSiteId}
+                  selectedOption={shipToSiteId ? { id: shipToSiteId, label: shipToLabel || "Selected branch" } : null}
+                  onValueChange={(value) => {
+                    setShipToSiteId(value);
+                    if (!value) setShipToLabel("");
+                  }}
+                  onOptionSelect={(option) => setShipToLabel(option ? branchOptionLabel(option) : "")}
+                  loadOptions={loadBranchOptions}
+                  allowClear
+                  placeholder="All branches"
+                  searchPlaceholder="Search branch or customer"
+                  emptyMessage="No branch matches."
+                  triggerClassName="h-8 min-h-8 py-1 text-sm"
+                  minDropdownWidth={320}
+                />
+              </div>
+            ) : null}
             <label className="flex h-8 items-center gap-1 text-xs text-muted-foreground">
               <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">From</span>
               <Input
@@ -920,6 +972,7 @@ export function SalesBillingListPanel({
               source: sourceFilter || undefined,
               creditKind: returnedNotes ? creditKind || undefined : undefined,
               returnReason: returnedNotes ? returnReasonFilter || undefined : undefined,
+              shipToSiteId: branchFilter ? shipToSiteId || undefined : undefined,
               sortBy: sort?.columnId,
               sortDir: sort?.dir,
             },
@@ -978,4 +1031,29 @@ export function SalesBillingListPanel({
       </div>
     </div>
   );
+}
+
+/** Branches across customers, matched on branch name, code or town; each shows its customer. */
+async function loadBranchOptions(query: string, page?: { cursor: string | null }) {
+  const result = await fetchPartySitesApi({
+    search: query.trim() || undefined,
+    limit: 40,
+    cursor: page?.cursor ?? undefined,
+    withDetails: true,
+  });
+  return {
+    options: result.items.map(
+      (site): AsyncSearchableSelectOption => ({
+        id: site.id,
+        label: site.name,
+        description: [site.partyName, site.status === "INACTIVE" ? "Inactive" : ""].filter(Boolean).join(" · ") || undefined,
+      }),
+    ),
+    nextCursor: result.nextCursor,
+  };
+}
+
+function branchOptionLabel(option: AsyncSearchableSelectOption): string {
+  const customer = option.description?.replace(/ · Inactive$/, "");
+  return customer ? `${option.label} · ${customer}` : option.label;
 }

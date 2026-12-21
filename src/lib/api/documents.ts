@@ -1313,6 +1313,8 @@ export function downloadDocumentExcelApi(
 export type DocumentListExportFilters = {
   creditKind?: "returns" | "credits";
   returnReason?: string;
+  /** One customer branch (party site). */
+  shipToSiteId?: string;
   source?: DocumentListSource;
   search?: string;
   status?: string;
@@ -1359,6 +1361,7 @@ export function exportDocumentListApi(
   if (filters?.source) params.set("source", filters.source);
   if (filters?.creditKind) params.set("creditKind", filters.creditKind);
   if (filters?.returnReason?.trim()) params.set("returnReason", filters.returnReason.trim());
+  if (filters?.shipToSiteId?.trim()) params.set("shipToSiteId", filters.shipToSiteId.trim());
   if (filters?.sortBy?.trim()) params.set("sortBy", filters.sortBy.trim());
   if (filters?.sortDir) params.set("sortDir", filters.sortDir);
   const qs = params.toString();
