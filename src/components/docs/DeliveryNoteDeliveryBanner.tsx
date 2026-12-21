@@ -67,6 +67,30 @@ export function DeliveryNoteDeliveryBanner({
     );
   }
 
+  // After Transfer stock, a delivery note whose stock left went with the goods: the next edit is its goods received note.
+  const wentWithGoods = Boolean(state.stockTransferred && state.stockIssued);
+  if (wentWithGoods && !state.deliveredAt) {
+    return (
+      <div className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
+        <p className="font-medium">Went with the goods (stock transferred on pick list {pickList})</p>
+        <p className="mt-1">
+          Edit it only to enter what the customer&apos;s goods received note shows. What they did not take stays on the truck and
+          must be accounted for under Route loads.
+        </p>
+        <div className="mt-2">
+          <JoyGoodsReceivedNotes
+            noteId={state.noteId}
+            salesOrderId={state.salesOrderId}
+            files={state.goodsReceivedNotes ?? []}
+            canUpload
+            onUploaded={reload}
+            uploadLabel="Upload the goods received note (optional)"
+          />
+        </div>
+      </div>
+    );
+  }
+
   if (state.deliveredAt) {
     return (
       <div className="rounded-md border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
@@ -86,7 +110,7 @@ export function DeliveryNoteDeliveryBanner({
             onUploaded={reload}
             uploadLabel="Upload the goods received note (optional)"
           />
-          <Button
+          {wentWithGoods ? null : <Button
             size="sm"
             variant="ghost"
             className="h-7 px-2 text-xs"
@@ -106,7 +130,7 @@ export function DeliveryNoteDeliveryBanner({
             }}
           >
             {busy ? "Working…" : "Undo delivered"}
-          </Button>
+          </Button>}
           {state.changedSinceDelivered && !state.invoiceNumber ? (
             <Button
               size="sm"

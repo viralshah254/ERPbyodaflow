@@ -58,7 +58,8 @@ export default function DocEditPage() {
   /** The Naivas route state of this delivery note, from the box above the form. */
   const [deliveryState, setDeliveryState] = React.useState<JoyDeliveryNoteDeliveryState | null>(null);
   const askRouteDeliveryKind =
-    deliveryState?.onRoute && deliveryState.deliveryNoteFirst && deliveryState.stockIssued && !deliveryState.deliveredAt && !deliveryState.invoiceLocked
+    deliveryState?.onRoute && deliveryState.deliveryNoteFirst && deliveryState.stockIssued && !deliveryState.deliveredAt && !deliveryState.invoiceLocked &&
+      !deliveryState.stockTransferred
       ? { deliveryNoteNumber: deliveryState.deliveryNoteNumber ?? "the delivery note" }
       : undefined;
 

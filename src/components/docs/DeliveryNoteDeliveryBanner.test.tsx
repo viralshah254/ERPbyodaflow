@@ -82,6 +82,18 @@ it("puts a wrong goods received note edit back to the delivery note as delivered
   expect(screen.queryByRole("button", { name: /back to the delivery note as delivered/i })).toBeNull();
 });
 
+it("after Transfer stock, offers no goods received choice and no undo: the delivery note went with the goods", async () => {
+  state.mockResolvedValue({ ...waiting, stockIssued: true, stockTransferred: true });
+  render(<DeliveryNoteDeliveryBanner deliveryNoteId="dn" />);
+  expect(await screen.findByText(/went with the goods/i)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /goods received note back/i })).toBeNull();
+  cleanup();
+  state.mockResolvedValue({ ...waiting, stockIssued: true, stockTransferred: true, deliveredAt: "2026-12-21T09:28:37.000Z" });
+  render(<DeliveryNoteDeliveryBanner deliveryNoteId="dn" />);
+  expect(await screen.findByText(/^Delivered/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Undo delivered" })).toBeNull();
+});
+
 it("says nothing for a customer who is invoiced first", async () => {
   state.mockResolvedValue({ ...waiting, deliveryNoteFirst: false });
   const { container } = render(<DeliveryNoteDeliveryBanner deliveryNoteId="dn" />);

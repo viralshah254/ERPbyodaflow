@@ -1573,7 +1573,7 @@ export default function DocViewPage() {
   const [editAskOpen, setEditAskOpen] = React.useState(false);
   const editAsks = Boolean(
     type === "delivery-note" && deliveryState?.onRoute && deliveryState.deliveryNoteFirst && deliveryState.stockIssued &&
-      !deliveryState.deliveredAt && !deliveryState.invoiceLocked
+      !deliveryState.deliveredAt && !deliveryState.invoiceLocked && !deliveryState.stockTransferred
   );
   const openEdit = () => {
     if (editAsks) setEditAskOpen(true);

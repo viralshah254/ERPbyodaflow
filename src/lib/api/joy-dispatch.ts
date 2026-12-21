@@ -988,6 +988,8 @@ export type JoyDeliveryNoteDeliveryState =
       /** The invoice is signed or posted: a difference from the goods received note is a credit note now. */
       invoiceLocked?: boolean;
       goodsReceivedNotes?: JoyGoodsReceivedNote[];
+      /** Transfer stock was posted for the load: with its stock issued, the delivery note went with the goods. */
+      stockTransferred?: boolean;
       /** Marked delivered and then edited (its goods received note): it can go back to the delivery note as delivered. */
       changedSinceDelivered?: boolean;
     };
