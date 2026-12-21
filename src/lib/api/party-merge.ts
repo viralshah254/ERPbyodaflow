@@ -8,14 +8,21 @@ export type PartyMergePreview = {
   into: { id: string; name: string; code: string | null; counts: PartyReferenceCounts; removed: boolean };
 };
 
-export type PartyMergeResult = {
+/** A merge runs on the server in the background; follow it with fetchPartyMergeApi. */
+export type PartyMergeStatus = {
   mergeId: string;
+  status: "RUNNING" | "DONE" | "FAILED";
   fromPartyId: string;
   intoPartyId: string;
+  fromName: string;
   intoName: string;
   moved: PartyReferenceCounts;
   total: number;
   sfaStillHasBoth: boolean;
+  step: string | null;
+  stepIndex: number | null;
+  stepCount: number | null;
+  error: string | null;
 };
 
 export async function fetchPartyMergePreviewApi(fromPartyId: string, intoPartyId: string): Promise<PartyMergePreview> {
@@ -25,12 +32,18 @@ export async function fetchPartyMergePreviewApi(fromPartyId: string, intoPartyId
   });
 }
 
-export async function mergePartyApi(fromPartyId: string, intoPartyId: string): Promise<PartyMergeResult> {
+/** Starts the merge and answers at once. */
+export async function mergePartyApi(fromPartyId: string, intoPartyId: string): Promise<PartyMergeStatus> {
   requireLiveApi("merge customers");
-  return apiRequest<PartyMergeResult>(`/api/parties/${encodeURIComponent(fromPartyId)}/merge`, {
+  return apiRequest<PartyMergeStatus>(`/api/parties/${encodeURIComponent(fromPartyId)}/merge`, {
     method: "POST",
     body: { intoPartyId },
   });
+}
+
+export async function fetchPartyMergeApi(mergeId: string): Promise<PartyMergeStatus> {
+  requireLiveApi("merge customers");
+  return apiRequest<PartyMergeStatus>(`/api/party-merges/${encodeURIComponent(mergeId)}`);
 }
 
 /** Plain words for the record kinds the server counts. Unknown kinds fall back to "other records". */
