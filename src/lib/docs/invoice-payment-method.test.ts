@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
 import {
+  customerInvoicePaymentMethod,
   invoicePaymentChoiceLabel,
   invoicePaymentChoices,
   invoicePaymentMethodToApply,
@@ -26,4 +27,12 @@ it("offers M-Pesa and Bank for a bakery, and treats cheque as bank", () => {
 it("ignores an unknown saved method", () => {
   expect(parseInvoicePaymentMethod("card")).toBeNull();
   expect(parseInvoicePaymentMethod(" mpesa ")).toBe("MPESA");
+});
+
+it("takes the customer's method, else cheque for credit and cash for cash customers", () => {
+  expect(customerInvoicePaymentMethod({ invoicePaymentMethod: "MPESA", arApGroup: "CREDIT" })).toBe("MPESA");
+  expect(customerInvoicePaymentMethod({ arApGroup: "CREDIT" })).toBe("CHEQUE");
+  expect(customerInvoicePaymentMethod({ arApGroup: "CASH" })).toBe("CASH");
+  expect(customerInvoicePaymentMethod({ arApGroup: "SALES" })).toBeNull();
+  expect(customerInvoicePaymentMethod(null)).toBeNull();
 });

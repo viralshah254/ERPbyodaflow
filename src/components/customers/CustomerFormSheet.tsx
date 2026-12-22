@@ -1,5 +1,12 @@
 "use client";
 
+import {
+  customerInvoicePaymentMethod,
+  INVOICE_PAYMENT_LABELS,
+  INVOICE_PAYMENT_METHODS,
+  parseInvoicePaymentMethod,
+  type InvoicePaymentMethod,
+} from "@/lib/docs/invoice-payment-method";
 import { fetchDistributionRoutes } from "@/lib/api/distribution";
 import * as React from "react";
 import {
@@ -103,6 +110,7 @@ type FormState = {
   taxId: string;
   sageDcLink: string;
   arApGroup: "" | ArApGroup;
+  invoicePaymentMethod: "" | InvoicePaymentMethod;
   onHold: boolean;
   deliveryNoteFirst: boolean;
   notes: string;
@@ -242,6 +250,7 @@ const emptyForm = (kindId: CustomerKindId = "general-trade"): FormState => ({
   taxId: "",
   sageDcLink: "",
   arApGroup: "",
+  invoicePaymentMethod: "",
   onHold: false,
   deliveryNoteFirst: false,
   notes: "",
@@ -726,6 +735,7 @@ export function CustomerFormSheet({
             taxId: party.taxId ?? "",
             sageDcLink: party.sageDcLink != null ? String(party.sageDcLink) : "",
             arApGroup: party.arApGroup ?? "",
+            invoicePaymentMethod: parseInvoicePaymentMethod(party.invoicePaymentMethod) ?? "",
             onHold: Boolean(party.onHold),
             deliveryNoteFirst: Boolean(party.deliveryNoteFirst),
             notes: party.notes ?? "",
@@ -938,6 +948,7 @@ export function CustomerFormSheet({
       taxId: form.taxId.trim() || undefined,
       sageDcLink: form.sageDcLink.trim() ? Number(form.sageDcLink) : undefined,
       arApGroup: form.arApGroup || undefined,
+      invoicePaymentMethod: form.invoicePaymentMethod,
       onHold: form.onHold,
       deliveryNoteFirst: form.deliveryNoteFirst,
       notes: form.notes.trim() || undefined,
@@ -1823,6 +1834,33 @@ function SageAccountFields({
             </SelectContent>
           </Select>
         </div>
+      </div>
+      <div className="space-y-2">
+        <FieldLabel>Invoice payment</FieldLabel>
+        <Select
+          value={form.invoicePaymentMethod || "__group__"}
+          onValueChange={(v) => setField("invoicePaymentMethod", v === "__group__" ? "" : (v as InvoicePaymentMethod))}
+        >
+          <SelectTrigger aria-label="Invoice payment">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__group__">
+              {(() => {
+                const fromGroup = customerInvoicePaymentMethod({ arApGroup: form.arApGroup });
+                return fromGroup
+                  ? `From account group (${INVOICE_PAYMENT_LABELS[fromGroup]})`
+                  : "Ask when invoicing";
+              })()}
+            </SelectItem>
+            {INVOICE_PAYMENT_METHODS.map((method) => (
+              <SelectItem key={method} value={method}>
+                {INVOICE_PAYMENT_LABELS[method]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <p className="text-xs text-muted-foreground">Used on every invoice, so you are not asked each time. Credit customers default to cheque, cash customers to cash.</p>
       </div>
       <div className="space-y-2">
         <FieldLabel>On hold</FieldLabel>

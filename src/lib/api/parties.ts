@@ -108,6 +108,8 @@ export type PartyPayload = {
   onHold?: boolean;
   /** Route loads: delivery note first, invoice after the customer's goods received note (Naivas). */
   deliveryNoteFirst?: boolean;
+  /** How invoices are paid; "" clears it (then the account group decides). */
+  invoicePaymentMethod?: "" | "CASH" | "CHEQUE" | "MPESA" | "BANK_TRANSFER";
   notes?: string;
   creditLimit?: number | null;
   creditLimitAmount?: number | null;

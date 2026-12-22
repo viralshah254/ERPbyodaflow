@@ -63,6 +63,7 @@ import {
   invoicePaymentAlreadyRecorded,
   invoicePaymentChoiceLabel,
   invoicePaymentChoices,
+  customerInvoicePaymentMethod,
   invoicePaymentMethodToApply,
   parseInvoicePaymentMethod,
   type InvoicePaymentMethod,
@@ -515,7 +516,7 @@ export default function DocViewPage() {
     void Promise.all([fetchPartyByIdApi(document.partyId), fetchPaymentTermsApi()])
       .then(([party, terms]) => {
         if (cancelled) return;
-        const saved = parseInvoicePaymentMethod(party?.invoicePaymentMethod);
+        const saved = customerInvoicePaymentMethod(party);
         customerPaymentMethodRef.current = saved;
         customerPaymentKnownRef.current = true;
         setPaymentTerms(terms.filter((term) => term.isActive !== false));
@@ -1029,7 +1030,7 @@ export default function DocViewPage() {
     if (type === "invoice" && document && !paymentRecorded && !customerPaymentKnownRef.current && document.partyId) {
       try {
         const party = await fetchPartyByIdApi(document.partyId);
-        const saved = parseInvoicePaymentMethod(party?.invoicePaymentMethod);
+        const saved = customerInvoicePaymentMethod(party);
         customerPaymentMethodRef.current = saved;
         customerPaymentKnownRef.current = true;
         needsTerms = !party?.paymentTermsId;

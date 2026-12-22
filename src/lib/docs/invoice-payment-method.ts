@@ -30,6 +30,21 @@ export function invoicePaymentChoiceLabel(method: InvoicePaymentMethod, bakery: 
   return INVOICE_PAYMENT_LABELS[method];
 }
 
+/**
+ * The customer's own method, else one from their account group (Top Food, 22 Dec 2026):
+ * credit customers pay by cheque, cash customers in cash. Other groups are asked at invoicing.
+ */
+export function customerInvoicePaymentMethod(party: {
+  invoicePaymentMethod?: string | null;
+  arApGroup?: string | null;
+} | null | undefined): InvoicePaymentMethod | null {
+  const saved = parseInvoicePaymentMethod(party?.invoicePaymentMethod);
+  if (saved) return saved;
+  if (party?.arApGroup === "CREDIT") return "CHEQUE";
+  if (party?.arApGroup === "CASH") return "CASH";
+  return null;
+}
+
 export function invoicePaymentMethodToApply(
   bakery: boolean,
   saved: string | null | undefined
