@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import * as Icons from "lucide-react";
 import { downloadFile, downloadProgressLabel, fetchApiBinary, isApiConfigured } from "@/lib/api/client";
 import { documentExportFileName } from "@/lib/documents/export-filename";
+import { docIdPathSegment } from "@/lib/documents/doc-id-path";
 import { resolveSalesUomQty } from "@/lib/documents/sales-uom-qty";
 
 export interface PrintPreviewDoc {
@@ -65,7 +66,7 @@ export function resolvePrintLineQty(line: {
 }
 
 function pdfApiPath(doc: PrintPreviewDoc): string {
-  return `/api/documents/${encodeURIComponent(doc.type)}/${encodeURIComponent(doc.id)}/pdf`;
+  return `/api/documents/${encodeURIComponent(doc.type)}/${docIdPathSegment(doc.id)}/pdf`;
 }
 
 function pdfFileName(doc: PrintPreviewDoc): string {
@@ -199,7 +200,7 @@ export function PrintPreviewDrawer({
     }
     if (isApiConfigured()) {
       void downloadFile(
-        `/api/documents/${encodeURIComponent(doc.type)}/${encodeURIComponent(doc.id)}/xlsx`,
+        `/api/documents/${encodeURIComponent(doc.type)}/${docIdPathSegment(doc.id)}/xlsx`,
         documentExportFileName({
           type: doc.type,
           number: doc.number,

@@ -1,4 +1,5 @@
 import type { JoyRouteOrderInput, JoyRouteSnapshot } from "./joy-route-orders";
+import { docIdPathSegment } from "@/lib/documents/doc-id-path";
 import type { DocTypeKey } from "@/config/documents/types";
 import type {
   DocListRow,
@@ -1440,7 +1441,7 @@ export type BillingDocumentType = "invoice" | "credit-note" | "debit-note";
 
 export async function fetchDocumentBillingRecipientsApi(type: BillingDocumentType, id: string): Promise<{ recipients: string[] }> {
   requireLiveApi("Billing email recipients");
-  return apiRequest(`/api/documents/${type}/${encodeURIComponent(id)}/email`);
+  return apiRequest(`/api/documents/${type}/${docIdPathSegment(id)}/email`);
 }
 
 export async function sendDocumentEmailApi(
@@ -1449,7 +1450,7 @@ export async function sendDocumentEmailApi(
   options?: { overrideTo?: string }
 ): Promise<{ sent: boolean; to: string }> {
   requireLiveApi("Send document email");
-  return apiRequest(`/api/documents/${type}/${encodeURIComponent(id)}/email`, {
+  return apiRequest(`/api/documents/${type}/${docIdPathSegment(id)}/email`, {
     method: "POST",
     body: options?.overrideTo?.trim() ? { overrideTo: options.overrideTo.trim() } : {},
   });
