@@ -257,7 +257,7 @@ export function CommandPalette() {
         .then((response) => {
           if (!active) return;
           setSearchResults(
-            response.hits.slice(0, 10).map((hit) => ({
+            response.hits.slice(0, 25).map((hit) => ({
               id: `search-${hit.entityType}-${hit.id}`,
               group: "search" as const,
               label: hit.title,
