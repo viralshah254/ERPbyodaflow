@@ -269,6 +269,38 @@ export function AppSidebar({ className }: AppSidebarProps) {
     if (window.matchMedia("(max-width: 1023px)").matches) setSidebarOpen(false);
   }, [pathname, setSidebarOpen]);
 
+  /* ---------- Auto-hide: folded to the icon rail; hovering opens it over the page ---------- */
+  const [peek, setPeek] = React.useState(false);
+  const [wideScreen, setWideScreen] = React.useState(true);
+  const peekTimer = React.useRef<number | null>(null);
+  React.useEffect(() => {
+    // The user's own choice to keep it open (pin) outlives reloads.
+    if (localStorage.getItem("odaflow_sidebar_pinned_open") === "true") useUIStore.setState({ sidebarCollapsed: false });
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const sync = () => setWideScreen(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
+  const clearPeekTimer = () => {
+    if (peekTimer.current != null) window.clearTimeout(peekTimer.current);
+    peekTimer.current = null;
+  };
+  React.useEffect(() => () => clearPeekTimer(), []);
+  React.useEffect(() => setPeek(false), [pathname]);
+  // Phones and tablets use the full drawer; the rail is for desktop only.
+  const folded = sidebarCollapsed && wideScreen;
+  const collapsed = folded && !peek && !editing;
+  const onRailEnter = () => {
+    if (!folded) return;
+    clearPeekTimer();
+    peekTimer.current = window.setTimeout(() => setPeek(true), 120);
+  };
+  const onRailLeave = () => {
+    clearPeekTimer();
+    if (!editing) setPeek(false);
+  };
+
   // Esc leaves customise mode.
   React.useEffect(() => {
     if (!editing) return;
@@ -362,8 +394,8 @@ export function AppSidebar({ className }: AppSidebarProps) {
       activeId: active.activeId,
       ancestorIds: active.ancestorIds,
       activeSectionId: active.sectionId,
-      collapsed: sidebarCollapsed,
-      editing: editing && !sidebarCollapsed,
+      collapsed,
+      editing: editing && !collapsed,
       hiddenKeys: new Set(sidebarLayout?.hiddenItemKeys ?? []),
       pinnedKeys: new Set(sidebarLayout?.pinnedItemKeys ?? []),
       canCustomize,
@@ -375,12 +407,12 @@ export function AppSidebar({ className }: AppSidebarProps) {
       togglePin,
       toggleHidden,
     }),
-    [active, sidebarCollapsed, editing, sidebarLayout?.hiddenItemKeys, sidebarLayout?.pinnedItemKeys, canCustomize, isSectionOpen, setSectionOpen, isGroupOpen, setGroupOpen, onNavigate, togglePin, toggleHidden],
+    [active, collapsed, editing, sidebarLayout?.hiddenItemKeys, sidebarLayout?.pinnedItemKeys, canCustomize, isSectionOpen, setSectionOpen, isGroupOpen, setGroupOpen, onNavigate, togglePin, toggleHidden],
   );
 
   const isEditing = navCtx.editing;
   const startCustomizing = () => {
-    if (sidebarCollapsed) setSidebarCollapsed(false);
+    if (folded) setPeek(true);
     setEditing(true);
   };
 
@@ -388,21 +420,26 @@ export function AppSidebar({ className }: AppSidebarProps) {
     <TooltipProvider delayDuration={150}>
       <SidebarNavProvider value={navCtx}>
         <div
+          className={cn("relative h-full min-h-0 shrink-0", folded ? "w-16" : "w-[17.5rem] min-w-[17.5rem]", className)}
+          onMouseEnter={onRailEnter}
+          onMouseLeave={onRailLeave}
+        >
+        <div
           className={cn(
-            "flex h-full min-h-0 shrink-0 flex-col border-r bg-card transition-[width]",
-            sidebarCollapsed ? "w-16" : "w-[17.5rem] min-w-[17.5rem]",
-            className,
+            "flex h-full min-h-0 flex-col border-r bg-card transition-[width]",
+            collapsed ? "w-16" : "w-[17.5rem] min-w-[17.5rem]",
+            folded && !collapsed && "absolute inset-y-0 left-0 z-50 shadow-2xl",
           )}
         >
           <div
             className={cn(
               "flex h-16 items-center border-b px-1 gap-0.5",
-              sidebarCollapsed
+              collapsed
                 ? "flex-col justify-center py-1.5"
                 : "justify-between px-2",
             )}
           >
-            {!sidebarCollapsed ? (
+            {!collapsed ? (
               <Link
                 href="/dashboard"
                 className="flex min-w-0 flex-1 items-center gap-2 pr-1"
@@ -431,15 +468,17 @@ export function AppSidebar({ className }: AppSidebarProps) {
             <Button
               variant="ghost"
               size="icon"
-              aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+              aria-label={folded ? "Keep sidebar open" : "Auto-hide sidebar"}
+              title={folded ? "Keep sidebar open" : "Auto-hide sidebar (opens when you point at it)"}
               onClick={() => {
-                if (!sidebarCollapsed) setEditing(false);
+                if (!folded) setEditing(false);
+                setPeek(false);
                 setSidebarCollapsed(!sidebarCollapsed);
               }}
-              className={cn("shrink-0", sidebarCollapsed && "mt-0.5 h-8 w-8")}
+              className={cn("shrink-0", collapsed && "mt-0.5 h-8 w-8")}
             >
-              {sidebarCollapsed ? (
-                <Icons.ChevronRight className="h-4 w-4" />
+              {folded ? (
+                collapsed ? <Icons.ChevronRight className="h-4 w-4" /> : <Icons.Pin className="h-4 w-4" />
               ) : (
                 <Icons.ChevronLeft className="h-4 w-4" />
               )}
@@ -460,7 +499,7 @@ export function AppSidebar({ className }: AppSidebarProps) {
             data-sidebar-scroll
             className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden"
           >
-            <nav className={cn("pb-6 space-y-0", sidebarCollapsed ? "px-3 pt-3" : "p-3")}>
+            <nav className={cn("pb-6 space-y-0", collapsed ? "px-3 pt-3" : "p-3")}>
               {pinnedSection ? (
                 <div className="mb-1">
                   <NavSection
@@ -484,7 +523,7 @@ export function AppSidebar({ className }: AppSidebarProps) {
                 editActions={(s) => editActionsFor(s, "main")}
               />
 
-              {!sidebarCollapsed && secondarySections.length > 0 && (
+              {!collapsed && secondarySections.length > 0 && (
                 <div className="mx-2 my-5">
                   <div className="flex items-center gap-2">
                     <div className="h-px flex-1 bg-border" />
@@ -529,8 +568,8 @@ export function AppSidebar({ className }: AppSidebarProps) {
                 </div>
               </div>
             ) : (
-              <div className={cn("border-t p-2", sidebarCollapsed && "flex justify-center")}>
-                {sidebarCollapsed ? (
+              <div className={cn("border-t p-2", collapsed && "flex justify-center")}>
+                {collapsed ? (
                   <Button variant="ghost" size="icon" aria-label="Customise sidebar" title="Customise sidebar" onClick={startCustomizing}>
                     <Icons.SlidersHorizontal className="h-4 w-4" />
                   </Button>
@@ -547,6 +586,7 @@ export function AppSidebar({ className }: AppSidebarProps) {
               </div>
             )
           ) : null}
+        </div>
         </div>
       </SidebarNavProvider>
     </TooltipProvider>

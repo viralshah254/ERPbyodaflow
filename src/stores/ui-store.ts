@@ -37,7 +37,8 @@ interface Notification {
 
 export const useUIStore = create<UIState>((set) => ({
   sidebarOpen: true,
-  sidebarCollapsed: false,
+  /** Auto-hide by default: the sidebar folds to its icon rail and opens on hover. Pinning it open is remembered. */
+  sidebarCollapsed: true,
   rightPanelOpen: true,
   commandPaletteOpen: false,
   theme: "system",
@@ -51,7 +52,10 @@ export const useUIStore = create<UIState>((set) => ({
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
   toggleSidebar: () => set((state) => ({ sidebarOpen: !state.sidebarOpen })),
   setSidebarOpen: (open) => set({ sidebarOpen: open }),
-  setSidebarCollapsed: (collapsed) => set({ sidebarCollapsed: collapsed }),
+  setSidebarCollapsed: (collapsed) => {
+    set({ sidebarCollapsed: collapsed });
+    if (typeof window !== "undefined") localStorage.setItem("odaflow_sidebar_pinned_open", String(!collapsed));
+  },
   setRightPanelOpen: (open) => {
     set({ rightPanelOpen: open });
     if (typeof window !== "undefined") localStorage.setItem("odaflow_right_panel", String(open));
