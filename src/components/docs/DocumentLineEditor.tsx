@@ -1703,6 +1703,17 @@ export function DocumentLineEditor({
       .sort((a, b) => a.code - b.code || a.index - b.index)
       .map(({ line }) => line);
   }, [lines, products, sheetFinishedGoods, sheetFilterQuery, pagedReceiving, pagedView, pagedSearch, pagedPage, pagedSize, pagedItems, receivedLines]);
+  /** Item column fits the longest code shown (Top Food uses 13–14 digit barcodes), so the chip never runs over the product name. */
+  const itemColumnWidth = React.useMemo(() => {
+    let longest = 0;
+    for (const l of displayedLines) {
+      const product = products.find((p) => p.id === l.productId);
+      const code = ((product ? displayItemCode(product) : l.sku) || l.sku || "").trim();
+      if (code.length > longest) longest = code.length;
+    }
+    // ~0.55rem per bold digit at text-sm, plus chip and cell padding; never narrower than the old 6rem.
+    return `${Math.min(11, Math.max(6, longest * 0.55 + 1.75)).toFixed(2)}rem`;
+  }, [displayedLines, products]);
 
   const receivedMatchCount = React.useMemo(() => {
     if (!pagedReceiving || pagedView !== "received") return 0;
@@ -2291,7 +2302,7 @@ export function DocumentLineEditor({
             <LineTable className="w-full table-fixed border-collapse text-sm">
               <thead>
                 <tr className="border-b text-left text-xs text-muted-foreground">
-                  <th className="w-24 px-2 py-2 font-medium">Item</th>
+                  <th className="px-2 py-2 font-medium" style={{ width: itemColumnWidth }}>Item</th>
                   <th className="px-3 py-2 font-medium">Product</th>
                   <th className="w-[5.25rem] px-2 py-2 font-medium" title={lineColumnLabels?.qtyTooltip}>
                     {lineColumnLabels?.qtyHeader ?? "Qty"}
@@ -2338,7 +2349,7 @@ export function DocumentLineEditor({
                   stockShort && "bg-red-500/10 outline outline-1 -outline-offset-1 outline-red-500"
                 )}
               >
-                  <td className="px-2 py-2 align-middle">
+                  <td className="overflow-hidden px-2 py-2 align-middle">
                     {itemId ? <ItemCodeMark code={itemId} /> : <span className="text-sm text-muted-foreground">—</span>}
                   </td>
                   <td className="min-w-0 px-3 py-2">
