@@ -889,14 +889,18 @@ export function OdaflowQueueOrderSheet({
                   </span>
                 </div>
                 <div className="space-y-3" data-arrow-nav="">
-                  {order.lines.map((line) => (
+                  {order.lines.map((line) => {
+                    // A product picked here settles the product issue; the line stops showing red.
+                    const pickedHere = line.needsProductMatch && Boolean(lineProducts[line.index]?.id);
+                    const showIssue = line.hasIssue && !(pickedHere && !line.needsPriceMatch);
+                    return (
                     <div
                       key={line.index}
                       className={cn(
                         "space-y-3 rounded-md border p-3",
-                        line.hasIssue
+                        showIssue
                           ? "border-red-200 bg-red-50/70 dark:border-red-900 dark:bg-red-950/20"
-                          : line.isAutoMatched
+                          : line.isAutoMatched || pickedHere
                             ? "border-green-200 bg-green-50/50 dark:border-green-900 dark:bg-green-950/15"
                             : "bg-background"
                       )}
@@ -912,7 +916,14 @@ export function OdaflowQueueOrderSheet({
                           <p className="mt-0.5 text-xs text-muted-foreground">Odaflow ID {line.odaflowProductId}</p>
                         )}
                         {line.barcode && <p className="text-xs text-muted-foreground">Barcode {line.barcode}</p>}
-                        {line.needsProductMatch ? (
+                        {pickedHere ? (
+                          <>
+                            <p className="mt-1 text-xs text-green-700 dark:text-green-300">Product picked</p>
+                            {line.needsPriceMatch && line.blockReason && (
+                              <p className="mt-1 text-xs text-red-700 dark:text-red-300">{line.blockReason}</p>
+                            )}
+                          </>
+                        ) : line.needsProductMatch ? (
                           <p className="mt-1 text-xs font-medium text-red-700 dark:text-red-300">
                             {line.blockReason ?? "Pick the matching product in your ERP catalog"}
                           </p>
@@ -989,9 +1000,9 @@ export function OdaflowQueueOrderSheet({
                           wrapLabels
                           showSelectedDescription
                           triggerClassName={
-                            line.hasIssue
+                            showIssue
                               ? "w-full border-red-300 dark:border-red-700"
-                              : line.isAutoMatched
+                              : line.isAutoMatched || pickedHere
                                 ? "w-full border-green-300 dark:border-green-700"
                                 : "w-full"
                           }
@@ -1006,7 +1017,8 @@ export function OdaflowQueueOrderSheet({
                         ) : null}
                       </div>
                     </div>
-                  ))}
+                    );
+                  })}
                   {extraLines.map((extra) => (
                     <div key={extra.key} className="space-y-3 rounded-md border bg-background p-3">
                       <div className="flex items-start justify-between gap-2">
