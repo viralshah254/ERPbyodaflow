@@ -2204,7 +2204,7 @@ export function DocumentLineEditor({
                 const expanded = Boolean(expandedLineIds[l.id]);
                 const itemId = (product ? displayItemCode(product) : l.sku) || l.sku;
                 const stockShort = stockShortByProductId?.[l.productId];
-                const productName = l.name || product?.name || l.sku;
+                const productName = product?.name || l.name || l.sku;
                 const rowFocused = focusedLineId === l.id;
                 return (
                   <React.Fragment key={l.id}>
@@ -2395,7 +2395,7 @@ export function DocumentLineEditor({
                       <div className="min-w-0">
                         {fixedSheet || pagedReceiving ? (
                           <p className={cn("line-clamp-2 text-sm font-medium leading-snug", CAPS_ON_PRODUCT_CLASS)}>
-                            {l.name || product?.name || l.sku}
+                            {product?.name || l.name || l.sku}
                           </p>
                         ) : <button
                           type="button"
@@ -2410,7 +2410,7 @@ export function DocumentLineEditor({
                             searchInputRef.current?.focus();
                           }}
                         >
-                          {l.name || product?.name || l.sku}
+                          {product?.name || l.name || l.sku}
                         </button>}
                         {taxRateLabel && !showLineTaxColumn ? (
                           <p className="mt-0.5 truncate text-xs text-muted-foreground">{taxRateLabel}</p>
@@ -2447,7 +2447,7 @@ export function DocumentLineEditor({
                     <UomSelect
                       lineId={l.id}
                       productId={l.productId}
-                      productName={l.name || product?.name}
+                      productName={product?.name || l.name}
                       value={l.uom}
                       onChange={setUom}
                       packagingForProduct={nameRuleUnit === "PACK"
