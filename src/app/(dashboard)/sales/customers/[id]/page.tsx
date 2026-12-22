@@ -27,7 +27,7 @@ import { fetchArOpenPageApi } from "@/lib/api/payments";
 import { isFmcgOrg } from "@/lib/fmcg/sfa-customer";
 import { useFinancialSettings } from "@/lib/org/useFinancialSettings";
 import { formatMoney } from "@/lib/money";
-import { formatCustomerCreditLimit, isGeneralTradeParty } from "@/lib/customers/format-credit-limit";
+import { formatCustomerCreditLimit } from "@/lib/customers/format-credit-limit";
 import { can } from "@/lib/rbac/can";
 import { useCanWriteFinance, useCanWriteSales } from "@/lib/rbac/use-write-guard";
 import { useAuthStore } from "@/stores/auth-store";
@@ -243,11 +243,7 @@ export default function Customer360Page() {
                     <CardTitle className="text-sm text-muted-foreground">Pay within</CardTitle>
                   </CardHeader>
                   <CardContent className="text-2xl font-semibold">
-                    {credit?.generalTrade || isGeneralTradeParty(party)
-                      ? "7 days"
-                      : credit?.creditDays
-                        ? `${credit.creditDays} days`
-                        : "—"}
+                    {credit?.creditDays ? `${credit.creditDays} days` : "—"}
                   </CardContent>
                 </Card>
                 <Card>
@@ -373,9 +369,7 @@ export default function Customer360Page() {
                     ? `${formatMoney(credit.creditLimitAmount, currency)} limit, ${formatMoney(credit.availableCredit ?? 0, currency)} still available.`
                     : "No cash credit amount limit is set, so orders are not capped by amount."}
                   {" "}
-                  {credit?.generalTrade || isGeneralTradeParty(party)
-                    ? "General trade orders must be paid within 7 days. A payment restores the amount that was used."
-                    : "A payment restores the amount that was used."}
+                  A payment restores the amount that was used.
                 </p>
                 <CustomerCreditTab partyId={id} onSaved={() => void load()} />
               </section>
