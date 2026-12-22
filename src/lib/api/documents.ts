@@ -237,6 +237,8 @@ type BackendDocumentDetail = {
   fiscalState?: string;
   fiscalAttemptId?: string;
   kraSigning?: KraSigningRecord | null;
+  /** Credit/debit note: original invoice CU number typed from the Sage copy (signing reference). */
+  kraRelatedCuInvoiceNumber?: string;
   salesFlow?: DocumentDetailRecord["salesFlow"];
   orderChannel?: string;
   retailPaymentMethod?: "CASH" | "CHEQUE" | "MPESA" | "BANK_TRANSFER";
@@ -725,6 +727,7 @@ function mapDocumentDetail(
     fiscalState: payload.fiscalState,
     fiscalAttemptId: payload.fiscalAttemptId,
     kraSigning: payload.kraSigning ?? undefined,
+    ...(payload.kraRelatedCuInvoiceNumber ? { kraRelatedCuInvoiceNumber: payload.kraRelatedCuInvoiceNumber } : {}),
     ...(payload.salesFlow ? { salesFlow: payload.salesFlow } : {}),
     ...(payload.orderChannel ? { orderChannel: payload.orderChannel } : {}),
     ...(payload.retailPaymentMethod ? { retailPaymentMethod: payload.retailPaymentMethod } : {}),
@@ -1371,7 +1374,8 @@ export function exportDocumentListApi(
 
 /** Saves the KRA CU number of a posted invoice that has none, typed from the printed copy. */
 export async function saveInvoiceCuNumberApi(invoiceId: string, cuInvoiceNumber: string): Promise<{ id: string; number: string; cuInvoiceNumber: string }> {
-  return saveDocumentCuNumberApi("invoice", invoiceId, { cuInvoiceNumber });
+  const saved = await saveDocumentCuNumberApi("invoice", invoiceId, { cuInvoiceNumber });
+  return { id: saved.id, number: saved.number, cuInvoiceNumber: saved.cuInvoiceNumber ?? cuInvoiceNumber };
 }
 
 /**
@@ -1382,7 +1386,7 @@ export async function saveDocumentCuNumberApi(
   type: "invoice" | "credit-note" | "debit-note",
   id: string,
   values: { cuInvoiceNumber: string; cuSerialNumber?: string }
-): Promise<{ id: string; number: string; cuInvoiceNumber: string; kraSigning?: KraSigningRecord | null }> {
+): Promise<{ id: string; number: string; cuInvoiceNumber?: string; kraRelatedCuInvoiceNumber?: string; kraSigning?: KraSigningRecord | null }> {
   requireLiveApi("CU number");
   return apiRequest(`/api/documents/${type}/${docIdPathSegment(id)}/cu-number`, {
     method: "PUT",

@@ -1,11 +1,13 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { saveDocumentCuNumberApi } from "@/lib/api/documents";
+import { retryKraDocumentApi } from "@/lib/api/kra-integration";
 import type { KraSigningRecord } from "@/lib/kra/kra-signing";
 import { toast } from "sonner";
 import * as Icons from "lucide-react";
@@ -13,24 +15,192 @@ import * as Icons from "lucide-react";
 type CuDocType = "invoice" | "credit-note" | "debit-note";
 
 /**
- * Sage history was signed by the old control unit outside the ERP. Typing its CU number here makes the
- * document print with the CU number and KRA QR, like a document signed in the ERP.
+ * Sage history in the ERP.
+ * - Invoice: signed in Sage. Type its own CU number so it prints with the CU number and KRA QR.
+ * - Credit / debit note: type the ORIGINAL INVOICE's CU number, then sign the note with KRA against it;
+ *   KRA returns the note's own CU number and QR.
  */
-export function SageCuNumberCard({
-  typeKey,
-  documentId,
-  documentNumber,
-  kraSigning,
-  canEdit,
-  onSaved,
-}: {
+export function SageCuNumberCard(props: {
   typeKey: CuDocType;
   documentId: string;
   documentNumber?: string;
   kraSigning?: KraSigningRecord | null;
+  relatedCuInvoiceNumber?: string;
   canEdit: boolean;
-  onSaved: (kraSigning: KraSigningRecord | null | undefined) => void;
+  canSign: boolean;
+  onSaved: () => void;
 }) {
+  return props.typeKey === "invoice" ? <SageInvoiceCu {...props} /> : <SageNoteSign {...props} />;
+}
+
+function CuDetails({ kraSigning }: { kraSigning: KraSigningRecord }) {
+  return (
+    <dl className="grid gap-2">
+      <div>
+        <dt className="text-muted-foreground">CU invoice number</dt>
+        <dd className="font-mono">{kraSigning.cuInvoiceNumber}</dd>
+      </div>
+      {kraSigning.cuSerialNumber ? (
+        <div>
+          <dt className="text-muted-foreground">CU serial</dt>
+          <dd className="font-mono">{kraSigning.cuSerialNumber}</dd>
+        </div>
+      ) : null}
+      {kraSigning.verifyUrl ? (
+        <div>
+          <Link href={kraSigning.verifyUrl} target="_blank" rel="noopener noreferrer" className="text-primary underline-offset-4 hover:underline">
+            Verify on KRA
+          </Link>
+        </div>
+      ) : null}
+    </dl>
+  );
+}
+
+function SageNoteSign({
+  typeKey,
+  documentId,
+  documentNumber,
+  kraSigning,
+  relatedCuInvoiceNumber,
+  canEdit,
+  canSign,
+  onSaved,
+}: React.ComponentProps<typeof SageCuNumberCard>) {
+  const label = typeKey === "credit-note" ? "credit note" : "debit note";
+  const signed = kraSigning?.status === "signed" && Boolean(kraSigning.cuInvoiceNumber) && !kraSigning.cuEnteredAt;
+  const related = relatedCuInvoiceNumber?.trim() ?? "";
+  const [editing, setEditing] = React.useState(!related);
+  const [cu, setCu] = React.useState(related);
+  const [saving, setSaving] = React.useState(false);
+  const [signing, setSigning] = React.useState(false);
+
+  React.useEffect(() => {
+    setCu(relatedCuInvoiceNumber?.trim() ?? "");
+    setEditing(!relatedCuInvoiceNumber?.trim());
+  }, [relatedCuInvoiceNumber]);
+
+  const save = async () => {
+    if (!cu.trim()) return;
+    setSaving(true);
+    try {
+      await saveDocumentCuNumberApi(typeKey, documentId, { cuInvoiceNumber: cu });
+      toast.success(`Invoice CU number saved. Now sign ${documentNumber ?? `this ${label}`} with KRA.`);
+      setEditing(false);
+      onSaved();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "The CU number could not be saved.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const sign = async () => {
+    setSigning(true);
+    try {
+      const { kraSigning: next } = await retryKraDocumentApi(typeKey, documentId);
+      if (next.status === "signed") toast.success(`Signed with KRA. CU ${next.cuInvoiceNumber ?? ""}`.trim());
+      else if (next.status === "pending") toast.message("Sent to KRA. Refresh in a moment for the CU number.");
+      else toast.error(next.errorMessage || "KRA did not sign it.");
+      onSaved();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "KRA signing failed.");
+      onSaved();
+    } finally {
+      setSigning(false);
+    }
+  };
+
+  return (
+    <Card>
+      <CardHeader className="pb-3">
+        <CardTitle className="text-base flex items-center gap-2">
+          <Icons.QrCode className="h-4 w-4" />
+          Sign with KRA
+        </CardTitle>
+        <CardDescription>
+          {signed
+            ? `This ${label} is signed with KRA. It prints with its CU number and QR code.`
+            : `This ${label} came from Sage. Enter the CU number of the original invoice (from the Sage invoice copy), then sign it with KRA to get its own CU number and QR code.`}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3 text-sm">
+        {signed && kraSigning ? (
+          <>
+            <CuDetails kraSigning={kraSigning} />
+            {related ? <p className="text-xs text-muted-foreground">Signed against invoice CU {related}</p> : null}
+          </>
+        ) : (
+          <>
+            {related && !editing ? (
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-muted-foreground">Original invoice CU number</p>
+                  <p className="font-mono">{related}</p>
+                </div>
+                {canEdit ? (
+                  <Button size="sm" variant="ghost" onClick={() => setEditing(true)} disabled={signing}>
+                    Correct
+                  </Button>
+                ) : null}
+              </div>
+            ) : canEdit ? (
+              <form
+                className="grid max-w-md gap-3"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void save();
+                }}
+              >
+                <div className="grid gap-1.5">
+                  <Label htmlFor="sage-related-cu">Original invoice CU number</Label>
+                  <Input
+                    id="sage-related-cu"
+                    value={cu}
+                    onChange={(event) => setCu(event.target.value)}
+                    placeholder="e.g. 0040075960000274443"
+                    className="font-mono"
+                    inputMode="numeric"
+                    disabled={saving}
+                  />
+                </div>
+                <div className="flex gap-2">
+                  <Button type="submit" size="sm" disabled={saving || !cu.trim()}>
+                    {saving ? "Saving…" : "Save"}
+                  </Button>
+                  {related ? (
+                    <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={() => setEditing(false)}>
+                      Cancel
+                    </Button>
+                  ) : null}
+                </div>
+              </form>
+            ) : (
+              <p className="text-muted-foreground">No original invoice CU number yet.</p>
+            )}
+            {related && !editing ? (
+              canSign ? (
+                <Button size="sm" onClick={() => void sign()} disabled={signing}>
+                  {signing ? "Signing with KRA…" : `Sign ${label} with KRA`}
+                </Button>
+              ) : (
+                <p className="text-xs text-muted-foreground">Someone with finance access must sign it with KRA.</p>
+              )
+            ) : null}
+            {kraSigning?.status === "failed" && kraSigning.errorMessage ? (
+              <p className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{kraSigning.errorMessage}</p>
+            ) : null}
+            {kraSigning?.status === "pending" ? (
+              <p className="text-muted-foreground">Waiting for KRA. Refresh in a moment.</p>
+            ) : null}
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function SageInvoiceCu({ typeKey, documentId, documentNumber, kraSigning, canEdit, onSaved }: React.ComponentProps<typeof SageCuNumberCard>) {
   const current = kraSigning?.cuInvoiceNumber?.trim() ?? "";
   const typed = Boolean(kraSigning?.cuEnteredAt);
   // A number from ERP signing is final; a typed one may be corrected.
@@ -50,10 +220,10 @@ export function SageCuNumberCard({
     if (!cu.trim()) return;
     setSaving(true);
     try {
-      const result = await saveDocumentCuNumberApi(typeKey, documentId, { cuInvoiceNumber: cu, cuSerialNumber: serial });
-      toast.success(`CU number saved on ${documentNumber ?? "this document"}. It now prints with the KRA QR.`);
+      await saveDocumentCuNumberApi(typeKey, documentId, { cuInvoiceNumber: cu, cuSerialNumber: serial });
+      toast.success(`CU number saved on ${documentNumber ?? "this invoice"}. It now prints with the KRA QR.`);
       setEditing(false);
-      onSaved(result.kraSigning);
+      onSaved();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "The CU number could not be saved.");
     } finally {
@@ -69,24 +239,13 @@ export function SageCuNumberCard({
           Sage CU number
         </CardTitle>
         <CardDescription>
-          This document came from Sage and was signed there. Copy the CU details from the Sage copy so it prints with them and the KRA QR code.
+          This invoice came from Sage and was signed there. Copy its CU details from the Sage copy so it prints with them and the KRA QR code.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
-        {current && !editing ? (
+        {current && !editing && kraSigning ? (
           <div className="flex items-start justify-between gap-3">
-            <dl className="grid gap-2">
-              <div>
-                <dt className="text-muted-foreground">CU invoice number</dt>
-                <dd className="font-mono">{current}</dd>
-              </div>
-              {kraSigning?.cuSerialNumber ? (
-                <div>
-                  <dt className="text-muted-foreground">CU serial</dt>
-                  <dd className="font-mono">{kraSigning.cuSerialNumber}</dd>
-                </div>
-              ) : null}
-            </dl>
+            <CuDetails kraSigning={kraSigning} />
             {canEdit && !locked ? (
               <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
                 Correct

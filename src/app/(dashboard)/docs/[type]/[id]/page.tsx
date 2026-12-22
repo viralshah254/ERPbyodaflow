@@ -3084,7 +3084,9 @@ export default function DocViewPage() {
             documentId={id}
             documentNumber={document.number}
             kraSigning={document.kraSigning}
+            relatedCuInvoiceNumber={document.kraRelatedCuInvoiceNumber}
             canEdit={canWrite && !accountingOnly}
+            canSign={canWriteFinance && !accountingOnly}
             onSaved={() => refreshDocument(true)}
           />
         ) : null}

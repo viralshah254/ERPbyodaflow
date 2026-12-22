@@ -1,4 +1,5 @@
 import { apiRequest, requireLiveApi } from "@/lib/api/client";
+import { docIdPathSegment } from "@/lib/documents/doc-id-path";
 import type { IncotexSignableDocType, KraSigningRecord } from "@/lib/kra/kra-signing";
 
 export type KraConnectionKind = "incotex" | "etims_oscu" | "none";
@@ -84,7 +85,7 @@ export async function retryKraDocumentApi(
   documentId: string
 ): Promise<{ kraSigning: KraSigningRecord }> {
   return apiRequest<{ kraSigning: KraSigningRecord }>(
-    `/api/kra/retry/${encodeURIComponent(typeKey)}/${encodeURIComponent(documentId)}`,
+    `/api/kra/retry/${encodeURIComponent(typeKey)}/${docIdPathSegment(documentId)}`,
     { method: "POST" }
   );
 }

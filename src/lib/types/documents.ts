@@ -379,6 +379,8 @@ export type DocumentDetailRecord = {
   fiscalState?: string;
   fiscalAttemptId?: string;
   kraSigning?: KraSigningRecord | null;
+  /** Credit/debit note: original invoice CU number typed from the Sage copy (signing reference). */
+  kraRelatedCuInvoiceNumber?: string;
   /** FMCG sales document flow: separate status tracks and the next warehouse action. */
   salesFlow?: {
     mode: "classic" | "pick_pack_first" | "route_dispatch" | "joy_dispatch";
