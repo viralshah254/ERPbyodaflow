@@ -52,6 +52,7 @@ import { fetchPartiesApi } from "@/lib/api/parties";
 import { fetchProductsPageApi } from "@/lib/api/products";
 import { fetchProductPackagingWithBaseUomBatchApi } from "@/lib/api/product-master";
 import { nameWithSize, packBreakdown, packDefinitions } from "@/lib/products/pack-breakdown";
+import { lpoPickerQueries, rankForLpoLine } from "@/lib/products/lpo-line-picker";
 import type { ProductPackaging } from "@/lib/products/pricing-types";
 import type { PartyRow, ProductRow } from "@/lib/types/masters";
 
@@ -574,16 +575,33 @@ export function OdaflowQueueOrderSheet({
     }));
   }, []);
 
-  const loadProductOptions = React.useCallback(async (query: string): Promise<AsyncSearchableSelectOption[]> => {
-    const page = await fetchProductsPageApi({
-      search: query,
-      status: "ACTIVE",
-      sellable: true,
-      includeBarcodedRaw: true,
-      limit: 20,
-    });
-    return page.items.map((p: ProductRow) => toProductOption(p));
-  }, []);
+  /**
+   * Typed text is searched as typed. With nothing typed, the LPO wording is tried as written,
+   * then simplified (see lpo-line-picker.ts). Either way the line's size and JAR/POUCH come first.
+   */
+  const loadProductOptions = React.useCallback(
+    async (
+      typed: string,
+      line: { productName?: string; packSize?: string }
+    ): Promise<AsyncSearchableSelectOption[]> => {
+      const fromLine = typed ? [] : lpoPickerQueries(line.productName, line.packSize);
+      const queries = typed ? [typed] : fromLine.length ? fromLine : [""];
+      for (const search of queries) {
+        const page = await fetchProductsPageApi({
+          search,
+          status: "ACTIVE",
+          sellable: true,
+          includeBarcodedRaw: true,
+          limit: 60,
+        });
+        if (page.items.length || search === queries[queries.length - 1]) {
+          return rankForLpoLine(page.items as ProductRow[], line).map((p) => toProductOption(p));
+        }
+      }
+      return [];
+    },
+    []
+  );
 
   function checkCustomerMapping(option: AsyncSearchableSelectOption | null) {
     // An ERP customer that is already linked is the customer for this order.
@@ -985,10 +1003,7 @@ export function OdaflowQueueOrderSheet({
                           }}
                           onOptionSelect={(opt) => void checkProductMapping(line.index, opt)}
                           loadOptions={(query) =>
-                            loadProductOptions(
-                              query.trim() ||
-                                [line.productName, line.packSize].filter(Boolean).join(" ")
-                            )
+                            loadProductOptions(query.trim(), line)
                           }
                           minSearchLength={0}
                           searchDebounceMs={200}
@@ -1102,7 +1117,7 @@ export function OdaflowQueueOrderSheet({
                               )
                             )
                           }
-                          loadOptions={loadProductOptions}
+                          loadOptions={(query) => loadProductOptions(query.trim(), {})}
                           minSearchLength={0}
                           searchDebounceMs={200}
                           placeholder="Select product"
