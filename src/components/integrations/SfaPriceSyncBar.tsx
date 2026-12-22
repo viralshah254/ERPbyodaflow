@@ -76,7 +76,7 @@ export function SfaPriceSyncBar({ canWrite = true }: { canWrite?: boolean }) {
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/30 px-4 py-3">
       <div className="min-w-0 space-y-0.5 text-sm">
         <p className="font-medium text-foreground">
-          SFA prices {tagName ? <>come from <span className="font-semibold">{tagName}</span></> : "have no price tag yet"}
+          SFA prices {tagName ? <>come from <span className="font-semibold">{tagName}</span> (the Default tag)</> : "need a Default price tag"}
         </p>
         <p className="text-xs text-muted-foreground">
           {running ? (
