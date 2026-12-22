@@ -27,20 +27,43 @@ function nairobiToday() {
   return new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 10);
 }
 
+/** Why a date range cannot be run, or "" when it can. The server reads at most 366 days. */
+function rangeError({ dateFrom, dateTo }: { dateFrom: string; dateTo: string }) {
+  const valid = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= "2000-01-01" && !Number.isNaN(Date.parse(d));
+  if (!valid(dateFrom) || !valid(dateTo)) return "Enter both dates in full.";
+  if (dateFrom > dateTo) return "From must be on or before To.";
+  if ((Date.parse(dateTo) - Date.parse(dateFrom)) / 86_400_000 + 1 > 366) return "Choose a range of a year or less.";
+  return "";
+}
+
 export default function VatSummaryReportPage() {
   const [summary, setSummary] = React.useState<Awaited<ReturnType<typeof fetchVatSummaryApi>> | null>(null);
   // A VAT return covers one month, and reading all time at once is more than the server can hold.
   const [range, setRange] = React.useState(() => ({ dateFrom: `${nairobiToday().slice(0, 8)}01`, dateTo: nairobiToday() }));
+  // The inputs edit a draft; the report reloads only when Apply is pressed.
+  const [draft, setDraft] = React.useState(range);
   const [loadError, setLoadError] = React.useState("");
+  const [loading, setLoading] = React.useState(false);
 
   React.useEffect(() => {
     let current = true;
     setLoadError("");
+    setLoading(true);
+    setSummary(null);
     fetchVatSummaryApi(range)
       .then((result) => { if (current) setSummary(result); })
-      .catch((error) => { if (current) setLoadError((error as Error).message || "Failed to load VAT summary."); });
+      .catch((error) => { if (current) setLoadError((error as Error).message || "Failed to load VAT summary."); })
+      .finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
   }, [range]);
+
+  const draftError = rangeError(draft);
+  const draftChanged = draft.dateFrom !== range.dateFrom || draft.dateTo !== range.dateTo;
+  const apply = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (draftError) return;
+    setRange({ ...draft });
+  };
 
   return (
     <PageShell>
@@ -76,11 +99,16 @@ export default function VatSummaryReportPage() {
         }
       />
       <div className="p-6">
-        <div className="mb-5 flex flex-wrap items-end gap-3">
-          <div className="space-y-1"><Label htmlFor="vat-from">From</Label><Input id="vat-from" type="date" value={range.dateFrom} max={range.dateTo} onChange={(e) => e.target.value && setRange((r) => ({ ...r, dateFrom: e.target.value }))} /></div>
-          <div className="space-y-1"><Label htmlFor="vat-to">To</Label><Input id="vat-to" type="date" value={range.dateTo} min={range.dateFrom} onChange={(e) => e.target.value && setRange((r) => ({ ...r, dateTo: e.target.value }))} /></div>
-          <p className="pb-2 text-xs text-muted-foreground">Up to a year at a time.</p>
-        </div>
+        <form onSubmit={apply} className="mb-5 flex flex-wrap items-end gap-3">
+          <div className="space-y-1"><Label htmlFor="vat-from">From</Label><Input id="vat-from" type="date" value={draft.dateFrom} max={draft.dateTo || undefined} onChange={(e) => setDraft((r) => ({ ...r, dateFrom: e.target.value }))} /></div>
+          <div className="space-y-1"><Label htmlFor="vat-to">To</Label><Input id="vat-to" type="date" value={draft.dateTo} min={draft.dateFrom || undefined} onChange={(e) => setDraft((r) => ({ ...r, dateTo: e.target.value }))} /></div>
+          <Button type="submit" size="sm" disabled={Boolean(draftError) || loading || !draftChanged}>
+            {loading ? <Icons.Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Icons.Filter className="mr-2 h-4 w-4" />}
+            {loading ? "Loading…" : "Apply"}
+          </Button>
+          <p className={`pb-2 text-xs ${draftError ? "text-destructive" : "text-muted-foreground"}`}>{draftError || "Up to a year at a time."}</p>
+        </form>
+        {loading && !summary && <p className="mb-4 text-sm text-muted-foreground">Loading VAT for {range.dateFrom} to {range.dateTo}…</p>}
         {loadError && <p role="alert" className="mb-4 rounded-md border border-destructive p-4 text-destructive">{loadError}</p>}
         {summary && <div className="mb-5 grid gap-3 sm:grid-cols-2"><div className="rounded-xl border bg-muted/20 p-4"><p className="text-xs text-muted-foreground">Non-recoverable VAT retained in costs</p><p className="mt-1 font-semibold">{formatMoney(summary.nonrecoverableVat ?? 0, "KES")}</p></div><div className={`rounded-xl border p-4 ${(summary.unconfirmedInputVat ?? 0) !== 0 ? "border-amber-500/40 bg-amber-500/5" : "bg-muted/20"}`}><p className="text-xs text-muted-foreground">Unconfirmed input VAT · excluded from the claim</p><p className="mt-1 font-semibold">{formatMoney(summary.unconfirmedInputVat ?? 0, "KES")}</p><Link className="mt-2 inline-block text-xs text-primary underline" href="/finance/input-vat">Review input VAT evidence</Link></div></div>}
         <Card>
