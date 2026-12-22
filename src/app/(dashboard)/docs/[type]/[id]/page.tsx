@@ -2265,19 +2265,6 @@ export default function DocViewPage() {
             }
           />
         ) : null}
-        {(type === "invoice" || type === "credit-note" || type === "debit-note") &&
-        !loading &&
-        document?.externalSource === "sage-evolution" &&
-        String(document.status ?? "").toUpperCase() === "POSTED" ? (
-          <SageCuNumberCard
-            typeKey={type}
-            documentId={id}
-            documentNumber={document.number}
-            kraSigning={document.kraSigning}
-            canEdit={canWrite && !accountingOnly}
-            onSaved={() => refreshDocument(true)}
-          />
-        ) : null}
     </>
   );
 
@@ -3086,6 +3073,19 @@ export default function DocViewPage() {
           <FmcgPackagingConversionBlocker
             missingLines={packagingMissingLines}
             className="mt-4"
+          />
+        ) : null}
+        {(type === "invoice" || type === "credit-note" || type === "debit-note") &&
+        !loading &&
+        document?.externalSource === "sage-evolution" &&
+        String(document.status ?? "").toUpperCase() === "POSTED" ? (
+          <SageCuNumberCard
+            typeKey={type}
+            documentId={id}
+            documentNumber={document.number}
+            kraSigning={document.kraSigning}
+            canEdit={canWrite && !accountingOnly}
+            onSaved={() => refreshDocument(true)}
           />
         ) : null}
         {!compactDocument && documentContext}
