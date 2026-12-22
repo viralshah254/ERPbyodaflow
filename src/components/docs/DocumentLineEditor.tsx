@@ -1718,6 +1718,23 @@ export function DocumentLineEditor({
     return `${Math.min(11, Math.max(6, longest * 0.55 + 1.75)).toFixed(2)}rem`;
   }, [displayedLines, products]);
 
+  /** Price-tag discount on a line. Orders synced from SFA carry net prices with no line discount, so fall back to the tag's percent unless the price was typed by hand. */
+  const lineTagDiscount = (l: DocumentLine): number => {
+    if (useCostPricing) return 0;
+    const d = l.discount ?? (manualPriceLineIdsRef.current.has(l.id) ? 0 : fmcgCatalogByProductId?.[l.productId]?.discountPercent ?? 0);
+    return Number.isFinite(d) && d > 0 && d < 100 ? d : 0;
+  };
+  /** Price before the tag discount, as on the price tag (Sell incl). Uses the catalog price when it matches the line's net price. */
+  const lineGrossPrice = (l: DocumentLine, disc: number): number => {
+    if (disc <= 0) return l.price;
+    const derived = Math.round((l.price / (1 - disc / 100)) * 100) / 100;
+    const item = fmcgCatalogByProductId?.[l.productId];
+    const catalog = item?.packPrices?.find((row) => row.uom === l.uom)?.unitPrice ?? item?.pricePerPiece;
+    if (catalog != null && catalog > 0 && Math.abs(catalog * (1 - disc / 100) - l.price) <= Math.max(0.05, l.price * 0.01)) return catalog;
+    return derived;
+  };
+  const showDiscountColumn = !useCostPricing && displayedLines.some((l) => lineTagDiscount(l) > 0);
+
   const receivedMatchCount = React.useMemo(() => {
     if (!pagedReceiving || pagedView !== "received") return 0;
     const query = pagedSearch.toLowerCase();
@@ -2318,6 +2335,7 @@ export function DocumentLineEditor({
                   <th className="w-[6rem] px-2 py-2 font-medium">UOM</th>
                   {showLineTaxColumn ? <th className="w-[11rem] px-2 py-2 font-medium">Tax</th> : null}
                   <th className="w-[7rem] px-2 py-2 font-medium">{useCostPricing ? "Cost" : "Price"}</th>
+                  {showDiscountColumn ? <th className="w-[5rem] px-2 py-2 font-medium">Discount</th> : null}
                   <th className="w-[7.25rem] px-2 py-2 font-medium">Total</th>
                   <th className="w-10 px-1 py-2" />
                 </tr>
@@ -2335,13 +2353,10 @@ export function DocumentLineEditor({
             const expanded = Boolean(expandedLineIds[l.id]);
             const taxRateLabel = taxCode ? `${taxCode.rate}%` : null;
             const itemId = (product ? displayItemCode(product) : l.sku) || l.sku;
-            const colSpan = (lineColumnLabels ? 8 : 7) + (showLineTaxColumn ? 1 : 0);
+            const colSpan = (lineColumnLabels ? 8 : 7) + (showLineTaxColumn ? 1 : 0) + (showDiscountColumn ? 1 : 0);
             const stockShort = stockShortByProductId?.[l.productId];
             const rowFocused = focusedLineId === l.id;
-            // Orders synced from SFA carry net prices but no line discount: fall back to the price tag's percent.
-            const priceTagDiscount =
-              l.discount ??
-              (manualPriceLineIdsRef.current.has(l.id) ? 0 : fmcgCatalogByProductId?.[l.productId]?.discountPercent ?? 0);
+            const priceTagDiscount = lineTagDiscount(l);
             return (
               <React.Fragment key={l.id}>
               <tr
@@ -2483,19 +2498,19 @@ export function DocumentLineEditor({
                         onKeyDown={(event) => onFieldKeyDown(event, l.id, "price")}
                       />
                     ) : (
-                      <>
-                        <span className="block truncate text-sm tabular-nums">{formatMoney(l.price, currency)}</span>
-                        {priceTagDiscount > 0 ? (
-                          <span
-                            className="mt-0.5 inline-flex rounded bg-emerald-600/10 px-1 text-[11px] font-semibold tabular-nums text-emerald-700 dark:text-emerald-400"
-                            title={`Price is net of a ${priceTagDiscount}% price-tag discount`}
-                          >
-                            −{priceTagDiscount}%
-                          </span>
-                        ) : null}
-                      </>
+                      <span
+                        className="block truncate text-sm tabular-nums"
+                        title={priceTagDiscount > 0 ? `Net after ${priceTagDiscount}% discount: ${formatMoney(l.price, currency)}` : undefined}
+                      >
+                        {formatMoney(lineGrossPrice(l, priceTagDiscount), currency)}
+                      </span>
                     )}
                   </td>
+                  {showDiscountColumn ? (
+                    <td className="px-2 py-2 text-sm tabular-nums">
+                      {priceTagDiscount > 0 ? `${priceTagDiscount}%` : <span className="text-muted-foreground">—</span>}
+                    </td>
+                  ) : null}
                   <td className="px-2 py-2" data-sort-value={l.amount}>
                     <span className="block truncate text-sm font-medium tabular-nums">
                       {formatMoney(l.amount, currency)}

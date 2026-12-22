@@ -369,7 +369,9 @@ it("uses the newly selected customer's discount rather than the old document's d
   expect(await screen.findByLabelText("Quantity for Queen cakes")).toHaveValue("2");
   view.rerender(<Harness initial={initial} queenPrice={100} discount={10} revision={1} />);
   const row = () => within(screen.getByText("Queen cakes").closest("tr")!);
-  await waitFor(() => expect(row().getByText("KES 90.00")).toBeInTheDocument());
+  // Price shows the price-tag price; the discount sits in its own column; total is net.
+  await waitFor(() => expect(row().getByText("10%")).toBeInTheDocument());
+  expect(row().getByText("KES 100.00")).toBeInTheDocument();
   expect(row().getByText("KES 180.00")).toBeInTheDocument();
 });
 
