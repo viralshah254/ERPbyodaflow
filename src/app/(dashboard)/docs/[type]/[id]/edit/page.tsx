@@ -19,6 +19,7 @@ import { OdaflowSourceCard } from "@/components/integrations/OdaflowSourceCard";
 import { odaflowSourceFromDetail } from "@/lib/odaflow/sales-order-source";
 import { useCanWriteDocType, useSessionReady } from "@/lib/rbac/use-write-guard";
 import { useAuthStore } from "@/stores/auth-store";
+import { useUIStore } from "@/stores/ui-store";
 import { usesInlineQuantitySheet } from "@/lib/docs/inline-quantity-sheet";
 import { isBakeryTemplate } from "@/config/industry";
 import { useOrgContextStore } from "@/stores/orgContextStore";
@@ -44,6 +45,15 @@ export default function DocEditPage() {
     bakery: isBakeryTemplate(templateId),
   });
   const sessionReady = useSessionReady();
+
+  // Customer order edit: fold the left sidebar to its icon rail for more room; restore it on leave.
+  const setSidebarCollapsed = useUIStore((state) => state.setSidebarCollapsed);
+  React.useEffect(() => {
+    if (type !== "sales-order") return;
+    const wasCollapsed = useUIStore.getState().sidebarCollapsed;
+    setSidebarCollapsed(true);
+    return () => setSidebarCollapsed(wasCollapsed);
+  }, [type, setSidebarCollapsed]);
 
   const [loading, setLoading] = React.useState(true);
   const [document, setDocument] = React.useState<DocumentDetailRecord | null>(null);
