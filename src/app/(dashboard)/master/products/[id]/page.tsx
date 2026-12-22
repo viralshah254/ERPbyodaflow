@@ -103,6 +103,7 @@ import { isItemRole, itemRoleLabel, productKeepsOwnRecipe, type ItemRole } from 
 import { ProductRecipesPanel } from "@/components/manufacturing/ProductRecipesPanel";
 import { productionTerms } from "@/lib/manufacturing/production-language";
 import { isFmcgOrg } from "@/lib/fmcg/sfa-customer";
+import { isSystemBarcode } from "@/lib/products/system-barcode";
 import { useErpSfaEnrollment } from "@/lib/integrations/use-erp-sfa-enrollment";
 import { SfaProductConnectionCard } from "@/components/integrations/SfaProductConnectSheet";
 import {
@@ -994,6 +995,12 @@ export default function ProductDetailPage() {
                           }
                         }}
                       />
+                      {isSystemBarcode(barcodeDraft) ? (
+                        <p className="mt-1 text-xs text-amber-700 dark:text-amber-400">
+                          System code, not a real barcode. It lets SFA list this product. Type the
+                          printed barcode here when you have it.
+                        </p>
+                      ) : null}
                     </div>
                     <span className="text-muted-foreground align-top pt-1.5">Name</span>
                     <div className="min-w-0">

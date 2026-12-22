@@ -64,6 +64,7 @@ import { useOrgContextStore } from "@/stores/orgContextStore";
 import { FmcgPriceTagsWorkspace } from "@/components/pricing/FmcgPriceTagsWorkspace";
 import { PriceTagSheetActions } from "@/components/pricing/PriceTagSheetActions";
 import { useErpSfaEnrollment } from "@/lib/integrations/use-erp-sfa-enrollment";
+import { SfaPriceSyncBar } from "@/components/integrations/SfaPriceSyncBar";
 import { SfaCatalogSyncAlertBanner } from "@/components/integrations/SfaCatalogSyncAlertBanner";
 
 const CHANNELS = ["Retail", "Wholesale", "Distributor", "ModernTrade", "Export"];
@@ -276,6 +277,7 @@ function PriceListsContent() {
         {fmcgOrg && sfaEnrolled ? (
           <SfaCatalogSyncAlertBanner pending={sfaEnrollment?.catalogSyncPending} />
         ) : null}
+        {fmcgOrg && sfaEnrolled ? <SfaPriceSyncBar /> : null}
         {!seafoodOrg ? (
           <FmcgPriceTagsWorkspace
             lists={lists}

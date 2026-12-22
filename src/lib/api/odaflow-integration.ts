@@ -548,6 +548,34 @@ export type SfaSyncSettings = {
   defaultCatalogs: Array<"general_trade" | "modern_trade">;
 };
 
+export type SfaPriceSyncState = {
+  status: "idle" | "running" | "done" | "failed";
+  priceListId?: string;
+  priceListName?: string;
+  startedAt?: string;
+  finishedAt?: string;
+  productsUpdated?: number;
+  updated?: { gt: number; mt: number };
+  skipped?: Array<{ reason: string; count: number }>;
+  error?: string;
+  /** The tag SFA prices come from. */
+  sfaPriceTag: { id: string; name: string } | null;
+};
+
+export async function fetchSfaPriceSyncApi(): Promise<SfaPriceSyncState> {
+  requireLiveApi("SFA price sync");
+  return apiRequest<SfaPriceSyncState>("/api/integrations/odaflow/products/price-sync");
+}
+
+/** Overwrite SFA GT and MT prices with the SFA price tag. Runs in the background. */
+export async function startSfaPriceSyncApi(): Promise<SfaPriceSyncState> {
+  requireLiveApi("SFA price sync");
+  return apiRequest<SfaPriceSyncState>("/api/integrations/odaflow/products/price-sync", {
+    method: "POST",
+    body: {},
+  });
+}
+
 export async function fetchSfaSyncSettingsApi(): Promise<SfaSyncSettings> {
   requireLiveApi("SFA sync settings");
   return apiRequest<SfaSyncSettings>("/api/integrations/odaflow/products/sync-settings");
