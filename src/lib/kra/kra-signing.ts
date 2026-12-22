@@ -14,6 +14,8 @@ export type KraSigningRecord = {
   errorMessage?: string;
   retryCount?: number;
   incotexEndpoint?: string;
+  /** Set when the CU number was typed from a printed copy (Sage history), not returned by signing. */
+  cuEnteredAt?: string;
 };
 
 export function isEtimsOscuSigning(kraSigning?: KraSigningRecord | null): boolean {

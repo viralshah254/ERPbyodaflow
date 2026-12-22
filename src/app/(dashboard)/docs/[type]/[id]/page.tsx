@@ -119,6 +119,7 @@ import { fetchPickPackTasks, fetchPutawayTasks } from "@/lib/api/warehouse-execu
 import { WarehouseProductPicker } from "@/components/warehouse/warehouse-product-picker";
 import { toast } from "sonner";
 import { InvoiceCuNumberField } from "@/components/docs/InvoiceCuNumberField";
+import { SageCuNumberCard } from "@/components/kra/SageCuNumberCard";
 import * as Icons from "lucide-react";
 import { downloadProgressLabel } from "@/lib/api/client";
 import SignatureCanvas from "react-signature-canvas";
@@ -2262,6 +2263,19 @@ export default function DocViewPage() {
             onUpdated={(kraSigning) =>
               setDocument((prev) => (prev ? { ...prev, kraSigning } : prev))
             }
+          />
+        ) : null}
+        {(type === "invoice" || type === "credit-note" || type === "debit-note") &&
+        !loading &&
+        document?.externalSource === "sage-evolution" &&
+        String(document.status ?? "").toUpperCase() === "POSTED" ? (
+          <SageCuNumberCard
+            typeKey={type}
+            documentId={id}
+            documentNumber={document.number}
+            kraSigning={document.kraSigning}
+            canEdit={canWrite && !accountingOnly}
+            onSaved={() => refreshDocument(true)}
           />
         ) : null}
     </>

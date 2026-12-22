@@ -1371,10 +1371,22 @@ export function exportDocumentListApi(
 
 /** Saves the KRA CU number of a posted invoice that has none, typed from the printed copy. */
 export async function saveInvoiceCuNumberApi(invoiceId: string, cuInvoiceNumber: string): Promise<{ id: string; number: string; cuInvoiceNumber: string }> {
-  requireLiveApi("Invoice CU number");
-  return apiRequest(`/api/documents/invoice/${encodeURIComponent(invoiceId)}/cu-number`, {
+  return saveDocumentCuNumberApi("invoice", invoiceId, { cuInvoiceNumber });
+}
+
+/**
+ * Saves the KRA CU number (and optional CU serial) of a posted document signed outside the ERP.
+ * On Sage history the document then prints its CU number and KRA QR.
+ */
+export async function saveDocumentCuNumberApi(
+  type: "invoice" | "credit-note" | "debit-note",
+  id: string,
+  values: { cuInvoiceNumber: string; cuSerialNumber?: string }
+): Promise<{ id: string; number: string; cuInvoiceNumber: string; kraSigning?: KraSigningRecord | null }> {
+  requireLiveApi("CU number");
+  return apiRequest(`/api/documents/${type}/${docIdPathSegment(id)}/cu-number`, {
     method: "PUT",
-    body: { cuInvoiceNumber },
+    body: { cuInvoiceNumber: values.cuInvoiceNumber, ...(values.cuSerialNumber?.trim() ? { cuSerialNumber: values.cuSerialNumber.trim() } : {}) },
   });
 }
 
