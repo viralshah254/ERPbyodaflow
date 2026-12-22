@@ -19,6 +19,8 @@ export type OdaflowQueueOrderDraft = {
   deliveryAddress: string;
   extraLines: QueueDraftExtraLine[];
   replacedProductLines: Record<string, string>;
+  /** Ship-to picked on the sheet, for that customer. */
+  shipTo?: { partyId: string; option: QueueDraftOption } | null;
 };
 
 function draftKey(queueId: string): string {
@@ -71,6 +73,10 @@ export function readOdaflowQueueOrderDraft(queueId: string): OdaflowQueueOrderDr
       deliveryAddress: typeof parsed.deliveryAddress === "string" ? parsed.deliveryAddress : "",
       extraLines,
       replacedProductLines,
+      shipTo:
+        parsed.shipTo && typeof parsed.shipTo.partyId === "string" && isOption(parsed.shipTo.option)
+          ? { partyId: parsed.shipTo.partyId, option: parsed.shipTo.option }
+          : null,
     };
   } catch {
     return null;

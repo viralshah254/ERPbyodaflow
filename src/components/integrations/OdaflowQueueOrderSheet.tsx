@@ -26,6 +26,10 @@ import { cn } from "@/lib/utils";
 import { CAPS_ON_PRODUCT_CLASS } from "@/lib/org/product-text";
 import { OdaflowMappingConflictDialog } from "@/components/integrations/OdaflowMappingConflictDialog";
 import {
+  OdaflowQueueShipToSelect,
+  QUEUE_SHIP_TO_CUSTOMER_ADDRESS,
+} from "@/components/integrations/OdaflowQueueShipToSelect";
+import {
   createSalesOrderFromQueueItem,
   fetchOdaflowQueueItem,
   ignoreQueueItem,
@@ -308,6 +312,10 @@ export function OdaflowQueueOrderSheet({
   const [linePacking, setLinePacking] = React.useState<Record<number, string>>({});
   const [saveMappings, setSaveMappings] = React.useState(true);
   const [deliveryDraft, setDeliveryDraft] = React.useState("");
+  /** Ship-to branch picked for this customer; null keeps what Odaflow sent. */
+  const [shipTo, setShipTo] = React.useState<{ partyId: string; option: AsyncSearchableSelectOption } | null>(null);
+  /** A branch picked for another customer does not apply once the customer changes. */
+  const shipToForCustomer = shipTo && shipTo.partyId === erpPartyId ? shipTo : null;
   const [mappingConflict, setMappingConflict] = React.useState<MappingConflictState | null>(null);
   /** Product line → ERP product id the user confirmed via "Change mapping anyway". */
   const [replacedProductLines, setReplacedProductLines] = React.useState<Record<number, string>>({});
@@ -388,6 +396,15 @@ export function OdaflowQueueOrderSheet({
         deliveryAddress: data.order?.deliveryAddress ?? raw.deliveryAddress,
       });
       setDeliveryDraft(draft ? draft.deliveryAddress : suggestedAddress);
+      setShipTo(
+        draft?.shipTo ??
+          (data.order?.erpPartyId && data.order.erpPartySiteId
+            ? {
+                partyId: data.order.erpPartyId,
+                option: { id: data.order.erpPartySiteId, label: data.order.erpPartySiteName ?? "Saved branch" },
+              }
+            : null)
+      );
       if (data.order) {
         const draftCustomer = initialCustomerId ? null : draft?.customer;
         const customerId = initialCustomerId ?? draftCustomer?.id ?? data.order.erpPartyId;
@@ -534,6 +551,9 @@ export function OdaflowQueueOrderSheet({
         Object.entries(linePacking).map(([index, packing]) => [index, packingValue(packing)])
       ),
       deliveryAddress: deliveryDraft,
+      shipTo: shipTo
+        ? { partyId: shipTo.partyId, option: { id: shipTo.option.id, label: shipTo.option.label, description: shipTo.option.description } }
+        : null,
       extraLines,
       replacedProductLines: Object.fromEntries(
         Object.entries(replacedProductLines).map(([index, productId]) => [index, productId])
@@ -548,6 +568,7 @@ export function OdaflowQueueOrderSheet({
     lineQty,
     linePacking,
     deliveryDraft,
+    shipTo,
     extraLines,
     replacedProductLines,
   ]);
@@ -700,6 +721,12 @@ export function OdaflowQueueOrderSheet({
             ? Object.keys(replacedProductLines).map(Number)
             : undefined,
         deliveryAddress: deliveryDraft.trim(),
+        ...(shipToForCustomer
+          ? {
+              erpPartySiteId:
+                shipToForCustomer.option.id === QUEUE_SHIP_TO_CUSTOMER_ADDRESS ? null : shipToForCustomer.option.id,
+            }
+          : {}),
         extraLines: extraLines
           .filter((line) => line.product?.id)
           .map((line) => ({
@@ -877,6 +904,23 @@ export function OdaflowQueueOrderSheet({
                   onCreateNew={goCreateCustomer}
                   createNewLabel="Add new customer"
                 />
+                <div className="space-y-2 pt-2">
+                  <Label htmlFor="odaflow-ship-to">Ship to (branch)</Label>
+                  <p className="text-xs text-muted-foreground">
+                    {order.branchName
+                      ? `Odaflow sent branch “${order.branchName}”. Pick the ERP branch the goods go to, or the customer address.`
+                      : "Pick the branch / shipping address the goods go to. Leave empty to use what Odaflow sent."}
+                  </p>
+                  <OdaflowQueueShipToSelect
+                    partyId={erpPartyId}
+                    value={shipToForCustomer?.option ?? null}
+                    disabled={submitting}
+                    onPick={(option, deliveryText) => {
+                      setShipTo(option && erpPartyId ? { partyId: erpPartyId, option } : null);
+                      if (option && deliveryText) setDeliveryDraft(deliveryText);
+                    }}
+                  />
+                </div>
                 <div className="space-y-2 pt-2">
                   <Label htmlFor="odaflow-delivery-address">Delivery address</Label>
                   <p className="text-xs text-muted-foreground">

@@ -131,6 +131,9 @@ export interface OdaflowQueueOrderPreview {
   customerNeedsMatch: boolean;
   erpPartyId?: string;
   erpPartyName?: string;
+  /** Ship-to branch already chosen for this order (ERP party site). */
+  erpPartySiteId?: string;
+  erpPartySiteName?: string;
   matchedLineCount: number;
   totalLineCount: number;
   lines: OdaflowQueueOrderLinePreview[];
@@ -254,6 +257,8 @@ export async function createSalesOrderFromQueueItem(
     /** Line indexes where the user confirmed overriding an existing SFA product link. */
     replaceProductMappingLines?: number[];
     deliveryAddress?: string;
+    /** Ship-to branch picked here. null: the customer address, no branch. Leave out to keep Odaflow's. */
+    erpPartySiteId?: string | null;
     extraLines?: Array<{ erpProductId: string; qty: number; packing?: string }>;
   }
 ): Promise<{ success: true; erpDocumentId: string; action: string }> {
