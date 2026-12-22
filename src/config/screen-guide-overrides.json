@@ -1,4 +1,14 @@
 {
+  "/warehouse/transporter-charges": {
+    "title": "Transporter charges",
+    "summary": "Each delivery sent with an external transporter, such as NTL or Senga, with its waybill and cost. Match them to the transporter's bill when it arrives.",
+    "tasks": [
+      "On Dispatch, choose Transporter and type each delivery note's waybill and cost before VAT.",
+      "Fill in a missing waybill or cost by typing in the row; it saves when you leave the box.",
+      "Match suggested bills in one go when the bill names the waybill or invoice, after checking the amounts.",
+      "Select deliveries from one transporter and choose Match to a bill for a bill that covers several."
+    ]
+  },
   "/ap/payments/pay": {
     "title": "Pay suppliers",
     "summary": "Record supplier payments in one sitting. Each supplier becomes its own payment, and nothing is posted until you press Post.",

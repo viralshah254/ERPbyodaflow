@@ -267,6 +267,15 @@ export const NAV_SECTIONS_CONFIG: NavSectionConfig[] = [
         requiresTemplates: [...FMCG_SELLING_TEMPLATE_IDS],
       },
       {
+        key: "warehouse-transporter-charges",
+        label: "Transporter charges",
+        href: "/warehouse/transporter-charges",
+        icon: "Receipt",
+        moduleKey: "inventory",
+        requiresPermissions: ["inventory.write", "purchasing.bills.read"],
+        requiresTemplates: [...FMCG_SELLING_TEMPLATE_IDS],
+      },
+      {
         key: "warehouse-customer-returns",
         label: "Customer returns",
         href: "/warehouse/customer-returns",
@@ -447,6 +456,7 @@ export const NAV_SECTIONS_CONFIG: NavSectionConfig[] = [
     items: [
       { key: "purchasing-grn-fmcg", label: "Goods Receipt (GRN)", href: "/inventory/receipts", icon: "PackageCheck", moduleKey: "purchasing", termKey: "goodsReceipt", requiresPermissions: ["purchasing.grn.read"], requiresTemplates: [...FMCG_SELLING_TEMPLATE_IDS] },
       { key: "purchasing-supplier-invoices-fmcg", label: "Supplier Invoices (AP)", href: "/ap/bills", icon: "FileText", moduleKey: "purchasing", requiresPermissions: ["purchasing.bills.read"], requiresTemplates: [...FMCG_SELLING_TEMPLATE_IDS] },
+      { key: "purchasing-transporter-charges", label: "Transporter charges", href: "/warehouse/transporter-charges", icon: "Truck", moduleKey: "purchasing", requiresPermissions: ["purchasing.bills.read"], requiresTemplates: [...FMCG_SELLING_TEMPLATE_IDS] },
       { key: "purchasing-requests", label: "Purchase Requests", href: "/purchasing/requests", icon: "ClipboardList", moduleKey: "purchasing", requiresPermissions: ["purchase.read", "purchasing.orders.read"] },
       { key: "purchasing-orders", label: "Purchase Orders", href: "/purchasing/orders", icon: "FileText", moduleKey: "purchasing", termKey: "purchaseOrder", requiresPermissions: ["purchase.read", "purchasing.orders.read"] },
       { key: "purchasing-guided-sourcing-flow", label: "Guided Sourcing Flow", href: "/purchasing/sourcing-flow", icon: "Workflow", moduleKey: "purchasing", requiresPermissions: ["purchase.read", "purchasing.orders.read"] },

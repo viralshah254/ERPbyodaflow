@@ -5769,6 +5769,23 @@
     "hints": []
   },
   {
+    "route": "/warehouse/transporter-charges",
+    "title": "Transporter charges",
+    "description": "What each external transporter is owed per delivery, with its waybill. Match the charges to the transporter's bill.",
+    "sections": [
+      {
+        "title": "To match",
+        "description": "Deliveries sent with a transporter that are not on a bill yet. Fill in a missing waybill or cost here."
+      },
+      {
+        "title": "Matched",
+        "description": "Deliveries already matched to the transporter's bill."
+      }
+    ],
+    "fields": [],
+    "hints": []
+  },
+  {
     "route": "/warehouse/transfers",
     "title": "Transfers",
     "description": "Inter-warehouse transfers",

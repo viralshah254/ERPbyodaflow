@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Plus } from "lucide-react";
+import { Building2, Plus, Truck, Users } from "lucide-react";
 import { PageShell, LIST_PAGE_BODY_PAGINATED_CLASS, LIST_PAGE_SHELL_CLASS } from "@/components/layout/page-shell";
 import { PageHeader } from "@/components/layout/page-header";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,11 @@ import { fetchSalesDocumentFlowApi, isRouteDispatchMode } from "@/lib/api/sales-
 import { useCanWriteInventory } from "@/lib/rbac/use-write-guard";
 import { toast } from "sonner";
 import { SearchableSelect } from "@/components/ui/searchable-select";
+import { AsyncSearchableSelect, type AsyncSearchableSelectOption } from "@/components/ui/async-searchable-select";
+import { FormattedDecimalInput } from "@/components/ui/formatted-decimal-input";
+import { fetchPartiesPageApi } from "@/lib/api/parties";
+import { formatMoney } from "@/lib/money";
+import { cn } from "@/lib/utils";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 
 function suggestFleetCode(vehicles: DistributionVehicleRow[]): string {
@@ -75,6 +80,32 @@ function loadSummary(rows: WarehousePickPackRow[]): string {
     parts.push(`${formatQty(qty)} ${unit.toLowerCase()}`);
   }
   return parts.join(" · ");
+}
+
+type DispatchMode = "LEASED" | "TRANSPORTER" | "SPOT_HIRE";
+
+const MODE_OPTIONS: Array<{ id: DispatchMode; label: string; hint: string; icon: typeof Truck }> = [
+  { id: "LEASED", label: "Own fleet", hint: "One of our vehicles takes this load.", icon: Truck },
+  {
+    id: "TRANSPORTER",
+    label: "Transporter",
+    hint: "A supplier such as NTL or Senga carries it. Each note gets its own waybill and cost, matched to their bill later.",
+    icon: Building2,
+  },
+  { id: "SPOT_HIRE", label: "Hired truck", hint: "A one-off truck or driver that is not a supplier.", icon: Users },
+];
+
+type Freight = { waybill: string; cost: string };
+
+function parseCost(raw: string | undefined): number | undefined {
+  const n = Number(String(raw ?? "").replace(/,/g, "").trim());
+  return raw && raw.trim() && Number.isFinite(n) && n >= 0 ? n : undefined;
+}
+
+/** Short trip name for a supplier: first word, e.g. "NEWSPAPER TRANSPORTERS LIMITED" → "Newspaper". */
+function transporterShortName(name: string): string {
+  const first = name.trim().split(/\s+/)[0] ?? name;
+  return first.charAt(0).toUpperCase() + first.slice(1).toLowerCase();
 }
 
 const NOTE_PAGE_SIZES = [20, 25, 30, 50];
@@ -148,7 +179,9 @@ export default function WarehouseDispatchPage() {
   const [runTotal, setRunTotal] = React.useState(0);
   const [runHasMore, setRunHasMore] = React.useState(false);
   const [listVersion, setListVersion] = React.useState(0);
-  const [vehicleMode, setVehicleMode] = React.useState<"LEASED" | "SPOT_HIRE">("LEASED");
+  const [vehicleMode, setVehicleMode] = React.useState<DispatchMode>("LEASED");
+  const [transporter, setTransporter] = React.useState<AsyncSearchableSelectOption | null>(null);
+  const [freight, setFreight] = React.useState<Record<string, Freight>>({});
   const [vehicles, setVehicles] = React.useState<DistributionVehicleRow[]>([]);
   const [vehicleId, setVehicleId] = React.useState("");
   const [carrier, setCarrier] = React.useState("");
@@ -266,9 +299,52 @@ export default function WarehouseDispatchPage() {
     }
     return byCode;
   }, [vehicles]);
-  const vehicleReady = vehicleMode === "LEASED" ? Boolean(vehicleId) : Boolean(carrier.trim());
+  const vehicleReady =
+    vehicleMode === "LEASED"
+      ? Boolean(vehicleId)
+      : vehicleMode === "TRANSPORTER"
+        ? Boolean(transporter?.id)
+        : Boolean(carrier.trim());
+  const byTransporter = vehicleMode === "TRANSPORTER";
+  const freightTotals = React.useMemo(() => {
+    let cost = 0;
+    let withoutCost = 0;
+    let withoutWaybill = 0;
+    for (const row of selectedRows) {
+      const entry = freight[row.id];
+      const value = parseCost(entry?.cost);
+      if (value != null) cost += value;
+      else withoutCost += 1;
+      if (!entry?.waybill?.trim()) withoutWaybill += 1;
+    }
+    return { cost, withoutCost, withoutWaybill };
+  }, [freight, selectedRows]);
   const chosenVehicle = vehicles.find((vehicle) => vehicle.id === vehicleId);
   const allSelected = rows.length > 0 && rows.every((row) => selected.has(row.id));
+
+  function setRowFreight(row: WarehousePickPackRow, patch: Partial<Freight>) {
+    setFreight((prev) => ({ ...prev, [row.id]: { ...(prev[row.id] ?? { waybill: "", cost: "" }), ...patch } }));
+    if (!selected.has(row.id)) toggleOne(row, true);
+  }
+
+  async function loadTransporters(search: string, page?: { cursor: string | null }) {
+    const result = await fetchPartiesPageApi({
+      role: "supplier",
+      status: "ACTIVE",
+      search,
+      limit: 30,
+      cursor: page?.cursor ?? undefined,
+    });
+    return {
+      options: result.items.map((party) => ({
+        id: party.id,
+        label: party.name,
+        description: party.code,
+        badges: party.supplierType === "LOGISTICS" ? [{ label: "Logistics", variant: "secondary" as const }] : undefined,
+      })),
+      nextCursor: result.nextCursor,
+    };
+  }
 
   function toggleAll(checked: boolean) {
     setSelected((prev) => {
@@ -305,6 +381,7 @@ export default function WarehouseDispatchPage() {
     if (routes.length === 1) return routes[0]!;
     const day = new Date().toLocaleDateString("en-KE", { day: "numeric", month: "short" });
     if (vehicleMode === "SPOT_HIRE") return `${carrier.trim()} ${day}`;
+    if (vehicleMode === "TRANSPORTER") return `${transporterShortName(transporter?.label ?? "Transporter")} ${day}`;
     const label = chosenVehicle?.registration || chosenVehicle?.code || "Fleet";
     return `${label} ${day}`;
   }
@@ -358,19 +435,30 @@ export default function WarehouseDispatchPage() {
     const kraWarnings = new Set<string>();
     for (const id of ids) {
       try {
-        const result = await runPickPackAction(id, {
-          action: "dispatch",
-          vehicleMode,
-          vehicleId: vehicleMode === "LEASED" ? vehicleId : undefined,
-          carrier: vehicleMode === "SPOT_HIRE" ? carrier.trim() : undefined,
-          courier: vehicleMode === "SPOT_HIRE" ? carrier.trim() : undefined,
-          batchLabel: batch,
-          trackingRef: trackingRef.trim() || undefined,
-        });
+        const rowFreight = freight[id];
+        const result = await runPickPackAction(id, byTransporter
+          ? {
+              action: "dispatch",
+              vehicleMode: "SPOT_HIRE",
+              transporterPartyId: transporter?.id,
+              transportCost: parseCost(rowFreight?.cost),
+              batchLabel: batch,
+              trackingRef: rowFreight?.waybill?.trim() || undefined,
+            }
+          : {
+              action: "dispatch",
+              vehicleMode: vehicleMode === "SPOT_HIRE" ? "SPOT_HIRE" : "LEASED",
+              vehicleId: vehicleMode === "LEASED" ? vehicleId : undefined,
+              carrier: vehicleMode === "SPOT_HIRE" ? carrier.trim() : undefined,
+              courier: vehicleMode === "SPOT_HIRE" ? carrier.trim() : undefined,
+              batchLabel: batch,
+              trackingRef: trackingRef.trim() || undefined,
+            });
         sentIds.push(id);
         if (result.invoiceId) invoiceIds.push(result.invoiceId);
         if (result.invoiceError) invoiceErrors.push(result.invoiceError);
         if (result.kraWarning) kraWarnings.add(result.kraWarning);
+        if (result.transporterWarning) invoiceErrors.push(result.transporterWarning);
       } catch (error) {
         const row = selected.get(id);
         failed.push(row?.sourceDocumentNumber || row?.number || id);
@@ -382,7 +470,13 @@ export default function WarehouseDispatchPage() {
       toast.success(
         invoiceIds.length
           ? `${sentIds.length} delivery note${sentIds.length === 1 ? "" : "s"} loaded. Print the invoice${invoiceIds.length === 1 ? "" : "s"} for the driver.`
-          : `${sentIds.length} delivery note${sentIds.length === 1 ? "" : "s"} loaded.`
+          : `${sentIds.length} delivery note${sentIds.length === 1 ? "" : "s"} loaded.`,
+        byTransporter
+          ? {
+              description: `Charges for ${transporter?.label ?? "the transporter"} are on Transporter charges, ready to match to their bill.`,
+              action: { label: "Open", onClick: () => router.push("/warehouse/transporter-charges") },
+            }
+          : undefined
       );
       for (const message of invoiceErrors) toast.error(message);
       for (const message of kraWarnings) toast.warning(message);
@@ -393,6 +487,11 @@ export default function WarehouseDispatchPage() {
       setSelected((prev) => {
         const next = new Map(prev);
         for (const id of sentIds) next.delete(id);
+        return next;
+      });
+      setFreight((prev) => {
+        const next = { ...prev };
+        for (const id of sentIds) delete next[id];
         return next;
       });
       setListVersion((version) => version + 1);
@@ -431,10 +530,32 @@ export default function WarehouseDispatchPage() {
       <div className={`${LIST_PAGE_BODY_PAGINATED_CLASS} gap-4 pb-16`}>
         <Card>
           <CardHeader>
-            <CardTitle>1. Vehicle</CardTitle>
-            <CardDescription>One vehicle takes this load. Add one if the fleet list is empty.</CardDescription>
+            <CardTitle>1. Who takes it</CardTitle>
+            <CardDescription>{MODE_OPTIONS.find((option) => option.id === vehicleMode)?.hint}</CardDescription>
           </CardHeader>
-          <CardContent className="space-y-3">
+          <CardContent className="space-y-4">
+            <div role="radiogroup" aria-label="Who takes this load" className="inline-flex w-full rounded-lg border bg-muted/40 p-1 sm:w-auto">
+              {MODE_OPTIONS.map((option) => {
+                const Icon = option.icon;
+                const active = vehicleMode === option.id;
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => setVehicleMode(option.id)}
+                    className={cn(
+                      "flex flex-1 items-center justify-center gap-2 rounded-md px-4 py-1.5 text-sm font-medium transition-colors sm:flex-none",
+                      active ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    <Icon className="h-4 w-4" />
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
             {vehicleMode === "LEASED" ? (
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
@@ -458,28 +579,44 @@ export default function WarehouseDispatchPage() {
                   emptyMessage="No vehicle matches that name or plate."
                   disabled={!vehicles.length}
                 />
-                <button
-                  type="button"
-                  className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
-                  onClick={() => {
-                    setVehicleMode("SPOT_HIRE");
-                    setVehicleId("");
+              </div>
+            ) : vehicleMode === "TRANSPORTER" ? (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <Label htmlFor="dispatch-transporter">Transporter</Label>
+                  <Link
+                    href="/warehouse/transporter-charges"
+                    className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                  >
+                    Transporter charges
+                  </Link>
+                </div>
+                <AsyncSearchableSelect
+                  id="dispatch-transporter"
+                  value={transporter?.id}
+                  selectedOption={transporter}
+                  onValueChange={(id) => {
+                    if (!id) setTransporter(null);
                   }}
-                >
-                  Hired truck instead
-                </button>
+                  onOptionSelect={setTransporter}
+                  loadOptions={loadTransporters}
+                  placeholder="Search suppliers, e.g. NTL or Senga"
+                  searchPlaceholder="Supplier name or code"
+                  emptyMessage="No supplier with that name. Add the transporter as a supplier first."
+                  recentStorageKey="dispatch:transporter"
+                  recentItemsLabel="Recent transporters"
+                  allowClear
+                />
               </div>
             ) : (
               <div className="space-y-2">
-                <Label>Carrier or driver</Label>
-                <Input value={carrier} onChange={(e) => setCarrier(e.target.value)} placeholder="Name of the hired truck" />
-                <button
-                  type="button"
-                  className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
-                  onClick={() => setVehicleMode("LEASED")}
-                >
-                  Use a fleet vehicle
-                </button>
+                <Label htmlFor="dispatch-carrier">Carrier or driver</Label>
+                <Input
+                  id="dispatch-carrier"
+                  value={carrier}
+                  onChange={(e) => setCarrier(e.target.value)}
+                  placeholder="Name of the hired truck"
+                />
               </div>
             )}
           </CardContent>
@@ -489,7 +626,9 @@ export default function WarehouseDispatchPage() {
           <CardHeader>
             <CardTitle>2. Delivery notes</CardTitle>
             <CardDescription>
-              {noteTotal > 0
+              {byTransporter && vehicleReady
+                ? "Tick each note the transporter takes and type its waybill and cost before VAT. Anything you don't know yet can be filled in later."
+                : noteTotal > 0
                 ? `${noteTotal} packed ${noteTotal === 1 ? "note is" : "notes are"} waiting for a vehicle.`
                 : vehicleReady
                   ? "Tick every note this vehicle is taking. The total is what leaves the warehouse."
@@ -520,6 +659,12 @@ export default function WarehouseDispatchPage() {
                   <TableHead>When</TableHead>
                   <TableHead>Customer</TableHead>
                   <TableHead>Load</TableHead>
+                  {byTransporter ? (
+                    <>
+                      <TableHead className="w-56">Waybill</TableHead>
+                      <TableHead className="w-40 text-right">Cost before VAT</TableHead>
+                    </>
+                  ) : null}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -550,11 +695,35 @@ export default function WarehouseDispatchPage() {
                     </TableCell>
                     <TableCell>{row.customer ?? "—"}</TableCell>
                     <TableCell className="tabular-nums">{rowQty(row)}</TableCell>
+                    {byTransporter ? (
+                      <>
+                        <TableCell className="py-1.5">
+                          <Input
+                            value={freight[row.id]?.waybill ?? ""}
+                            onChange={(event) => setRowFreight(row, { waybill: event.target.value })}
+                            placeholder="Waybill no."
+                            aria-label={`Waybill for ${row.sourceDocumentNumber ?? row.number}`}
+                            className="h-8 font-mono text-xs"
+                            disabled={!vehicleReady}
+                          />
+                        </TableCell>
+                        <TableCell className="py-1.5">
+                          <FormattedDecimalInput
+                            value={freight[row.id]?.cost ?? ""}
+                            onValueChange={(cost) => setRowFreight(row, { cost })}
+                            placeholder="KES"
+                            aria-label={`Cost for ${row.sourceDocumentNumber ?? row.number}`}
+                            className="h-8 text-right"
+                            disabled={!vehicleReady}
+                          />
+                        </TableCell>
+                      </>
+                    ) : null}
                   </TableRow>
                 ))}
                 {!notesLoading && !rows.length ? (
                   <TableRow>
-                    <TableCell colSpan={5} className="py-8 text-center text-sm text-muted-foreground">
+                    <TableCell colSpan={byTransporter ? 7 : 5} className="py-8 text-center text-sm text-muted-foreground">
                       {noteSearch ? (
                         "No packed notes match that search."
                       ) : (
@@ -592,14 +761,40 @@ export default function WarehouseDispatchPage() {
             </div>
             {vehicleReady ? (
               <div className="flex flex-col gap-3 border-t px-6 py-4 sm:flex-row sm:items-center sm:justify-between">
-                <p className="text-sm font-medium">{loadSummary(selectedRows)}</p>
+                <div className="space-y-1">
+                  <p className="text-sm font-medium">{loadSummary(selectedRows)}</p>
+                  {byTransporter && selectedRows.length ? (
+                    <p className="text-sm text-muted-foreground">
+                      Transport{" "}
+                      <span className="font-medium tabular-nums text-foreground">{formatMoney(freightTotals.cost, "KES")}</span>
+                      {freightTotals.withoutCost || freightTotals.withoutWaybill ? (
+                        <span className="text-amber-700 dark:text-amber-400">
+                          {" · "}
+                          {[
+                            freightTotals.withoutWaybill
+                              ? `${freightTotals.withoutWaybill} without a waybill`
+                              : null,
+                            freightTotals.withoutCost ? `${freightTotals.withoutCost} without a cost` : null,
+                          ]
+                            .filter(Boolean)
+                            .join(", ")}
+                          {" — fill in later on Transporter charges"}
+                        </span>
+                      ) : null}
+                    </p>
+                  ) : null}
+                </div>
                 <div className="flex flex-col items-start gap-2 sm:items-end">
                   {canWrite ? (
                     <Button disabled={saving || selected.size === 0} onClick={() => void dispatchSelected()}>
-                      {saving ? "Sending…" : "Send on this vehicle"}
+                      {saving
+                        ? "Sending…"
+                        : byTransporter
+                          ? `Send with ${transporterShortName(transporter?.label ?? "transporter")}`
+                          : "Send on this vehicle"}
                     </Button>
                   ) : null}
-                  {!showWaybill ? (
+                  {byTransporter ? null : !showWaybill ? (
                     <button
                       type="button"
                       className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"

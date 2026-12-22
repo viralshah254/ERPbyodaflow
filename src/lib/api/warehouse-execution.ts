@@ -253,6 +253,8 @@ export type PickPackActionResult = {
   invoiceCreated?: boolean;
   invoiceError?: string;
   kraWarning?: string;
+  /** Dispatch went through but the transporter charge was not saved. */
+  transporterWarning?: string;
   alreadyDispatched?: boolean;
 };
 
@@ -269,6 +271,10 @@ export async function runPickPackAction(
     vehicleMode?: "LEASED" | "SPOT_HIRE";
     carrier?: string;
     batchLabel?: string;
+    /** External transporter (supplier). The waybill goes in trackingRef. */
+    transporterPartyId?: string;
+    /** What the transporter charges for this note, before VAT. */
+    transportCost?: number;
   }
 ): Promise<PickPackActionResult> {
   return apiRequest<PickPackActionResult>(`/api/warehouse/pick-pack/${encodeURIComponent(id)}/action`, {
