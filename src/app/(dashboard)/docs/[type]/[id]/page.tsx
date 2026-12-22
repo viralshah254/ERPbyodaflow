@@ -146,6 +146,7 @@ import { JoyOrderRouteField, JoyOrderShipToField } from "@/components/docs/JoyOr
 import { EditableSalesRep } from "@/components/sales/SfaSalesRepPicker";
 import { DeliveryNoteDeliveryBanner } from "@/components/docs/DeliveryNoteDeliveryBanner";
 import { RouteDeliveryKindDialog } from "@/components/docs/RouteDeliveryKindDialog";
+import { documentVatBasis, vatBasisLabel } from "@/lib/docs/vat-basis";
 import {
   FmcgPackagingConversionBlocker,
   packagingMissingLineLabel,
@@ -1912,6 +1913,7 @@ export default function DocViewPage() {
   const compactInvoice = type === "invoice";
   const isAdjustment = ["credit-note", "debit-note", "purchase-credit-note", "purchase-debit-note"].includes(type);
   const compactSalesDocument = compactInvoice || isFulfilmentDoc || type === "quote";
+  const vatBasis = document ? documentVatBasis(type, document) : null;
   const compactDocument = compactSalesDocument || isPurchaseDoc || isAdjustment;
   /** Draft invoices can take a typed number (e.g. continuing a Sage or manual-book series). */
   const editableInvoiceNumber = type === "invoice" && document?.status === "DRAFT" && canWrite;
@@ -2921,13 +2923,20 @@ export default function DocViewPage() {
               {
                 label: "Total",
                 value: (
-                  <DualCurrencyAmount
-                    amount={document?.total ?? 0}
-                    currency={document?.currency ?? "KES"}
-                    exchangeRate={document?.exchangeRate}
-                    size="md"
-                    showAlternateCurrency={type !== "delivery-note"}
-                  />
+                  <div className="space-y-1">
+                    <DualCurrencyAmount
+                      amount={document?.total ?? 0}
+                      currency={document?.currency ?? "KES"}
+                      exchangeRate={document?.exchangeRate}
+                      size="md"
+                      showAlternateCurrency={type !== "delivery-note"}
+                    />
+                    {vatBasis ? (
+                      <Badge variant="outline" className="text-[10px] font-normal" data-testid="doc-vat-basis">
+                        {vatBasisLabel(vatBasis)}
+                      </Badge>
+                    ) : null}
+                  </div>
                 ),
               },
               ...(type === "delivery-note" || isGrnDoc

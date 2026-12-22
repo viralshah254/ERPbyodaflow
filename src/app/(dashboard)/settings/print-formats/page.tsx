@@ -64,6 +64,7 @@ const HEADER_LABELS: Record<string, string> = {
 };
 
 const FOOTER_LABELS: Record<string, string> = {
+  totals: "Totals box (total due / goods value)",
   bankDetails: "Bank details",
   terms: "Terms and conditions",
   notes: "Document notes",
@@ -82,7 +83,7 @@ function footerKeysFor(type: PrintFormatType): string[] {
   if (type.key === "supplier-payment") return ["terms", "thankYou", "generatedLine"];
   if (type.kind === "receipt") return ["bankDetails", "terms", "thankYou", "generatedLine"];
   if (type.kind === "statement") return ["bankDetails", "terms", "thankYou", "generatedLine"];
-  return ["bankDetails", "terms", "notes", ...(type.key === "delivery-note" ? ["acknowledgement"] : []), "thankYou", "generatedLine"];
+  return ["totals", "bankDetails", "terms", "notes", ...(type.key === "delivery-note" ? ["acknowledgement"] : []), "thankYou", "generatedLine"];
 }
 
 /** The automatic layout as an editable list, so "Choose columns" starts from what prints today. */
