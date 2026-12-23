@@ -1064,7 +1064,12 @@ export function OdaflowQueueOrderSheet({
                         {line.odaflowProductId && order.channel !== "modern_trade" && (
                           <p className="mt-0.5 text-xs text-muted-foreground">Odaflow ID {line.odaflowProductId}</p>
                         )}
-                        {line.barcode && <p className="text-xs text-muted-foreground">Barcode {line.barcode}</p>}
+                        {line.barcode && (
+                          <p className="text-xs text-muted-foreground">
+                            {/^\d{8}$|^\d{12,13}$/.test(line.barcode.trim()) ? "Barcode" : "Customer item code"}{" "}
+                            {line.barcode}
+                          </p>
+                        )}
                         {pickedHere ? (
                           <>
                             <p className="mt-1 text-xs text-green-700 dark:text-green-300">Product picked</p>
