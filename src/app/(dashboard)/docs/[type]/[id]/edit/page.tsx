@@ -183,7 +183,7 @@ export default function DocEditPage() {
     <PageShell>
       <PageHeader
         title={document ? `Edit ${document.number ?? label}` : `Edit ${label}`}
-        description={<ExpandableHint text={routeEdit
+        description={(routeEdit || explicitSheetEdit || type === "delivery-note" || (type === "sales-order" && document && document.status !== "DRAFT")) ? <ExpandableHint text={routeEdit
             ? `This order is on pick list ${routeEdit.pickListNumber}. Saving also updates delivery note ${routeEdit.deliveryNoteNumber}` +
               `${routeEdit.invoiceNumber ? ` and draft invoice ${routeEdit.invoiceNumber}` : ""}, and each keeps the change in its edit history. ` +
               "A change before delivery is a correction: a cut goes back to the route store and is not extra to account for. After a delivery note is marked delivered (goods received note), a cut stays on the truck to account for. More can only come from extra stock on the truck."
@@ -193,7 +193,7 @@ export default function DocEditPage() {
               ? "Modify header and line items, then choose Save changes. A reason is optional. Each saved edit is kept in the delivery note history."
               : type === "sales-order" && document && document.status !== "DRAFT"
                 ? "This order is already submitted. Change the lines, route warehouse, or ship to, then choose Save changes."
-                : "Modify header and line items. Use the numbered steps to go back; changes autosave as you work."} />}
+                : ""} /> : undefined}
         breadcrumbs={[
           { label: "Documents", href: "/docs" },
           { label, href: `/docs/${type}` },
