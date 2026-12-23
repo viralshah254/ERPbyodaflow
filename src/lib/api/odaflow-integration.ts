@@ -112,6 +112,8 @@ export interface OdaflowQueueOrderLinePreview {
   isAutoMatched: boolean;
   erpProductId?: string;
   erpProductName?: string;
+  /** ERP products this line could be (jar or pouch), for a one-click pick. */
+  suggestions?: Array<{ id: string; name: string }>;
 }
 
 export interface OdaflowQueueOrderPreview {

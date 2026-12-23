@@ -651,6 +651,12 @@ export function OdaflowQueueOrderSheet({
     // Email LPO lines with no SFA product ("unmatched-line:N", or a supermarket item code) are saved
     // per chain as customer item codes, not as SFA product links, so an existing link is no conflict.
     if (!odaflowProductId || !isSfaProductId(odaflowProductId)) return;
+    // Email LPO: the ERP catalog decides and the pick is remembered for this supermarket chain.
+    // No SFA product link is saved, so there is nothing in SFA to override.
+    if (order?.channel === "modern_trade") return;
+    // SFA put the wrong size on this line (its 450G product on a 200G LPO line). The server saves no
+    // link from such a line, so the reviewer's pick cannot override anything: nothing to warn about.
+    if (line?.blockReason && /SFA matched a different pack size/i.test(line.blockReason)) return;
     // User already confirmed override for this line onto this ERP product — keep it.
     if (replacedProductLines[lineIndex] === option.id) return;
 
@@ -1055,7 +1061,7 @@ export function OdaflowQueueOrderSheet({
                         {line.packSize && (
                           <p className="mt-0.5 text-xs text-muted-foreground">Size {line.packSize}</p>
                         )}
-                        {line.odaflowProductId && (
+                        {line.odaflowProductId && order.channel !== "modern_trade" && (
                           <p className="mt-0.5 text-xs text-muted-foreground">Odaflow ID {line.odaflowProductId}</p>
                         )}
                         {line.barcode && <p className="text-xs text-muted-foreground">Barcode {line.barcode}</p>}
@@ -1067,9 +1073,30 @@ export function OdaflowQueueOrderSheet({
                             )}
                           </>
                         ) : line.needsProductMatch ? (
-                          <p className="mt-1 text-xs font-medium text-red-700 dark:text-red-300">
-                            {line.blockReason ?? "Pick the matching product in your ERP catalog"}
-                          </p>
+                          <>
+                            <p className="mt-1 text-xs font-medium text-red-700 dark:text-red-300">
+                              {line.blockReason ?? "Pick the matching product in your ERP catalog"}
+                            </p>
+                            {line.suggestions?.length ? (
+                              <div className="mt-2 flex flex-wrap gap-1.5">
+                                {line.suggestions.map((suggestion) => (
+                                  <Button
+                                    key={suggestion.id}
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    className="h-auto whitespace-normal py-1 text-left text-xs"
+                                    disabled={submitting}
+                                    onClick={() =>
+                                      void checkProductMapping(line.index, { id: suggestion.id, label: suggestion.name })
+                                    }
+                                  >
+                                    {suggestion.name}
+                                  </Button>
+                                ))}
+                              </div>
+                            ) : null}
+                          </>
                         ) : line.hasIssue && line.blockReason ? (
                           <p className="mt-1 text-xs text-red-700 dark:text-red-300">{line.blockReason}</p>
                         ) : line.isAutoMatched ? (

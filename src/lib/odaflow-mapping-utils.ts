@@ -31,7 +31,10 @@ export function isSfaProductId(value?: string): boolean {
   return /^[0-9a-f]{24}$/i.test(value?.trim() ?? "");
 }
 
-/** "60G", "60 GM", and "60GM" all become "60g". Other labels stay as written. */
+/**
+ * "60G", "60 GM", and "60GM" all become "60g". A label with no weight or volume in it
+ * ("BALE", "CARTON", "JAR") is a packing word, not a size, so it counts as unknown.
+ */
 function normalizePackSizeLabel(value?: string): string {
   const trimmed = value?.trim() ?? "";
   if (!trimmed) return "";
@@ -39,7 +42,14 @@ function normalizePackSizeLabel(value?: string): string {
   if (/^\d{5,9}$/.test(trimmed)) return "";
   const sized = normalizeFmcgSize(trimmed);
   if (sized && CANONICAL_SIZE_RE.test(sized)) return sized.toLowerCase();
-  return trimmed.toLowerCase().replace(/\s+/g, "");
+  return "";
+}
+
+/** The size from the pack size column, else the size written in the name ("… 200GM (JAR)"). */
+function effectivePackSize(packSize?: string, name?: string): string | undefined {
+  if (normalizePackSizeLabel(packSize)) return packSize;
+  if (normalizePackSizeLabel(name)) return name;
+  return undefined;
 }
 
 function plainLabel(value?: string): string {
@@ -113,7 +123,10 @@ export function filterConflictingProductMappings(
     ) {
       return false;
     }
-    return !isSameOdaflowPackSize(currentPackSize, mapping.odaflowPackSize);
+    return !isSameOdaflowPackSize(
+      effectivePackSize(currentPackSize, current?.name),
+      effectivePackSize(mapping.odaflowPackSize, mapping.odaflowName)
+    );
   });
 }
 

@@ -96,3 +96,41 @@ describe("email LPO lines (supermarket item codes)", () => {
     expect(isSfaProductId("672905")).toBe(false);
   });
 });
+
+describe("packing words are not sizes", () => {
+  it("does not warn when the General Trade link says BALE and its name says the same 200GM", () => {
+    const conflicts = filterConflictingProductMappings(
+      "697213dc4201ed09ac4095d3",
+      "200G",
+      "modern_trade",
+      [
+        {
+          externalId: "69784fc413ff4124752b5ed3",
+          odaflowName: "T/F SOYA GINGER DRINK 200GM (JAR)",
+          odaflowPackSize: "BALE",
+          odaflowBarcode: "6161105849803",
+          sfaProductKind: "general_trade",
+        },
+        {
+          externalId: "697213dc4201ed09ac4095d0",
+          odaflowName: "TOP FOOD SOYA GINGER DRINK",
+          odaflowPackSize: "200G",
+          sfaProductKind: "modern_trade",
+        },
+      ],
+      { name: "SOYA POWDER DRINK TOP FOOD GINGER", barcode: "6161105849797" }
+    );
+    expect(conflicts).toHaveLength(0);
+  });
+
+  it("still warns when the name shows a different size behind BALE", () => {
+    const conflicts = filterConflictingProductMappings("incoming", "200G", undefined, [
+      { externalId: "saved", odaflowName: "T/F SOYA GINGER DRINK 450GM (JAR)", odaflowPackSize: "BALE" },
+    ]);
+    expect(conflicts).toHaveLength(1);
+  });
+
+  it("does not warn when neither side states a size", () => {
+    expect(isSameOdaflowPackSize("BALE", "CARTON")).toBe(true);
+  });
+});
