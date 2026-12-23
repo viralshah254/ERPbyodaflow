@@ -33,11 +33,13 @@ import {
   createSalesOrderFromQueueItem,
   fetchOdaflowQueueItem,
   ignoreQueueItem,
+  restoreQueueItem,
   lookupOdaflowErmByEntityId,
   type OdaflowErmLookupMapping,
   type OdaflowQueueItem,
   type OdaflowQueueOrderPreview,
 } from "@/lib/api/odaflow-integration";
+import { formatNairobiDate } from "@/lib/format/nairobi-datetime";
 import {
   filterConflictingProductMappings,
   isSfaProductId,
@@ -304,6 +306,7 @@ export function OdaflowQueueOrderSheet({
   const [loading, setLoading] = React.useState(false);
   const [submitting, setSubmitting] = React.useState(false);
   const [item, setItem] = React.useState<OdaflowQueueItem | null>(null);
+  const isRemoved = item?.status === "ignored";
   const [order, setOrder] = React.useState<OdaflowQueueOrderPreview | null>(null);
   const [erpPartyId, setErpPartyId] = React.useState<string | undefined>();
   const [selectedCustomer, setSelectedCustomer] = React.useState<AsyncSearchableSelectOption | null>(null);
@@ -759,6 +762,18 @@ export function OdaflowQueueOrderSheet({
     }
   }
 
+  async function handleRestore() {
+    if (!queueId) return;
+    try {
+      await restoreQueueItem(queueId);
+      toast.success("Back on the review list");
+      onOpenChange(false);
+      onChanged?.();
+    } catch {
+      toast.error("Could not restore item");
+    }
+  }
+
   function goCreateCustomer() {
     if (!queueId) return;
     onOpenChange(false);
@@ -861,6 +876,15 @@ export function OdaflowQueueOrderSheet({
                   </p>
                 </div>
               </div>
+
+              {isRemoved ? (
+                <div className="rounded-md border bg-muted/50 px-3 py-2 text-sm">
+                  Removed from the list
+                  {item?.removedByName ? ` by ${item.removedByName}` : ""}
+                  {item?.removedAt ? ` on ${formatNairobiDate(item.removedAt)}` : ""}. Odaflow resends of this
+                  order are ignored. Restore it to review it again.
+                </div>
+              ) : null}
 
               {item?.blockReason && !(erpPartyId && isNewCustomerApprovalHold(item.blockReason)) && (
                 <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950 dark:border-amber-900 dark:bg-amber-950/30">
@@ -1233,10 +1257,16 @@ export function OdaflowQueueOrderSheet({
               <span className="hidden sm:block sm:mr-auto" />
             )}
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <Button type="button" variant="ghost" onClick={() => void handleDismiss()} disabled={submitting}>
-                Remove from list
-              </Button>
-              <Button type="button" onClick={() => void handleCreateSalesOrder()} disabled={!canSubmit}>
+              {isRemoved ? (
+                <Button type="button" variant="outline" onClick={() => void handleRestore()} disabled={submitting}>
+                  Restore to list
+                </Button>
+              ) : (
+                <Button type="button" variant="ghost" onClick={() => void handleDismiss()} disabled={submitting}>
+                  Remove from list
+                </Button>
+              )}
+              <Button type="button" onClick={() => void handleCreateSalesOrder()} disabled={!canSubmit || isRemoved}>
                 {submitting ? (
                   <>
                     <Icons.Loader2 className="mr-2 h-4 w-4 animate-spin" />

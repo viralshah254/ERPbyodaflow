@@ -85,6 +85,9 @@ export interface OdaflowQueueItem {
   attemptCount: number;
   lastAttemptAt?: string;
   createdAt: string;
+  /** Set when a reviewer removed the item from the list. */
+  removedAt?: string;
+  removedByName?: string;
   rawPayload?: Record<string, unknown>;
   orderSummary?: OdaflowQueueOrderSummary | null;
 }
@@ -277,6 +280,11 @@ export async function retryQueueItem(id: string): Promise<void> {
 export async function ignoreQueueItem(id: string): Promise<void> {
   requireLiveApi("Odaflow integration");
   await apiRequest(`/api/integrations/odaflow/sync/queue/${id}/ignore`, { method: "POST" });
+}
+
+export async function restoreQueueItem(id: string): Promise<void> {
+  requireLiveApi("Odaflow integration");
+  await apiRequest(`/api/integrations/odaflow/sync/queue/${encodeURIComponent(id)}/restore`, { method: "POST" });
 }
 
 export interface OdaflowErmLookupMapping {
