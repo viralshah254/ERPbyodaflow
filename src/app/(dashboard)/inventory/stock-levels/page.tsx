@@ -55,10 +55,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { compareProductFamilyKeys, UNCATEGORIZED_FAMILY } from "@/lib/products/product-family";
-import {
-  downloadImportTemplateApi,
-  importOpeningStockApi,
-} from "@/lib/api/import-export";
+import { OpeningStockPanel } from "@/components/inventory/OpeningStockPanel";
 import { isFmcgOrg } from "@/lib/fmcg/sfa-customer";
 import { STOCK_CORRECTION_HREF, useStockCorrectionAccess } from "@/lib/inventory/stock-correction";
 import { useOrgContextStore } from "@/stores/orgContextStore";
@@ -108,6 +105,8 @@ export default function StockLevelsPage() {
   const stockCorrection = useStockCorrectionAccess();
   /** Bakery orgs change stock only through admin stock corrections. */
   const canAdjust = canWrite && !stockCorrection.controlled;
+  /** Opening stock: anyone who can adjust; on controlled (bakery) orgs, admins only — same rule as the server. */
+  const canLoadOpening = canAdjust || (canWrite && stockCorrection.canCorrect);
   const orgRole = useOrgContextStore((s) => s.orgRole);
   const templateId = useOrgContextStore((s) => s.templateId);
   const fmcg = isFmcgOrg(templateId);
@@ -144,8 +143,7 @@ export default function StockLevelsPage() {
   const [stockInSaving, setStockInSaving] = React.useState(false);
   const [stockInProductOption, setStockInProductOption] = React.useState<AsyncSearchableSelectOption | null>(null);
   const [warehouseLookup, setWarehouseLookup] = React.useState<LookupOption[]>([]);
-  const [importingOpening, setImportingOpening] = React.useState(false);
-  const openingStockInputRef = React.useRef<HTMLInputElement>(null);
+  const [openingOpen, setOpeningOpen] = React.useState(false);
 
   // Franchise drill-down sheet state
   const [franchiseDrillRow, setFranchiseDrillRow] = React.useState<FranchiseNetworkStockItem | null>(null);
@@ -200,26 +198,6 @@ export default function StockLevelsPage() {
     return () => window.clearTimeout(id);
   }, [searchInput]);
 
-  const handleOpeningStockImport = async (file: File | undefined) => {
-    if (!file) return;
-    setImportingOpening(true);
-    try {
-      const result = await importOpeningStockApi(file);
-      const skipped = result.skipped?.length ?? 0;
-      toast.success(
-        `Opening stock imported: ${result.imported} line(s)` +
-          (result.adjustmentNumber ? ` (${result.adjustmentNumber})` : "") +
-          (skipped ? ` · ${skipped} skipped` : "")
-      );
-      await refreshStock();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Opening stock import failed");
-    } finally {
-      setImportingOpening(false);
-      if (openingStockInputRef.current) openingStockInputRef.current.value = "";
-    }
-  };
-
   React.useEffect(() => {
     void refreshStock();
   }, [refreshStock]);
@@ -270,13 +248,14 @@ export default function StockLevelsPage() {
         })
         .catch(() => undefined);
     }
+    if (action === "openingStock" && canLoadOpening) setOpeningOpen(true);
     if (action === "stockIn" && canAdjust) {
       setStockInOpen(true);
       setStockInQty("");
       setStockInReason(fmcg ? "Opening / production putaway" : "Opening stock");
     }
     router.replace("/inventory/stock-levels", { scroll: false });
-  }, [searchParams, canAdjust, fmcg, router]);
+  }, [searchParams, canAdjust, canLoadOpening, fmcg, router]);
 
   const openStockIn = () => {
     setStockInOpen(true);
@@ -687,34 +666,14 @@ export default function StockLevelsPage() {
                 </Link>
               </Button>
             )}
+            {canLoadOpening && (
+              <Button variant="outline" onClick={() => setOpeningOpen(true)}>
+                <Icons.PackagePlus className="mr-2 h-4 w-4" />
+                Opening stock
+              </Button>
+            )}
             {canAdjust && (
               <>
-                <input
-                  ref={openingStockInputRef}
-                  type="file"
-                  accept=".csv,.xlsx,.xls,text/csv"
-                  className="hidden"
-                  onChange={(e) => void handleOpeningStockImport(e.target.files?.[0])}
-                />
-                <Button
-                  variant="outline"
-                  disabled={importingOpening}
-                  onClick={() => openingStockInputRef.current?.click()}
-                >
-                  <Icons.Upload className="mr-2 h-4 w-4" />
-                  {importingOpening ? "Importing…" : "Import opening stock"}
-                </Button>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() =>
-                    downloadImportTemplateApi("opening-stock", (msg) =>
-                      toast.info(msg || "Template unavailable.")
-                    )
-                  }
-                >
-                  CSV template
-                </Button>
                 <Button onClick={openStockIn}>
                   <Icons.Plus className="mr-2 h-4 w-4" />
                   {fmcg ? "Stock In" : "Stock In / Opening"}
@@ -725,7 +684,7 @@ export default function StockLevelsPage() {
         }
       />
       <div className={LIST_PAGE_BODY_VIEWPORT_CLASS}>
-      {fmcg && !initialLoading && stockItems.length === 0 && canAdjust ? (
+      {fmcg && !initialLoading && stockItems.length === 0 && canLoadOpening ? (
         <div className="shrink-0 rounded-lg border border-amber-300/70 bg-amber-50 px-4 py-3 text-sm text-amber-950 dark:border-amber-700/70 dark:bg-amber-950/40 dark:text-amber-50">
           <p className="font-medium flex items-start gap-2">
             <Icons.Info className="h-4 w-4 shrink-0 mt-0.5" />
@@ -735,9 +694,16 @@ export default function StockLevelsPage() {
             Tally-style flow: <span className="font-medium">Stock In</span> (production / opening) → Sales order →
             Delivery note → Pick &amp; pack → Dispatch. Purchased goods can also enter via GRN later.
           </p>
-          <Button size="sm" className="mt-3 ml-6" onClick={openStockIn}>
-            Stock In to MAIN
-          </Button>
+          <div className="mt-3 ml-6 flex gap-2">
+            <Button size="sm" onClick={() => setOpeningOpen(true)}>
+              Load opening stock
+            </Button>
+            {canAdjust && (
+              <Button size="sm" variant="outline" onClick={openStockIn}>
+                Stock In one item
+              </Button>
+            )}
+          </div>
         </div>
       ) : null}
       {fmcg && !initialLoading && stockItems.length > 0 && !costingRanAt ? (
@@ -1028,6 +994,8 @@ export default function StockLevelsPage() {
           </SheetContent>
         </Sheet>
       )}
+
+      <OpeningStockPanel open={openingOpen} onOpenChange={setOpeningOpen} onImported={refreshStock} />
 
       {/* Stock In — create warehouse quantity for a product (unblocks pick & pack) */}
       <Sheet open={stockInOpen} onOpenChange={setStockInOpen}>

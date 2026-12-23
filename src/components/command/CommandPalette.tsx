@@ -51,6 +51,7 @@ import { isRecordListHref, recordHref } from "@/lib/nav/record-destination";
 import { useCopilotFeatureEnabled } from "@/lib/copilot-feature";
 import { STOCK_CORRECTION_HREF, STOCK_CORRECTION_KEYWORDS, useStockCorrectionAccess } from "@/lib/inventory/stock-correction";
 import { canSeeHubItem } from "@/lib/settings/hub-permissions";
+import { useCanWriteInventory } from "@/lib/rbac/use-write-guard";
 import * as Icons from "lucide-react";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -194,7 +195,10 @@ export function CommandPalette() {
   }, [navParams, sidebarLayout]);
 
   // Flatten sidebar to nav items for the palette (memoized, won't change unless sidebar changes)
-  const { canCorrect: canCorrectStock } = useStockCorrectionAccess();
+  const { canCorrect: canCorrectStock, controlled: stockControlled } = useStockCorrectionAccess();
+  const canWriteInventory = useCanWriteInventory();
+  /** Same rule as the Opening stock button on Stock levels. */
+  const canLoadOpeningStock = canWriteInventory && (!stockControlled || canCorrectStock);
   const canOpenSiteNetwork = canSeeHubItem(permissions, ["settings.org.read", "admin.settings"]);
   // Every settings page the user may open is searchable from ⌘K, not only the few in the sidebar.
   const settingsItems = React.useMemo(() => {
@@ -208,6 +212,14 @@ export function CommandPalette() {
       ...COMMAND_NAV_FALLBACK_ITEMS.filter(
         (item) => item.href !== "/settings/site-network" || canOpenSiteNetwork
       ),
+      ...(canLoadOpeningStock ? [{
+        id: "nav-opening-stock",
+        label: "Opening stock (load starting quantities)",
+        group: "nav" as const,
+        href: "/inventory/stock-levels?action=openingStock",
+        keywords: ["opening stock", "opening balance", "starting stock", "initial stock", "load stock", "stock take", "go live stock", "import stock", "default store", "default warehouse"],
+        icon: "PackagePlus",
+      }] : []),
       ...(canCorrectStock ? [{
         id: "nav-stock-correction",
         label: "Stock correction (damage, loss, recount)",
@@ -218,7 +230,7 @@ export function CommandPalette() {
       }] : []),
       ...settingsItems,
     ]),
-    [visibleSections, canCorrectStock, canOpenSiteNetwork, settingsItems]
+    [visibleSections, canCorrectStock, canLoadOpeningStock, canOpenSiteNetwork, settingsItems]
   );
 
   // All non-nav items

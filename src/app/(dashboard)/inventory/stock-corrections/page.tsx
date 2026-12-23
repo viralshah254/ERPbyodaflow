@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import * as Icons from "lucide-react";
 import { toast } from "sonner";
 import { PageShell } from "@/components/layout/page-shell";
@@ -44,6 +45,7 @@ function Disclaimer() {
       <ul className="mt-2 list-disc space-y-1 pl-5 leading-relaxed">
         <li>Use it only when what is on the shelf no longer matches the system. For example, the system shows 100 eggs but they broke, went bad, or went missing.</li>
         <li>It is not for receiving, production output, transfers or customer returns. Those have their own screens and keep the stock trail correct.</li>
+        <li>It only lists items that already have stock in the store. To load starting quantities, use <Link className="font-medium underline" href="/inventory/stock-levels?action=openingStock">Opening stock</Link>.</li>
         <li>Only admins can correct stock, because a correction changes stock movement without a source document.</li>
         <li>Every correction is recorded with your name, the store, the reason, and the quantity before and after.</li>
       </ul>

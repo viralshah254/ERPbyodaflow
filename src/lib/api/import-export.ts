@@ -527,6 +527,8 @@ export interface ImportPriceListsResult {
 
 export interface ImportOpeningStockResult {
   imported: number;
+  /** Rows whose counted qty already matched the system (opening stock sheet only). */
+  unchanged?: number;
   adjustmentId?: string;
   adjustmentNumber?: string;
   skipped?: Array<{ row: number; reason: string }>;
@@ -812,6 +814,12 @@ export async function importOpeningStockApi(file: File): Promise<ImportOpeningSt
   const formData = new FormData();
   formData.append("file", uploadFile);
   return uploadFormData<ImportOpeningStockResult>("/api/import/opening-stock", formData);
+}
+
+/** Excel sheet of every product with its type's default store, a store dropdown and a Counted qty column. */
+export async function downloadOpeningStockSheetApi(onError: (msg: string) => void): Promise<boolean> {
+  requireLiveApi("Opening stock sheet");
+  return downloadFile("/api/import/opening-stock/sheet", "opening-stock.xlsx", onError);
 }
 
 /** Customer AR opening balances (transfer balances). */
