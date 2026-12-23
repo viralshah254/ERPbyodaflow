@@ -118,6 +118,12 @@ export async function updateBankAccountApi(id: string, body: Partial<BankAccount
   });
 }
 
+/** Deletes an unused bank account; the server refuses one with payments or statements (deactivate it instead). */
+export async function deleteBankAccountApi(id: string): Promise<void> {
+  requireLiveApi("Delete bank account");
+  await apiRequest(`/api/treasury/bank-accounts/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
 export async function fetchPaymentRunsApi(): Promise<PaymentRunRow[]> {
   requireLiveApi("Payment runs");
   const payload = await apiRequest<{ items: BackendPaymentRun[] }>("/api/treasury/payment-runs");

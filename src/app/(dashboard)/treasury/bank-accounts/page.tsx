@@ -33,7 +33,9 @@ import {
   fetchBankAccountsApi,
   createBankAccountApi,
   updateBankAccountApi,
+  deleteBankAccountApi,
 } from "@/lib/api/treasury-ops";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import type { BankAccountRow } from "@/lib/types/treasury";
 import { fetchFinanceAccountsApi, type FinanceAccount } from "@/lib/api/finance";
 import { ReturnToBanner } from "@/components/finance/ReturnToBanner";
@@ -58,6 +60,8 @@ export default function BankAccountsPage() {
   });
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
+  const [confirmDelete, setConfirmDelete] = React.useState(false);
+  const [deleting, setDeleting] = React.useState(false);
   const [rows, setRows] = React.useState<BankAccountRow[]>([]);
   const [accounts, setAccounts] = React.useState<FinanceAccount[]>([]);
   const refresh = React.useCallback(async () => setRows(await fetchBankAccountsApi()), []);
@@ -235,6 +239,17 @@ export default function BankAccountsPage() {
             </div>
           </div>
           <SheetFooter className="mt-6">
+            {editing ? (
+              <Button
+                variant="outline"
+                className="mr-auto text-destructive hover:text-destructive"
+                disabled={saving || deleting}
+                onClick={() => setConfirmDelete(true)}
+              >
+                <Icons.Trash2 className="mr-2 h-4 w-4" />
+                {deleting ? "Deleting..." : "Delete"}
+              </Button>
+            ) : null}
             <Button variant="outline" onClick={() => setDrawerOpen(false)}>Cancel</Button>
             <Button
               disabled={saving}
@@ -283,6 +298,28 @@ export default function BankAccountsPage() {
           </SheetFooter>
         </SheetContent>
       </Sheet>
+      <ConfirmDialog
+        open={confirmDelete}
+        onOpenChange={setConfirmDelete}
+        title={`Delete ${editing?.name ?? "this account"}?`}
+        description="Only an account with no payments, statements or reconciliations can be deleted. One that has been used can be deactivated instead."
+        confirmLabel="Delete"
+        variant="destructive"
+        onConfirm={async () => {
+          if (!editing) return;
+          try {
+            setDeleting(true);
+            await deleteBankAccountApi(editing.id);
+            toast.success("Account deleted.");
+            setDrawerOpen(false);
+            await refresh();
+          } catch (error) {
+            toast.error((error as Error).message || "Failed to delete account.");
+          } finally {
+            setDeleting(false);
+          }
+        }}
+      />
     </PageShell>
   );
 }
