@@ -11,6 +11,7 @@ import { LinePackingCell } from "@/components/docs/LinePackingCell";
 import { deliveryLinePrimaryLabel } from "@/lib/documents/format-delivery-line";
 import { resolveSalesUomQty, scaleQtyWithHeal } from "@/lib/documents/sales-uom-qty";
 import type { DocumentDetailRecord } from "@/lib/types/documents";
+import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { CAPS_ON_PRODUCT_CLASS } from "@/lib/org/product-text";
 
@@ -173,6 +174,7 @@ export function DocumentFulfilmentLinesTable({
   showAlternateCurrency = true,
   fmcgOrg = false,
   hideUom = false,
+  qtyFirst = false,
 }: {
   lines: FulfilmentLine[];
   currency: string;
@@ -183,6 +185,8 @@ export function DocumentFulfilmentLinesTable({
   showAlternateCurrency?: boolean;
   fmcgOrg?: boolean;
   hideUom?: boolean;
+  /** UOM after the ordered qty, plus a unit price column (feature flag docLinesQtyFirst). */
+  qtyFirst?: boolean;
 }) {
   const isDn = docType === "delivery-note";
   const resolved = React.useMemo(() => {
@@ -298,12 +302,14 @@ export function DocumentFulfilmentLinesTable({
               <tr role="row">
                 <th scope="col" role="columnheader" className={cn(thClass, "text-left")}>Product</th>
                 <th scope="col" role="columnheader" className={cn(thClass, "text-left")}>Status</th>
-                {hideUom ? null : <th scope="col" role="columnheader" className={cn(thClass, "text-right")}>UOM</th>}
+                {hideUom || qtyFirst ? null : <th scope="col" role="columnheader" className={cn(thClass, "text-right")}>UOM</th>}
                 <th scope="col" role="columnheader" className={cn(thClass, "text-right")}>Ordered</th>
+                {qtyFirst && !hideUom ? <th scope="col" role="columnheader" className={cn(thClass, "text-right")}>UOM</th> : null}
                 <th scope="col" role="columnheader" className={cn(thClass, "text-right")}>{isDn ? "On truck" : "Shipped"}</th>
                 <th scope="col" role="columnheader" className={cn(thClass, "text-right")}>{isDn ? "Not packed" : "Backorder"}</th>
                 <th scope="col" role="columnheader" className={cn(thClass, "text-left")}>Progress</th>
                 <th scope="col" role="columnheader" className={cn(thClass, "text-right")}>{isDn ? "Uninvoiced" : "Open"}</th>
+                {qtyFirst ? <th scope="col" role="columnheader" className={cn(thClass, "text-right whitespace-nowrap")}>Unit price</th> : null}
                 <th scope="col" role="columnheader" className={cn(thClass, "text-right whitespace-nowrap")}>Disc %</th>
                 <th scope="col" role="columnheader" className={cn(thClass, "text-left")}>Tax</th>
                 <th scope="col" role="columnheader" className={cn(thClass, "text-right")}>Amount</th>
@@ -336,12 +342,17 @@ export function DocumentFulfilmentLinesTable({
                       </Badge>
                     </td>
 
-                    {hideUom ? null : (
+                    {hideUom || qtyFirst ? null : (
                     <td role="cell" data-line-label="UOM" className={cn(tdClass, "text-right")}>
                       <LinePackingCell unit={r.line.unit} packing={r.line.packing} />
                     </td>
                     )}
                     <td role="cell" data-line-label="Ordered" className={cn(tdClass, "text-right tabular-nums")}>{fmtQty(r.ordered)}</td>
+                    {qtyFirst && !hideUom ? (
+                    <td role="cell" data-line-label="UOM" className={cn(tdClass, "text-right")}>
+                      <LinePackingCell unit={r.line.unit} packing={r.line.packing} />
+                    </td>
+                    ) : null}
                     <td role="cell" data-line-label={isDn ? "On truck" : "Shipped"}
                       className={cn(
                         tdClass,
@@ -373,6 +384,12 @@ export function DocumentFulfilmentLinesTable({
                     <td role="cell" data-line-label={isDn ? "Uninvoiced" : "Open"} className={cn(tdClass, "text-right tabular-nums text-muted-foreground")}>
                       {r.remaining != null ? fmtQty(r.remaining) : "—"}
                     </td>
+
+                    {qtyFirst ? (
+                      <td role="cell" data-line-label="Unit price" className={cn(tdClass, "text-right tabular-nums whitespace-nowrap")}>
+                        {r.line.unitPrice != null ? formatMoney(r.line.unitPrice, currency) : "—"}
+                      </td>
+                    ) : null}
 
                     <td role="cell" data-line-label="Discount" className={cn(tdClass, "text-right tabular-nums text-muted-foreground text-xs")}>
                       {(r.line.discount ?? 0) > 0 ? `${r.line.discount}%` : "—"}

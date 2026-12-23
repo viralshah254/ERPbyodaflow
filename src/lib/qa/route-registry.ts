@@ -220,6 +220,7 @@ export const ROUTE_REGISTRY: RouteInfo[] = [
   // Settings
   { path: "/settings/org", module: "settings", description: "Organization profile", inNav: true },
   { path: "/settings/print-formats", module: "settings", description: "Print formats", inNav: true },
+  { path: "/settings/email-templates", module: "settings", description: "Email templates (emailTemplates flag)", inNav: false },
   { path: "/settings/compliance-documents", module: "settings", description: "Compliance documents", inNav: true },
   { path: "/settings", module: "settings", description: "Settings hub", inNav: true },
   { path: "/settings/billing", module: "settings", description: "Billing", inNav: true },

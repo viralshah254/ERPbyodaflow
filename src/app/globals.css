@@ -188,6 +188,23 @@ html[data-erp-guide-open="true"] [data-gaia-widget] {
   grid-template-columns: minmax(0, 1fr) 3rem repeat(4, 4rem) minmax(5rem, 0.4fr) minmax(4.5rem, 0.35fr) 8rem;
 }
 
+/* docLinesQtyFirst: Description, Qty, UOM, Remaining, Unit price, Disc %, Tax, Amount. */
+.document-lines-qty-first .document-line-grid {
+  grid-template-columns: minmax(0, 1fr) 3rem 3rem 4.25rem 6.5rem 3.25rem minmax(4.5rem, 0.35fr) 8rem;
+}
+
+.document-lines-qty-first.document-lines-no-uom .document-line-grid {
+  grid-template-columns: minmax(0, 1fr) 3rem 4.25rem 6.5rem 3.25rem minmax(4.5rem, 0.35fr) 8rem;
+}
+
+.document-lines-qty-first.document-lines-purchase .document-line-grid {
+  grid-template-columns: minmax(0, 1fr) 3.5rem 3rem 4.25rem minmax(5rem, 0.4fr) minmax(4.5rem, 0.35fr) 8rem;
+}
+
+.document-lines-qty-first.document-lines-receipt .document-line-grid {
+  grid-template-columns: minmax(0, 1fr) repeat(3, 4rem) 3rem 4rem minmax(5rem, 0.4fr) minmax(4.5rem, 0.35fr) 8rem;
+}
+
 @container document-lines (width < 46rem) {
   .document-line-head {
     display: none;
@@ -220,7 +237,8 @@ html[data-erp-guide-open="true"] [data-gaia-widget] {
     content: "UOM";
   }
 
-  .document-lines-no-uom .document-line-row > :nth-child(2)::before {
+  .document-lines-no-uom .document-line-row > :nth-child(2)::before,
+  .document-lines-qty-first .document-line-row > :nth-child(2)::before {
     content: attr(data-line-label);
   }
 }

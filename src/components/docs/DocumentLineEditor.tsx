@@ -4,6 +4,7 @@ import { Table as InteractiveTable } from "@/components/ui/table";
 
 
 import * as React from "react";
+import { useOrgContextStore } from "@/stores/orgContextStore";
 import { productMatchesSearch, preferExactProductIdentifiers, splitProductSearchQuantity } from "@/lib/products/product-search";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -418,6 +419,8 @@ export function DocumentLineEditor({
   const [pagedLoading, setPagedLoading] = React.useState(pagedReceiving);
   const [pagedError, setPagedError] = React.useState(false);
   const [pagedRetry, setPagedRetry] = React.useState(0);
+  /** Add-line search under the lines, roomier results, full names (feature flag docLinesQtyFirst). */
+  const addLineBelow = useOrgContextStore((s) => s.featureFlags.docLinesQtyFirst === true);
 
   React.useEffect(() => {
     if (!fmcgOrg || !swapLineId) return;
@@ -1849,16 +1852,32 @@ export function DocumentLineEditor({
   const showChips = !lineByLine && searchOpen && !searchQuery.trim() && groupOptions.length > 0;
   const swapLine = swapLineId ? lines.find((l) => l.id === swapLineId) : undefined;
 
+  /** With addLineBelow, once there are lines the search sits under them and its results open upwards. */
+  const composerAtBottom = addLineBelow && lines.length > 0 && !inlineCatalogue && !fixedSheet && !pagedReceiving;
+  const composerMovedRef = React.useRef(composerAtBottom);
+  React.useEffect(() => {
+    // The first product moves the search under the lines (a new input): keep typing there.
+    if (composerAtBottom && !composerMovedRef.current) {
+      const active = window.document.activeElement;
+      if (!active || active === window.document.body || editorRef.current?.contains(active)) searchInputRef.current?.focus();
+    }
+    composerMovedRef.current = composerAtBottom;
+  }, [composerAtBottom]);
+  /** The small VAT % under each name only helps when lines carry different rates; one rate is the order's tax bracket. */
+  const mixedLineTaxRates = React.useMemo(
+    () => new Set(lines.map((l) => taxCodes.find((t) => t.id === l.taxCodeId)?.rate ?? null)).size > 1,
+    [lines, taxCodes],
+  );
   const composer = (
       <div data-line-composer className={cn("relative space-y-2", inlineCatalogue && "rounded-lg border bg-muted/20 p-3")}>
-        <div className={cn("flex items-center gap-2", !inlineCatalogue && "max-w-md")}>
+        <div className={cn("flex items-center gap-2", !inlineCatalogue && (composerAtBottom ? "max-w-2xl" : "max-w-md"))}>
           <div className="relative min-w-0 flex-1">
             <Icons.Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               ref={searchInputRef}
               value={searchQuery}
               disabled={productListLoading}
-              placeholder={productListLoading ? "Loading products…" : "Search name, product code, SKU or barcode"}
+              placeholder={productListLoading ? "Loading products…" : composerAtBottom ? "Add line: search name, product code, SKU or barcode" : "Search name, product code, SKU or barcode"}
               className="h-9 pl-9"
               onChange={(e) => {
                 const value = e.target.value;
@@ -1908,13 +1927,13 @@ export function DocumentLineEditor({
           </p>
         ) : null}
         {searchOpen ? (
-          <div className={cn("absolute left-0 top-full z-40 mt-1 overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-lg", inlineCatalogue ? "right-0" : "w-full max-w-md")}>
+          <div className={cn("absolute left-0 z-40 overflow-hidden rounded-md border bg-popover text-popover-foreground shadow-lg", composerAtBottom ? "bottom-full mb-1" : "top-full mt-1", inlineCatalogue ? "right-0" : addLineBelow ? "w-[min(44rem,calc(100vw-3rem))]" : "w-full max-w-md")}>
           <div
             ref={searchListRef}
             id={searchResultsId}
             role="listbox"
             aria-label="Matching products"
-            className="max-h-72 overflow-y-auto"
+            className={cn("overflow-y-auto", addLineBelow ? "max-h-[26rem]" : "max-h-72")}
           >
             {showChips ? (
               <div className="flex flex-wrap gap-1.5 border-b p-2">
@@ -1945,7 +1964,7 @@ export function DocumentLineEditor({
             ) : (
               <ul role="presentation">
                 {searchResults.map((p, index) => (
-                  <li key={p.id} role="presentation" className="flex items-center gap-2 pl-2 pr-2">
+                  <li key={p.id} role="presentation" className={cn("flex items-center gap-2", addLineBelow ? "border-b px-2 last:border-b-0" : "pl-2 pr-2")}>
                     {!swapLineId ? (
                       <Checkbox
                         className="mt-0"
@@ -1962,30 +1981,51 @@ export function DocumentLineEditor({
                       aria-selected={index === highlightIndex}
                       tabIndex={-1}
                       className={cn(
-                        "flex min-w-0 flex-1 items-start gap-3 px-3 py-2 text-left",
+                        "flex min-w-0 flex-1 items-start text-left",
+                        addLineBelow ? "rounded px-2 py-2" : "gap-3 px-3 py-2",
                         index === highlightIndex ? "bg-muted" : "hover:bg-muted/60"
                       )}
                       onMouseEnter={() => setHighlightIndex(index)}
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => addFromSearch(p, false)}
                     >
-                      <span className="flex min-w-0 flex-1 items-start gap-2">
-                        {isNumericItemCode(displayItemCode(p)) ? (
-                          <ItemCodeMark code={displayItemCode(p)} className="mt-0.5" />
-                        ) : null}
+                      {addLineBelow ? (
+                        // Name gets the full row width; the code chip sits on the detail line under it.
                         <span className="min-w-0 flex-1">
-                          <span className={cn("block text-sm font-medium leading-snug", CAPS_ON_PRODUCT_CLASS)}>{p.name}</span>
-                          <span className="mt-0.5 block text-xs text-muted-foreground">
-                            {[isNumericItemCode(displayItemCode(p)) ? null : p.sku, p.size?.trim(), productGroupLabel(productGroupKey(p))]
-                              .filter(Boolean)
-                              .join(" · ")}
-                            {qtyForAdd ? ` · Add at qty ${qtyForAdd}` : ""}
+                          <span className={cn("line-clamp-2 text-sm font-medium leading-snug", CAPS_ON_PRODUCT_CLASS)} title={p.name}>
+                            {p.name}
+                          </span>
+                          <span className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                            {isNumericItemCode(displayItemCode(p)) ? (
+                              <ItemCodeMark code={displayItemCode(p)} className="px-1 py-0.5 text-[11px] font-semibold shadow-none" />
+                            ) : null}
+                            <span className="min-w-0 truncate">
+                              {[isNumericItemCode(displayItemCode(p)) ? null : p.sku, p.size?.trim(), productGroupLabel(productGroupKey(p))]
+                                .filter(Boolean)
+                                .join(" · ")}
+                              {qtyForAdd ? ` · Add at qty ${qtyForAdd}` : ""}
+                            </span>
                           </span>
                         </span>
-                      </span>
+                      ) : (
+                        <span className="flex min-w-0 flex-1 items-start gap-2">
+                          {isNumericItemCode(displayItemCode(p)) ? (
+                            <ItemCodeMark code={displayItemCode(p)} className="mt-0.5" />
+                          ) : null}
+                          <span className="min-w-0 flex-1">
+                            <span className={cn("block text-sm font-medium leading-snug", CAPS_ON_PRODUCT_CLASS)}>{p.name}</span>
+                            <span className="mt-0.5 block text-xs text-muted-foreground">
+                              {[isNumericItemCode(displayItemCode(p)) ? null : p.sku, p.size?.trim(), productGroupLabel(productGroupKey(p))]
+                                .filter(Boolean)
+                                .join(" · ")}
+                              {qtyForAdd ? ` · Add at qty ${qtyForAdd}` : ""}
+                            </span>
+                          </span>
+                        </span>
+                      )}
                     </button>
                     {priceLabelFor(p) ? (
-                      <span className="shrink-0 text-sm tabular-nums">{priceLabelFor(p)}</span>
+                      <span className={cn("shrink-0 text-sm tabular-nums", addLineBelow && "w-[6.5rem] whitespace-nowrap text-right")}>{priceLabelFor(p)}</span>
                     ) : null}
                     {lineByLine ? (
                       <Input
@@ -2067,7 +2107,7 @@ export function DocumentLineEditor({
   return (
     <div ref={editorRef} className={cn("min-w-0", denseSheet ? "space-y-1" : "space-y-3")} onKeyDown={onEditorKeyDown}>
       {denseSheet ? null : <Label>{lineItemsLabel}</Label>}
-      {!inlineCatalogue && !fixedSheet && !pagedReceiving ? composer : null}
+      {!inlineCatalogue && !fixedSheet && !pagedReceiving && !composerAtBottom ? composer : null}
       {fixedSheet && !catalogError && filteredProducts == null ? (
         <p className="text-sm text-muted-foreground">Loading order sheet…</p>
       ) : null}
@@ -2394,13 +2434,14 @@ export function DocumentLineEditor({
                       </button>
                       <div className="min-w-0">
                         {fixedSheet || pagedReceiving ? (
-                          <p className={cn("line-clamp-2 text-sm font-medium leading-snug", CAPS_ON_PRODUCT_CLASS)}>
+                          <p className={cn(addLineBelow ? "break-words" : "line-clamp-2", "text-sm font-medium leading-snug", CAPS_ON_PRODUCT_CLASS)}>
                             {product?.name || l.name || l.sku}
                           </p>
                         ) : <button
                           type="button"
                           className={cn(
-                            "line-clamp-2 text-left text-sm font-medium leading-snug hover:underline",
+                            addLineBelow ? "break-words" : "line-clamp-2",
+                            "text-left text-sm font-medium leading-snug hover:underline",
                             CAPS_ON_PRODUCT_CLASS
                           )}
                           onClick={() => {
@@ -2412,7 +2453,7 @@ export function DocumentLineEditor({
                         >
                           {product?.name || l.name || l.sku}
                         </button>}
-                        {taxRateLabel && !showLineTaxColumn ? (
+                        {taxRateLabel && !showLineTaxColumn && (!addLineBelow || mixedLineTaxRates) ? (
                           <p className="mt-0.5 truncate text-xs text-muted-foreground">{taxRateLabel}</p>
                         ) : null}
                         {stockShort ? (
@@ -2641,7 +2682,7 @@ export function DocumentLineEditor({
               />
             ) : null}
           </div> : null}
-          {inlineCatalogue ? composer : null}
+          {inlineCatalogue || composerAtBottom ? <div className={composerAtBottom ? "mt-3" : undefined}>{composer}</div> : null}
           <div className={cn("flex justify-end", denseSheet ? "mt-1" : "mt-4")}>
             <dl className={cn("w-full max-w-xs text-sm", denseSheet ? "space-y-0.5 text-xs" : "space-y-1.5")}>
               {totalTax > 0 && !linesAreTaxInclusive ? (

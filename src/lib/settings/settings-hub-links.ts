@@ -8,6 +8,8 @@ export type SettingsHubLink = {
   requiresPlatformOperator?: boolean;
   /** FMCG manufacturer and bakery selling orgs. */
   requiresFmcg?: boolean;
+  /** Shown only when the org has this feature flag on. */
+  requiresFeatureFlag?: string;
   /** Extra search words (synonyms people type that are not in the label or description). */
   keywords?: string[];
 };
@@ -27,6 +29,7 @@ export const SETTINGS_HUB_GROUPS: SettingsHubGroup[] = [
       { href: "/settings/fmcg-setup", label: "FMCG operational setup", description: "Opening date, costing, Kenya tax and reconciliation checks", icon: "ClipboardCheck", requiresPermissions: ["admin.settings", "finance.close.write"], requiresFmcg: true },
       { href: "/settings/org", label: "Organization profile", description: "Org name, address, contact details and identity", icon: "Building", requiresPermissions: ["settings.org.read"] },
       { href: "/settings/print-formats", label: "Print formats", description: "Columns and details on invoices, statements and other documents", icon: "Printer", requiresPermissions: ["settings.org.read"] },
+      { href: "/settings/email-templates", label: "Email templates", description: "Subject and message for emailing invoices, credit notes and delivery notes", icon: "Mail", requiresPermissions: ["settings.org.read"], requiresFeatureFlag: "emailTemplates", keywords: ["email", "invoice email", "message", "subject"] },
       { href: "/settings/compliance-documents", label: "Compliance documents", description: "KRA PIN, incorporation, KEBS and other certificates", icon: "FileCheck", requiresPermissions: ["settings.org.read"] },
       { href: "/settings/environment", label: "Environment", description: "Sandbox dummy data and Go Live", icon: "FlaskConical", requiresPermissions: ["settings.org.read"] },
       { href: "/settings/platform", label: "Platform control", description: "Cross-tenant platform settings", icon: "Shield", requiresPermissions: ["platform.read"], requiresPlatformOperator: true },

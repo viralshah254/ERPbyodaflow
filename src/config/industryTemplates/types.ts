@@ -55,7 +55,13 @@ export type FeatureFlagKey =
   | "logisticsTrips"
   | "massBalanceYield"
   /** AI assistant (org-level product; off until enabled in platform / org flags) */
-  | "copilot";
+  | "copilot"
+  /** Document lines: Qty before UOM, a unit price column, and the add-line search under the lines (Top Food). */
+  | "docLinesQtyFirst"
+  /** "Alt qty" print column and report column: the quantity in the product's other unit (Top Food). */
+  | "alternateUomQty"
+  /** Email templates per document type, several To/CC addresses when sending (Top Food). */
+  | "emailTemplates";
 
 export type NavSectionKey =
   | "core"

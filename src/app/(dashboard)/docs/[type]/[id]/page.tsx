@@ -32,6 +32,7 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { EmailRecipientsInput, hasInvalidEmail } from "@/components/docs/EmailRecipientsInput";
 import {
   Sheet,
   SheetContent,
@@ -89,6 +90,7 @@ import {
   requestDocumentApprovalApi,
   sendDocumentEmailApi,
   fetchDocumentBillingRecipientsApi,
+  type DocumentEmailDraft,
   settleInvoiceApi,
   uploadDocumentAttachmentApi,
 } from "@/lib/api/documents";
@@ -387,6 +389,8 @@ export default function DocViewPage() {
   const industryCategory = useOrgContextStore((s) => s.industryCategory);
   const fmcgOrg =
     industryCategory === "FMCG" || (industryCategory !== "SEAFOOD" && isFmcgOrg(templateId));
+  /** Qty before UOM and a unit price on every document's lines (feature flag docLinesQtyFirst). */
+  const qtyFirst = useOrgContextStore((s) => s.featureFlags.docLinesQtyFirst === true);
   const fmcgSellingOrg = (FMCG_SELLING_TEMPLATE_IDS as readonly string[]).includes(
     canonicalIndustryTemplateId(templateId),
   );
@@ -432,17 +436,36 @@ export default function DocViewPage() {
   const [emailDefaultsLoading, setEmailDefaultsLoading] = React.useState(false);
   const [emailDefaultsError, setEmailDefaultsError] = React.useState(false);
   const billingEmailType = type === "invoice" || type === "credit-note" || type === "debit-note" ? type : undefined;
+  /** Templates, several To and CC addresses, editable text (feature flag emailTemplates). */
+  const emailTemplatesOn = useOrgContextStore((s) => s.featureFlags.emailTemplates === true);
+  const [emailCc, setEmailCc] = React.useState("");
+  const [emailDrafts, setEmailDrafts] = React.useState<DocumentEmailDraft[]>([]);
+  const [emailTemplateId, setEmailTemplateId] = React.useState("");
+  const [emailSubject, setEmailSubject] = React.useState("");
+  const [emailMessage, setEmailMessage] = React.useState("");
+  const emailLookupType = billingEmailType ?? (emailTemplatesOn && type === "delivery-note" ? "delivery-note" : undefined);
   React.useEffect(() => {
-    if (!emailDialogOpen || !billingEmailType) return;
+    if (!emailDialogOpen || !emailLookupType) return;
     let current = true;
     setEmailDefaultsLoading(true);
     setEmailDefaultsError(false);
-    void fetchDocumentBillingRecipientsApi(billingEmailType, id)
-      .then(({ recipients }) => { if (current) setEmailTo(recipients.join(", ")); })
+    setEmailCc("");
+    setEmailDrafts([]);
+    void fetchDocumentBillingRecipientsApi(emailLookupType, id)
+      .then(({ recipients, templates }) => {
+        if (!current) return;
+        setEmailTo(recipients.join(", "));
+        const drafts = templates ?? [];
+        setEmailDrafts(drafts);
+        const first = drafts.find((d) => d.isDefault) ?? drafts[0];
+        setEmailTemplateId(first?.id ?? "");
+        setEmailSubject(first?.subject ?? "");
+        setEmailMessage(first?.message ?? "");
+      })
       .catch(() => { if (current) setEmailDefaultsError(true); })
       .finally(() => { if (current) setEmailDefaultsLoading(false); });
     return () => { current = false; };
-  }, [billingEmailType, emailDialogOpen, id]);
+  }, [emailLookupType, emailDialogOpen, id]);
   const [settleOpen, setSettleOpen] = React.useState(false);
   const [settleStep, setSettleStep] = React.useState<"payment" | "terms">("payment");
   const [settleDocumentDate, setSettleDocumentDate] = React.useState("");
@@ -1925,7 +1948,7 @@ export default function DocViewPage() {
       line.sourceQuantity != null || line.receiptVarianceKg != null
     )
   );
-  const lineLayout = showReceiptVariance ? "document-lines-receipt" : isPurchaseDoc ? "document-lines-purchase" : "";
+  const lineLayout = `${showReceiptVariance ? "document-lines-receipt" : isPurchaseDoc ? "document-lines-purchase" : ""}${qtyFirst ? " document-lines-qty-first" : ""}`;
   const hideSalesUom =
     canonicalIndustryTemplateId(templateId) === FMCG_BAKERY_TEMPLATE_ID &&
     (type === "invoice" || type === "delivery-note");
@@ -3205,13 +3228,14 @@ export default function DocViewPage() {
                     showAlternateCurrency={type !== "delivery-note"}
                     fmcgOrg={fmcgOrg}
                     hideUom={hideSalesUom}
+                    qtyFirst={qtyFirst}
                   />
                 ) : (
                   <>
                   <div className={`document-lines rounded border ${lineLayout}${hideSalesUom ? " document-lines-no-uom" : ""}`}>
                     <div className="document-line-grid document-line-head border-b px-2.5 py-2 text-xs font-medium text-muted-foreground">
                       <span>Description</span>
-                      {hideSalesUom ? null : <span className="text-right">UOM</span>}
+                      {hideSalesUom || qtyFirst ? null : <span className="text-right">UOM</span>}
                       {isGrnDoc ? (
                         <>
                           {showReceiptVariance && <span className="text-right">Ordered</span>}
@@ -3221,8 +3245,9 @@ export default function DocViewPage() {
                       ) : (
                         <span className="text-right">Qty</span>
                       )}
+                      {qtyFirst && !hideSalesUom ? <span className="text-right">UOM</span> : null}
                       <span className="text-right">{isGrnDoc ? "Unbilled" : isAdjustment ? "Source qty" : "Remaining"}</span>
-                      {isPurchaseDoc ? <span className="text-right">Unit price</span> : null}
+                      {isPurchaseDoc || qtyFirst ? <span className="text-right whitespace-nowrap">Unit price</span> : null}
                       {!isPurchaseDoc && !isGrnDoc ? (
                         <span className="text-right whitespace-nowrap">Disc %</span>
                       ) : null}
@@ -3250,7 +3275,8 @@ export default function DocViewPage() {
                         (orderedQty != null && receivedQty != null ? receivedQty - orderedQty : undefined);
                       const unitPrice =
                         line.unitPrice ??
-                        (receivedQty && receivedQty > 0 && line.amount != null
+                        // Sales lines carry a discount, so amount ÷ qty is not the unit price there.
+                        (!isPurchaseDoc && (line.discount ?? 0) > 0 ? undefined : receivedQty && receivedQty > 0 && line.amount != null
                           ? line.amount / receivedQty
                           : line.qty && line.qty > 0 && line.amount != null
                             ? line.amount / line.qty
@@ -3299,7 +3325,7 @@ export default function DocViewPage() {
                               </p>
                             ) : null}
                           </div>
-                          {hideSalesUom ? null : <LinePackingCell unit={line.unit} packing={line.packing} />}
+                          {hideSalesUom || qtyFirst ? null : <LinePackingCell unit={line.unit} packing={line.packing} />}
                           {isGrnDoc ? (
                             <>
                               {showReceiptVariance && (
@@ -3324,11 +3350,14 @@ export default function DocViewPage() {
                           ) : (
                             <span data-line-label="Qty" className="text-right">{line.qty ?? "—"}</span>
                           )}
+                          {qtyFirst && !hideSalesUom ? (
+                            <LinePackingCell unit={line.unit} packing={line.packing} lineLabel="UOM" />
+                          ) : null}
                           <span data-line-label={isGrnDoc ? "Unbilled" : isAdjustment ? "Source qty" : "Remaining"} className="text-right">
                             {(isAdjustment ? line.sourceQuantity : line.remainingQuantity)?.toLocaleString() ?? "—"}
                           </span>
-                          {isPurchaseDoc ? (
-                            <span data-line-label="Unit price" className="text-right">
+                          {isPurchaseDoc || qtyFirst ? (
+                            <span data-line-label="Unit price" className="text-right tabular-nums whitespace-nowrap">
                               {unitPrice != null ? (
                                 formatMoney(unitPrice, document?.currency ?? "KES")
                               ) : (
@@ -4474,6 +4503,15 @@ export default function DocViewPage() {
           )}
           <div className="space-y-2">
             <Label htmlFor="document-email-to">To</Label>
+            {emailTemplatesOn ? (
+              <EmailRecipientsInput
+                id="document-email-to"
+                placeholder="Type an email and press Enter; add as many as you need"
+                value={emailTo}
+                disabled={emailDefaultsLoading || emailSending}
+                onChange={setEmailTo}
+              />
+            ) : (
             <Input
               id="document-email-to"
               placeholder={billingEmailType ? "Email addresses, separated by commas" : "Leave blank to use the customer email on file"}
@@ -4481,6 +4519,7 @@ export default function DocViewPage() {
               disabled={emailDefaultsLoading || emailSending}
               onChange={(event) => setEmailTo(event.target.value)}
             />
+            )}
             {billingEmailType && (
               <p className="text-xs text-muted-foreground" role="status">
                 {emailDefaultsLoading ? "Loading billing recipients…"
@@ -4489,15 +4528,74 @@ export default function DocViewPage() {
               </p>
             )}
           </div>
+          {emailTemplatesOn ? (
+            <>
+              <div className="space-y-2">
+                <Label htmlFor="document-email-cc">CC</Label>
+                <EmailRecipientsInput
+                  id="document-email-cc"
+                  placeholder="Optional: copy colleagues or the buyer's accounts team"
+                  value={emailCc}
+                  disabled={emailDefaultsLoading || emailSending}
+                  onChange={setEmailCc}
+                />
+              </div>
+              {emailDrafts.length ? (
+                <>
+                  <div className="space-y-2">
+                    <Label htmlFor="document-email-template">Template</Label>
+                    <select
+                      id="document-email-template"
+                      className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                      value={emailTemplateId}
+                      disabled={emailSending}
+                      onChange={(event) => {
+                        const next = emailDrafts.find((d) => d.id === event.target.value);
+                        setEmailTemplateId(event.target.value);
+                        if (next) {
+                          setEmailSubject(next.subject);
+                          setEmailMessage(next.message);
+                        }
+                      }}
+                    >
+                      {emailDrafts.map((d) => (
+                        <option key={d.id} value={d.id}>{d.name}{d.isDefault ? " (default)" : ""}</option>
+                      ))}
+                    </select>
+                    <p className="text-xs text-muted-foreground">
+                      Edit templates in <Link href="/settings/email-templates" className="underline underline-offset-2">Settings → Email templates</Link>.
+                    </p>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="document-email-subject">Subject</Label>
+                    <Input id="document-email-subject" value={emailSubject} maxLength={200} disabled={emailSending} onChange={(e) => setEmailSubject(e.target.value)} />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="document-email-message">Message</Label>
+                    <Textarea id="document-email-message" rows={7} value={emailMessage} maxLength={5000} disabled={emailSending} onChange={(e) => setEmailMessage(e.target.value)} />
+                  </div>
+                </>
+              ) : null}
+            </>
+          ) : null}
           <div className="flex justify-end gap-2">
             <Button variant="outline" disabled={emailSending} onClick={() => setEmailDialogOpen(false)}>Cancel</Button>
             <Button
               disabled={emailSending || emailDefaultsLoading || Boolean(billingEmailType && !emailTo.trim())}
               onClick={async () => {
+                if (emailTemplatesOn && (hasInvalidEmail(emailTo) || hasInvalidEmail(emailCc))) {
+                  toast.error("Fix the email addresses marked in red, then send.");
+                  return;
+                }
                 setEmailSending(true);
                 try {
-                  const result = await sendDocumentEmailApi(billingEmailType ?? "delivery-note", id, { overrideTo: emailTo.trim() || undefined });
-                  toast.success(`Sent to ${result.to}`);
+                  const result = await sendDocumentEmailApi(billingEmailType ?? "delivery-note", id, {
+                    overrideTo: emailTo.trim() || undefined,
+                    ...(emailTemplatesOn
+                      ? { cc: emailCc, templateId: emailTemplateId || undefined, subject: emailSubject, message: emailMessage }
+                      : {}),
+                  });
+                  toast.success(`Sent to ${result.to}${result.cc ? `, cc ${result.cc}` : ""}`);
                   setEmailDialogOpen(false);
                   await refreshDocument(true);
                 } catch (error) {

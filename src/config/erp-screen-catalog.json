@@ -5995,6 +5995,32 @@
     "hints": []
   },
   {
+    "route": "/settings/email-templates",
+    "title": "Email templates",
+    "description": "The subject and message sent with invoices, credit notes, debit notes and delivery notes.",
+    "sections": [
+      {
+        "title": "Document types",
+        "description": "Pick the document type whose email templates you want to edit."
+      },
+      {
+        "title": "Placeholders",
+        "description": "Insert fields such as the document number, customer name and total; they fill in when the email opens."
+      },
+      {
+        "title": "Templates",
+        "description": "Name each template, set its subject and message, and mark one as the default."
+      }
+    ],
+    "fields": [
+      "Template name",
+      "Subject",
+      "Message",
+      "Default"
+    ],
+    "hints": []
+  },
+  {
     "route": "/settings/compliance-documents",
     "title": "Compliance documents",
     "description": "Keep the company's certificates and registrations in one place: KRA PIN, incorporation, KEBS, permits.",

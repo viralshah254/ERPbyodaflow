@@ -28,9 +28,10 @@ export default function SettingsHubPage() {
   const industryCategory = useOrgContextStore((s) => s.industryCategory);
   const fmcg = industryCategory === "FMCG" || (industryCategory !== "SEAFOOD" && isFmcgOrg(templateId));
 
+  const featureFlags = useOrgContextStore((s) => s.featureFlags);
   const visibleGroups = React.useMemo(
-    () => visibleSettingsHubGroups({ permissions, isPlatformOperator, fmcg }),
-    [permissions, isPlatformOperator, fmcg],
+    () => visibleSettingsHubGroups({ permissions, isPlatformOperator, fmcg, featureFlags }),
+    [permissions, isPlatformOperator, fmcg, featureFlags],
   );
   const router = useRouter();
   const [query, setQuery] = React.useState("");

@@ -200,9 +200,9 @@ export function CommandPalette() {
   const settingsItems = React.useMemo(() => {
     const fmcg = industryCategory === "FMCG" || (industryCategory !== "SEAFOOD" && isFmcgOrg(templateId));
     return settingsHubCommandItems(
-      visibleSettingsHubGroups({ permissions, isPlatformOperator, fmcg }),
+      visibleSettingsHubGroups({ permissions, isPlatformOperator, fmcg, featureFlags }),
     );
-  }, [permissions, isPlatformOperator, industryCategory, templateId]);
+  }, [permissions, isPlatformOperator, industryCategory, templateId, featureFlags]);
   const navItems = React.useMemo(
     () => flattenNavSectionsToCommandItems(visibleSections, [
       ...COMMAND_NAV_FALLBACK_ITEMS.filter(

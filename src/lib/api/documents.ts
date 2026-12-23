@@ -1455,7 +1455,13 @@ export async function settleInvoiceApi(
 
 export type BillingDocumentType = "invoice" | "credit-note" | "debit-note";
 
-export async function fetchDocumentBillingRecipientsApi(type: BillingDocumentType, id: string): Promise<{ recipients: string[] }> {
+/** An email template filled in for one document (orgs with the emailTemplates flag). */
+export type DocumentEmailDraft = { id: string; name: string; isDefault: boolean; subject: string; message: string };
+
+export async function fetchDocumentBillingRecipientsApi(
+  type: BillingDocumentType | "delivery-note",
+  id: string
+): Promise<{ recipients: string[]; templates?: DocumentEmailDraft[] }> {
   requireLiveApi("Billing email recipients");
   return apiRequest(`/api/documents/${type}/${docIdPathSegment(id)}/email`);
 }
@@ -1463,13 +1469,33 @@ export async function fetchDocumentBillingRecipientsApi(type: BillingDocumentTyp
 export async function sendDocumentEmailApi(
   type: BillingDocumentType | "purchase-order" | "delivery-note",
   id: string,
-  options?: { overrideTo?: string }
-): Promise<{ sent: boolean; to: string }> {
+  options?: { overrideTo?: string; cc?: string; templateId?: string; subject?: string; message?: string }
+): Promise<{ sent: boolean; to: string; cc?: string }> {
   requireLiveApi("Send document email");
-  return apiRequest(`/api/documents/${type}/${docIdPathSegment(id)}/email`, {
-    method: "POST",
-    body: options?.overrideTo?.trim() ? { overrideTo: options.overrideTo.trim() } : {},
-  });
+  const body: Record<string, string> = {};
+  if (options?.overrideTo?.trim()) body.overrideTo = options.overrideTo.trim();
+  if (options?.cc?.trim()) body.cc = options.cc.trim();
+  if (options?.templateId) body.templateId = options.templateId;
+  if (options?.subject?.trim()) body.subject = options.subject.trim();
+  if (options?.message?.trim()) body.message = options.message.trim();
+  return apiRequest(`/api/documents/${type}/${docIdPathSegment(id)}/email`, { method: "POST", body });
+}
+
+export type EmailTemplateRow = { id?: string; docType: string; name: string; subject: string; body: string; isDefault: boolean };
+export type EmailTemplatesSettings = {
+  templates: EmailTemplateRow[];
+  docTypes: Array<{ key: string; label: string; standard: EmailTemplateRow }>;
+  placeholders: Array<{ key: string; label: string }>;
+};
+
+export async function fetchEmailTemplatesApi(): Promise<EmailTemplatesSettings> {
+  requireLiveApi("Email templates");
+  return apiRequest("/api/settings/email-templates");
+}
+
+export async function saveEmailTemplatesApi(templates: EmailTemplateRow[]): Promise<{ templates: EmailTemplateRow[] }> {
+  requireLiveApi("Email templates");
+  return apiRequest("/api/settings/email-templates", { method: "PUT", body: { templates } });
 }
 
 export async function sendInvoiceEmailApi(
