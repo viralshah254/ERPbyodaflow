@@ -32,7 +32,7 @@ const QUICK_LINKS = [
   { href: "/reports/saved", label: "Saved Views", desc: "Your saved report views", icon: "Bookmark" as const },
   { href: "/reports/scheduled", label: "Scheduled", desc: "Automated report schedules", icon: "Clock" as const },
   { href: "/reports/exports", label: "Exports", desc: "Export history & downloads", icon: "Download" as const },
-  { href: "/reports/kra-cu", label: "KRA CU numbers", desc: "Invoice number beside the KRA Control Unit number", icon: "Receipt" as const },
+  { href: "/finance/kra-signing", label: "KRA signing monitor", desc: "KRA status and CU numbers for sales and supplier bills, with export", icon: "Receipt" as const },
   { href: "/reports/vat-summary", label: "VAT summary", desc: "VAT output, input, net", icon: "Receipt" as const },
   { href: "/reports/wht-summary", label: "WHT summary", desc: "Withholding tax by period", icon: "Percent" as const },
   { href: "/reports/commission-reconciliation", label: "Commission reconciliation", desc: "Sales/commission/top-up/journal/settlement", icon: "Scale" as const },
@@ -104,7 +104,7 @@ export default function ReportsPage() {
           <Input type="search" aria-label="Search reports" placeholder="Search reports…" value={search} onChange={(event) => setSearch(event.target.value)} />
         )}
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {QUICK_LINKS.filter((link) => matches(`${link.label} ${link.desc}`) && (!isFmcg || !["Commission reconciliation", "Batch Costing"].includes(link.label)) && (!["VAT summary", "WHT summary", "KRA CU numbers"].includes(link.label) || canTax) && (link.label !== "Scheduled" || canReadSchedules) && (!["Exports", "Snapshots"].includes(link.label) || canReadExports)).map(({ href, label, desc, icon }) => {
+          {QUICK_LINKS.filter((link) => matches(`${link.label} ${link.desc}`) && (!isFmcg || !["Commission reconciliation", "Batch Costing"].includes(link.label)) && (!["VAT summary", "WHT summary", "KRA signing monitor"].includes(link.label) || canTax) && (link.label !== "Scheduled" || canReadSchedules) && (!["Exports", "Snapshots"].includes(link.label) || canReadExports)).map(({ href, label, desc, icon }) => {
             const Icon = (Icons[icon] || Icons.FileText) as React.ComponentType<{ className?: string }>;
             const count =
               label === "Saved Views" ? savedCount :

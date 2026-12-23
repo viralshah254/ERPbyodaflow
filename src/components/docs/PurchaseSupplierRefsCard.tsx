@@ -101,7 +101,7 @@ export function PurchaseSupplierRefsCard({
           </Button>
         ) : null}
         <Button type="button" size="sm" variant="outline" asChild>
-          <Link href="/reports/kra-cu">Compare with KRA</Link>
+          <Link href="/finance/kra-signing?tab=purchases">Compare with KRA</Link>
         </Button>
       </div>
     </div>
