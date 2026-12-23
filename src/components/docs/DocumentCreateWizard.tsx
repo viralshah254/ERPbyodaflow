@@ -1357,7 +1357,8 @@ export function DocumentCreateWizard({
         id: l.id ?? `edit-line-${i}`,
         productId: l.productId ?? "",
         sku: l.productSku ?? "",
-        name: l.description ?? l.productName ?? "",
+        // The matched ERP product's name, not the customer's PO wording.
+        name: l.productName || l.description || "",
         uom: l.unit ?? "EA",
         qty,
         baseQty: qty,
