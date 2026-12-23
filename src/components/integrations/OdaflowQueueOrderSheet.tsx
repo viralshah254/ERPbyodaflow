@@ -639,59 +639,12 @@ export function OdaflowQueueOrderSheet({
     applyCustomer(option);
   }
 
-  async function checkProductMapping(lineIndex: number, option: AsyncSearchableSelectOption | null) {
-    if (!option) {
-      applyProduct(lineIndex, null);
-      return;
-    }
-    const line = order?.lines.find((l) => l.index === lineIndex);
-    const odaflowProductId = line?.odaflowProductId;
-    // Optimistic: show the pick immediately.
+  /**
+   * The ERP catalog decides; the server remembers the pick for this customer in the ERP.
+   * No SFA product link is saved, so there is nothing in SFA to check or override.
+   */
+  function checkProductMapping(lineIndex: number, option: AsyncSearchableSelectOption | null) {
     applyProduct(lineIndex, option);
-    // Email LPO lines with no SFA product ("unmatched-line:N", or a supermarket item code) are saved
-    // per chain as customer item codes, not as SFA product links, so an existing link is no conflict.
-    if (!odaflowProductId || !isSfaProductId(odaflowProductId)) return;
-    // Email LPO: the ERP catalog decides and the pick is remembered for this supermarket chain.
-    // No SFA product link is saved, so there is nothing in SFA to override.
-    if (order?.channel === "modern_trade") return;
-    // SFA put the wrong size on this line (its 450G product on a 200G LPO line). The server saves no
-    // link from such a line, so the reviewer's pick cannot override anything: nothing to warn about.
-    if (line?.blockReason && /SFA matched a different pack size/i.test(line.blockReason)) return;
-    // User already confirmed override for this line onto this ERP product — keep it.
-    if (replacedProductLines[lineIndex] === option.id) return;
-
-    setProductLineChecking(lineIndex, true);
-    try {
-      const { mappings } = await lookupOdaflowErmByEntityId({
-        entityType: "product",
-        entityId: option.id,
-      });
-      const currentKind = sfaProductKindFromOrderChannel(order?.channel);
-      const conflicts = filterConflictingProductMappings(
-        odaflowProductId,
-        line?.packSize,
-        currentKind,
-        mappings,
-        { name: line?.productName, barcode: line?.barcode }
-      );
-      if (conflicts.length > 0) {
-        applyProduct(lineIndex, null);
-        const sameCatalog = conflicts.some((m) =>
-          hasSameCatalogConflict(currentKind, odaflowProductId, m)
-        );
-        setMappingConflict({
-          kind: "product",
-          lineIndex,
-          option,
-          existingMappings: conflicts,
-          conflictReason: sameCatalog ? "same_catalog" : "size_mismatch",
-        });
-      }
-    } catch {
-      /* proceed without blocking — selection already applied */
-    } finally {
-      setProductLineChecking(lineIndex, false);
-    }
   }
 
   const mappingCheckBusy = checkingProductLines.size > 0;
@@ -941,6 +894,23 @@ export function OdaflowQueueOrderSheet({
                   <p className="text-xs text-muted-foreground">
                     Odaflow sent “{order.customerName}” — pick your matching customer below or add a new one.
                   </p>
+                ) : null}
+                {!selectedCustomer && order.customerSuggestions?.length ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {order.customerSuggestions.map((suggestion) => (
+                      <Button
+                        key={suggestion.id}
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-auto whitespace-normal py-1 text-left text-xs"
+                        disabled={submitting}
+                        onClick={() => checkCustomerMapping({ id: suggestion.id, label: suggestion.name })}
+                      >
+                        {suggestion.name}
+                      </Button>
+                    ))}
+                  </div>
                 ) : null}
                 <AsyncSearchableSelect
                   value={erpPartyId}

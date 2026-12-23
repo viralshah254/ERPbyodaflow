@@ -134,6 +134,8 @@ export interface OdaflowQueueOrderPreview {
   salesRepName?: string;
   salesRepPhone?: string;
   customerNeedsMatch: boolean;
+  /** ERP customers the order's name could be, for a one-click pick. */
+  customerSuggestions?: Array<{ id: string; name: string }>;
   erpPartyId?: string;
   erpPartyName?: string;
   /** Ship-to branch already chosen for this order (ERP party site). */
