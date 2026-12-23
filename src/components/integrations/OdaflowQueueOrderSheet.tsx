@@ -323,6 +323,8 @@ export function OdaflowQueueOrderSheet({
   /** Product line → ERP product id the user confirmed via "Change mapping anyway". */
   const [replacedProductLines, setReplacedProductLines] = React.useState<Record<number, string>>({});
   const [extraLines, setExtraLines] = React.useState<QueueDraftExtraLine[]>([]);
+  /** PO lines the reviewer deleted because the customer did not order them. */
+  const [removedLines, setRemovedLines] = React.useState<Set<number>>(() => new Set());
   /** False until this open has loaded the queue item and any saved draft. */
   const [draftHydrated, setDraftHydrated] = React.useState(false);
   const [pricingReminderDismissed, setPricingReminderDismissed] = React.useState(false);
@@ -386,6 +388,7 @@ export function OdaflowQueueOrderSheet({
       }
       setReplacedProductLines(replaced);
       setExtraLines(draft?.extraLines ?? []);
+      setRemovedLines(new Set(draft?.removedLines ?? []));
       const raw = (data.item.rawPayload ?? {}) as {
         channel?: string;
         customerName?: string;
@@ -525,6 +528,7 @@ export function OdaflowQueueOrderSheet({
       setItem(null);
       setOrder(null);
       setExtraLines([]);
+      setRemovedLines(new Set());
       setLinePacking({});
       setPackagingByProduct({});
       setMappingConflict(null);
@@ -558,6 +562,7 @@ export function OdaflowQueueOrderSheet({
         ? { partyId: shipTo.partyId, option: { id: shipTo.option.id, label: shipTo.option.label, description: shipTo.option.description } }
         : null,
       extraLines,
+      removedLines: [...removedLines],
       replacedProductLines: Object.fromEntries(
         Object.entries(replacedProductLines).map(([index, productId]) => [index, productId])
       ),
@@ -573,6 +578,7 @@ export function OdaflowQueueOrderSheet({
     deliveryDraft,
     shipTo,
     extraLines,
+    removedLines,
     replacedProductLines,
   ]);
 
@@ -684,24 +690,38 @@ export function OdaflowQueueOrderSheet({
 
   const mappingCheckBusy = checkingProductLines.size > 0;
   const customerReady = Boolean(erpPartyId);
-  const allProductsReady = order?.lines.every((line) => Boolean(lineProducts[line.index]?.id)) ?? false;
+  const keptLines = order?.lines.filter((line) => !removedLines.has(line.index)) ?? [];
+  const allProductsReady = keptLines.every((line) => Boolean(lineProducts[line.index]?.id));
   const extraLinesReady = extraLines.every((line) => Boolean(line.product?.id) && line.qty >= 1);
-  const canSubmit = customerReady && allProductsReady && extraLinesReady && !submitting && !mappingCheckBusy;
+  const hasAnyLine = keptLines.length > 0 || extraLines.length > 0;
+  const canSubmit =
+    customerReady && allProductsReady && extraLinesReady && hasAnyLine && !submitting && !mappingCheckBusy;
+
+  function setLineRemoved(lineIndex: number, removed: boolean) {
+    setRemovedLines((prev) => {
+      const next = new Set(prev);
+      if (removed) next.add(lineIndex);
+      else next.delete(lineIndex);
+      return next;
+    });
+  }
 
   async function handleCreateSalesOrder() {
     if (!queueId || !order || !erpPartyId) return;
     setSubmitting(true);
+    const lines = order.lines.filter((line) => !removedLines.has(line.index));
+    const removedLineIndexes = [...removedLines].sort((a, b) => a - b);
     try {
       const resolvedProducts: Record<number, AsyncSearchableSelectOption> = { ...lineProducts };
       await Promise.all(
-        order.lines.map(async (line) => {
+        lines.map(async (line) => {
           const live = await resolveCatalogProduct(line, resolvedProducts[line.index]?.id);
           if (live) resolvedProducts[line.index] = live;
         })
       );
       setLineProducts(resolvedProducts);
 
-      const missing = order.lines.find((line) => !resolvedProducts[line.index]?.id);
+      const missing = lines.find((line) => !resolvedProducts[line.index]?.id);
       if (missing) {
         toast.error(`Product on line ${missing.index + 1} is not in your catalog. Pick it before creating the order.`);
         return;
@@ -709,19 +729,19 @@ export function OdaflowQueueOrderSheet({
 
       const result = await createSalesOrderFromQueueItem(queueId, {
         erpPartyId,
-        lineProducts: order.lines.map((line) => ({
+        lineProducts: lines.map((line) => ({
           lineIndex: line.index,
           erpProductId: resolvedProducts[line.index]!.id,
         })),
-        lineQty: order.lines.map((line) => ({ lineIndex: line.index, qty: lineQty[line.index] ?? line.qty })),
-        linePacking: order.lines.map((line) => ({
+        lineQty: lines.map((line) => ({ lineIndex: line.index, qty: lineQty[line.index] ?? line.qty })),
+        linePacking: lines.map((line) => ({
           lineIndex: line.index,
           packing: packingValue(linePacking[line.index] ?? line.packing, line.unit),
         })),
         saveMappings,
         replaceProductMappingLines:
           saveMappings && Object.keys(replacedProductLines).length > 0
-            ? Object.keys(replacedProductLines).map(Number)
+            ? Object.keys(replacedProductLines).map(Number).filter((index) => !removedLines.has(index))
             : undefined,
         deliveryAddress: deliveryDraft.trim(),
         ...(shipToForCustomer
@@ -737,6 +757,7 @@ export function OdaflowQueueOrderSheet({
             qty: line.qty,
             packing: packingValue(line.packing),
           })),
+        ...(removedLineIndexes.length ? { removedLineIndexes } : {}),
       });
       clearOdaflowQueueOrderDraft(queueId);
       toast.success("Sales order created");
@@ -745,6 +766,12 @@ export function OdaflowQueueOrderSheet({
       router.push(`/docs/sales-order/${result.erpDocumentId}`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not create sales order");
+      // The server may have saved the order without the removed lines (and with the added
+      // ones), so line numbers moved. Start again from what it holds now.
+      if (removedLineIndexes.length || extraLines.length) {
+        clearOdaflowQueueOrderDraft(queueId);
+        void load();
+      }
     } finally {
       setSubmitting(false);
     }
@@ -971,11 +998,40 @@ export function OdaflowQueueOrderSheet({
                 <div className="flex items-center justify-between gap-2">
                   <Label>Order lines</Label>
                   <span className="text-xs text-muted-foreground">
-                    {order.matchedLineCount}/{order.totalLineCount} matched · {order.lines.length + extraLines.length} item(s)
+                    {order.matchedLineCount}/{order.totalLineCount} matched · {keptLines.length + extraLines.length} item(s)
+                    {removedLines.size > 0 ? ` · ${removedLines.size} removed` : ""}
                   </span>
                 </div>
                 <div className="space-y-3" data-arrow-nav="">
                   {order.lines.map((line) => {
+                    if (removedLines.has(line.index)) {
+                      return (
+                        <div
+                          key={line.index}
+                          className="flex items-center justify-between gap-3 rounded-md border border-dashed bg-muted/40 p-3"
+                        >
+                          <div className="min-w-0">
+                            <p className={cn("truncate font-medium text-muted-foreground line-through", CAPS_ON_PRODUCT_CLASS)}>
+                              {nameWithSize(line.productName, line.packSize) || "Unknown product"}
+                            </p>
+                            <p className="mt-0.5 text-xs text-muted-foreground">
+                              Removed · not on the customer&apos;s PO. It will not go on the sales order.
+                            </p>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            className="shrink-0"
+                            disabled={submitting}
+                            onClick={() => setLineRemoved(line.index, false)}
+                          >
+                            <Icons.Undo2 className="mr-1.5 h-3.5 w-3.5" />
+                            Undo
+                          </Button>
+                        </div>
+                      );
+                    }
                     // A product picked here settles the product issue; the line stops showing red.
                     const pickedHere = line.needsProductMatch && Boolean(lineProducts[line.index]?.id);
                     const showIssue = line.hasIssue && !(pickedHere && !line.needsPriceMatch);
@@ -991,7 +1047,8 @@ export function OdaflowQueueOrderSheet({
                             : "bg-background"
                       )}
                     >
-                      <div>
+                      <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
                         <p className={cn("font-medium", CAPS_ON_PRODUCT_CLASS)}>
                           {nameWithSize(line.productName, line.packSize) || "Unknown product"}
                         </p>
@@ -1018,6 +1075,20 @@ export function OdaflowQueueOrderSheet({
                         ) : line.isAutoMatched ? (
                           <p className="mt-1 text-xs text-green-700 dark:text-green-300">Matched automatically</p>
                         ) : null}
+                      </div>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          className="shrink-0 text-muted-foreground hover:text-red-700"
+                          disabled={submitting}
+                          onClick={() => setLineRemoved(line.index, true)}
+                          title="Not on the customer's PO? Remove it from this order."
+                          aria-label={`Remove ${line.productName ?? "line"} from this order`}
+                        >
+                          <Icons.Trash2 className="mr-1.5 h-4 w-4" />
+                          Remove
+                        </Button>
                       </div>
                       <div className="grid grid-cols-[7.5rem_minmax(0,1fr)] gap-3">
                         <div className="space-y-1">

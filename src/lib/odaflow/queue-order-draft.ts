@@ -19,6 +19,8 @@ export type OdaflowQueueOrderDraft = {
   deliveryAddress: string;
   extraLines: QueueDraftExtraLine[];
   replacedProductLines: Record<string, string>;
+  /** Order lines the reviewer deleted (not on the customer's PO). */
+  removedLines?: number[];
   /** Ship-to picked on the sheet, for that customer. */
   shipTo?: { partyId: string; option: QueueDraftOption } | null;
 };
@@ -73,6 +75,9 @@ export function readOdaflowQueueOrderDraft(queueId: string): OdaflowQueueOrderDr
       deliveryAddress: typeof parsed.deliveryAddress === "string" ? parsed.deliveryAddress : "",
       extraLines,
       replacedProductLines,
+      removedLines: Array.isArray(parsed.removedLines)
+        ? parsed.removedLines.filter((n): n is number => Number.isInteger(n) && n >= 0)
+        : [],
       shipTo:
         parsed.shipTo && typeof parsed.shipTo.partyId === "string" && isOption(parsed.shipTo.option)
           ? { partyId: parsed.shipTo.partyId, option: parsed.shipTo.option }

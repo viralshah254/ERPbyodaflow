@@ -263,6 +263,8 @@ export async function createSalesOrderFromQueueItem(
     /** Ship-to branch picked here. null: the customer address, no branch. Leave out to keep Odaflow's. */
     erpPartySiteId?: string | null;
     extraLines?: Array<{ erpProductId: string; qty: number; packing?: string }>;
+    /** Order lines the reviewer deleted: left off the sales order, no mapping saved. */
+    removedLineIndexes?: number[];
   }
 ): Promise<{ success: true; erpDocumentId: string; action: string }> {
   requireLiveApi("Odaflow integration");
