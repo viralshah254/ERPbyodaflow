@@ -610,7 +610,10 @@ export function DocumentCreateWizard({
 }: DocumentCreateWizardProps) {
   const isEditMode = mode === "edit" && !!existingDocument;
   const router = useRouter();
-  const scanId = useSearchParams().get("scanId");
+  const wizardSearchParams = useSearchParams();
+  const scanId = wizardSearchParams.get("scanId");
+  /** "Edit lines" opens the editor on the lines step, not the header. */
+  const startOnLines = wizardSearchParams.get("step") === "lines";
   const terminology = useTerminology();
   const orgRole = useOrgContextStore((s) => s.orgRole);
   const templateId = useOrgContextStore((s) => s.templateId);
@@ -1412,7 +1415,7 @@ export function DocumentCreateWizard({
     }
     setOverridePriceListId(doc.priceListId ?? null);
     setOverrideTaxConfigId(doc.taxConfigId ?? null);
-    setStep(1);
+    setStep(startOnLines && prefilled.length > 0 ? 2 : 1);
     setMaxStepReached(prefilled.length > 0 ? 2 : 1);
     editHydratedRef.current = true;
     queueMicrotask(() => {

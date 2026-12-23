@@ -3182,7 +3182,7 @@ export default function DocViewPage() {
               <CardContent className={compactDocument ? "p-2 sm:p-3" : "pt-4"}>
                 {showDocumentEdit && type === "sales-order" ? (
                   <div className="mb-3 flex justify-end">
-                    <Button size="sm" variant="outline" onClick={() => router.push(`/docs/${type}/${id}/edit`)}>
+                    <Button size="sm" variant="outline" onClick={() => router.push(`/docs/${type}/${id}/edit?step=lines`)}>
                       <Icons.Pencil className="mr-2 h-4 w-4" />
                       Edit lines
                     </Button>
