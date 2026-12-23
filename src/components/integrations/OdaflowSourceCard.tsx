@@ -155,6 +155,8 @@ export function OdaflowSourceCard({
   showPdfLink = true,
   className,
   pdfFill = false,
+  strip = false,
+  bare = false,
 }: {
   info: OdaflowSourceInfo;
   compact?: boolean;
@@ -168,7 +170,12 @@ export function OdaflowSourceCard({
   className?: string;
   /** Stretch the inline PDF to fill a side pane. */
   pdfFill?: boolean;
+  /** One-line summary bar; the full details and PDF open below it on demand. */
+  strip?: boolean;
+  /** Details only, no card or title (used inside the strip). */
+  bare?: boolean;
 }) {
+  const [stripOpen, setStripOpen] = React.useState(false);
   const arrival = modernTradeArrival({
     channel: info.odaflowChannel,
     orderTitle: info.orderTitle,
@@ -181,6 +188,63 @@ export function OdaflowSourceCard({
   const channel = odaflowChannelLabel(info.odaflowChannel);
   const placerRole =
     arrival === "field" ? "Merchandiser" : arrival === "email_lpo" ? null : ODAFLOW_SALES_REP_ROLE;
+
+  if (strip) {
+    const facts = [
+      info.sfaCustomerName ? { label: "SFA", value: info.sfaCustomerName } : null,
+      info.deliveryAddress ? { label: "Deliver to", value: info.deliveryAddress } : null,
+      info.salesRepName
+        ? { label: placerRole ?? "Placed by", value: [info.salesRepName, info.salesRepPhone].filter(Boolean).join(" · ") }
+        : null,
+    ].filter(Boolean) as Array<{ label: string; value: string }>;
+    return (
+      <div
+        className={cn(
+          "overflow-hidden rounded-lg border border-sky-300/50 bg-gradient-to-r from-sky-500/[0.08] via-sky-500/[0.03] to-transparent dark:border-sky-800/60",
+          className
+        )}
+      >
+        <button
+          type="button"
+          onClick={() => setStripOpen((v) => !v)}
+          aria-expanded={stripOpen}
+          className="group flex w-full min-w-0 items-center gap-2.5 px-3 py-1.5 text-left text-xs hover:bg-sky-500/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+        >
+          <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-sky-500/15 text-sky-700 dark:text-sky-300">
+            <Icons.ShoppingBag className="h-3.5 w-3.5" aria-hidden />
+          </span>
+          <span className="shrink-0 font-semibold text-sky-950 dark:text-sky-100">{title}</span>
+          <BuyerTypeBadge channel={info.odaflowChannel} />
+          <span className="flex min-w-0 flex-1 items-center gap-x-3 overflow-hidden">
+            {facts.map((f) => (
+              <span key={f.label} className="hidden min-w-0 truncate text-muted-foreground first:inline md:inline" title={`${f.label}: ${f.value}`}>
+                <span className="mr-1 opacity-70">{f.label}</span>
+                <span className="font-medium text-foreground">{f.value}</span>
+              </span>
+            ))}
+          </span>
+          {info.sourcePdfUrl ? (
+            <Icons.FileText className="h-3.5 w-3.5 shrink-0 text-sky-700/70 dark:text-sky-300/70" aria-label="Has the original PDF" />
+          ) : null}
+          <span className="flex shrink-0 items-center gap-1 text-muted-foreground group-hover:text-foreground">
+            <span className="hidden sm:inline">{stripOpen ? "Less" : "Details"}</span>
+            <Icons.ChevronDown className={cn("h-3.5 w-3.5 transition-transform duration-200", stripOpen && "rotate-180")} aria-hidden />
+          </span>
+        </button>
+        {stripOpen ? (
+          <div className="animate-in fade-in slide-in-from-top-1 border-t border-sky-300/40 px-3 pb-3 pt-2 dark:border-sky-800/50">
+            <OdaflowSourceCard
+              info={info}
+              showPdfPreview={showPdfPreview}
+              pdfPreviewDefaultExpanded={pdfPreviewDefaultExpanded}
+              pdfInAttachments={pdfInAttachments}
+              bare
+            />
+          </div>
+        ) : null}
+      </div>
+    );
+  }
 
   if (compact) {
     return (
@@ -236,18 +300,8 @@ export function OdaflowSourceCard({
     );
   }
 
-  return (
-    <Card className={cn("border-sky-200/80 bg-sky-50/50 dark:border-sky-900/50 dark:bg-sky-950/20", className)}>
-      <CardHeader className="pb-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <CardTitle className="text-base flex items-center gap-2">
-            <Icons.ShoppingBag className="h-4 w-4 text-sky-700 dark:text-sky-300" />
-            Odaflow SFA order
-          </CardTitle>
-          <BuyerTypeBadge channel={info.odaflowChannel} />
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-3 text-sm">
+  const details = (
+    <>
         <div className="grid gap-3 sm:grid-cols-2">
           <div>
             <p className="text-xs text-muted-foreground">Order type</p>
@@ -319,6 +373,24 @@ export function OdaflowSourceCard({
             No PDF was attached from Odaflow for this order.
           </p>
         )}
+    </>
+  );
+
+  if (bare) return <div className={cn("space-y-3 text-sm", className)}>{details}</div>;
+
+  return (
+    <Card className={cn("border-sky-200/80 bg-sky-50/50 dark:border-sky-900/50 dark:bg-sky-950/20", className)}>
+      <CardHeader className="pb-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CardTitle className="text-base flex items-center gap-2">
+            <Icons.ShoppingBag className="h-4 w-4 text-sky-700 dark:text-sky-300" />
+            Odaflow SFA order
+          </CardTitle>
+          <BuyerTypeBadge channel={info.odaflowChannel} />
+        </div>
+      </CardHeader>
+      <CardContent className="space-y-3 text-sm">
+        {details}
       </CardContent>
     </Card>
   );

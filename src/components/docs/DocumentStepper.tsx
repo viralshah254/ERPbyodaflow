@@ -35,8 +35,8 @@ export function DocumentStepper({
   const progress = (step / steps.length) * 100;
 
   return (
-    <div className={compact ? "space-y-1" : "space-y-3"}>
-      <div className="flex items-center justify-between gap-4 text-sm">
+    <div className={compact ? "rounded-lg border bg-card px-1.5 py-1 shadow-sm" : "space-y-3"}>
+      <div className={cn("flex items-center justify-between gap-4 text-sm", compact && "sr-only")}>
         <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-muted">
           <div
             className="h-full rounded-full bg-primary transition-all duration-300"
@@ -49,7 +49,7 @@ export function DocumentStepper({
       </div>
 
       <nav
-        className="flex items-start justify-between gap-2"
+        className={cn("flex justify-between gap-2", compact ? "items-center" : "items-start")}
         role="tablist"
         aria-label="Document wizard steps"
       >
@@ -73,7 +73,7 @@ export function DocumentStepper({
                 <div
                   aria-hidden
                   className={cn(
-                    compact ? "mt-3 hidden h-px min-w-4 flex-1 sm:block" : "mt-4 hidden h-px min-w-4 flex-1 sm:block",
+                    compact ? "hidden h-px min-w-4 flex-1 sm:block" : "mt-4 hidden h-px min-w-4 flex-1 sm:block",
                     isCompleted || isCurrent || isReachableForward ? "bg-primary/40" : "bg-border"
                   )}
                 />
@@ -98,7 +98,7 @@ export function DocumentStepper({
                 }}
                 className={cn(
                   compact
-                    ? "group flex min-w-0 flex-1 flex-col items-center gap-0.5 rounded-md px-1 py-0 transition-colors sm:px-2"
+                    ? "group flex min-w-0 shrink-0 flex-row items-center justify-center gap-1.5 rounded-md px-2 py-1 transition-colors"
                     : "group flex min-w-0 flex-1 flex-col items-center gap-1.5 rounded-lg px-1 py-1 transition-colors sm:px-2",
                   isCurrent && "bg-primary/5",
                   clickable && "cursor-pointer hover:bg-muted",
@@ -109,7 +109,7 @@ export function DocumentStepper({
                 <span
                   className={cn(
                     compact
-                      ? "flex h-6 w-6 items-center justify-center rounded-full text-xs font-semibold transition-colors"
+                      ? "flex h-5 w-5 items-center justify-center rounded-full text-[11px] font-semibold transition-colors"
                       : "flex h-8 w-8 items-center justify-center rounded-full text-sm font-semibold transition-colors",
                     isCurrent && "bg-primary text-primary-foreground shadow-sm",
                     isCompleted && "bg-emerald-600 text-white",
@@ -118,11 +118,12 @@ export function DocumentStepper({
                     isBlockedFuture && "border border-border bg-muted text-muted-foreground"
                   )}
                 >
-                  {isCompleted ? <Icons.Check className="h-4 w-4" aria-hidden /> : stepNumber}
+                  {isCompleted ? <Icons.Check className={compact ? "h-3 w-3" : "h-4 w-4"} aria-hidden /> : stepNumber}
                 </span>
                 <span
                   className={cn(
-                    "hidden max-w-[7rem] truncate text-center text-[11px] leading-tight sm:block",
+                    "hidden max-w-[7rem] truncate text-center leading-tight sm:block",
+                    compact ? "text-xs" : "text-[11px]",
                     isCurrent && "font-medium text-primary",
                     (isCompleted || isReachableForward) && "text-muted-foreground group-hover:text-foreground",
                     isBlockedFuture && "text-muted-foreground"

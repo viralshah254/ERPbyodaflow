@@ -110,7 +110,6 @@ import type { DocumentDetailRecord } from "@/lib/types/documents";
 import {
   DocumentDetailHeader,
   DocumentDetailHeaderSkeleton,
-  DocumentNumberField,
 } from "@/components/docs/document-detail-header";
 import { DocumentChainTimeline } from "@/components/docs/document-chain-timeline";
 import { DocumentLineProductDescription } from "@/components/docs/DocumentLineProductDescription";
@@ -2695,7 +2694,7 @@ export default function DocViewPage() {
         </div>
       }
     >
-      <div className={compactDocument ? "space-y-2.5" : "space-y-4"}>
+      <div className={compactDocument ? "space-y-2.5" : "space-y-3"}>
         {!draftCredit && (loading ? (
           <DocumentDetailHeaderSkeleton
             columns={type === "sales-order" || type === "delivery-note" ? 5 : 4}
@@ -2718,11 +2717,7 @@ export default function DocViewPage() {
                       />
                     ),
                   }]
-                : !compactDocument ? [{
-                    label: "Number",
-                    value: document?.number ? <DocumentNumberField number={document.number} /> : "—",
-                    mono: true,
-                  }] : []),
+                : []),
               ...(salesTaxDoc && (!compactDocument || listedCuNumber(document.kraSigning))
                 ? [
                     {
@@ -3076,7 +3071,7 @@ export default function DocViewPage() {
           </div>
         ) : null}
         {odaflowSource ? (
-          <OdaflowSourceCard info={odaflowSource} showPdfPreview={false} pdfInAttachments />
+          <OdaflowSourceCard info={odaflowSource} showPdfPreview={false} pdfInAttachments strip />
         ) : null}
         {document?.invoiceEditLock ? (
           <div className="rounded-md border border-border bg-muted/40 px-4 py-3 text-sm">

@@ -18,7 +18,7 @@ interface DocumentPageShellProps {
   children: React.ReactNode;
 }
 
-/** Unified document view layout: header + status bar + main + optional right panel. */
+/** Unified document view layout: one-row header (crumbs, title, status, actions) + main + optional right panel. */
 export function DocumentPageShell({
   title,
   breadcrumbs,
@@ -37,18 +37,17 @@ export function DocumentPageShell({
         breadcrumbs={breadcrumbs}
         actions={actions}
         sticky
-        actionsBelow
         dense
+        inlineCrumbs
+        wrapActions
         showCommandHint={false}
         showRightPanelToggle={!!rightSlot}
+        titleAddon={
+          status != null ? (
+            <DocumentStatusBar status={status} statusActor={statusActor} createdByName={createdByName} />
+          ) : undefined
+        }
       />
-      {status != null && (
-        <DocumentStatusBar
-          status={status}
-          statusActor={statusActor}
-          createdByName={createdByName}
-        />
-      )}
       <div className={compact ? "min-w-0 flex-1 p-2 sm:p-3" : "min-w-0 flex-1 p-3 sm:p-5"}>{children}</div>
     </PageShell>
   );

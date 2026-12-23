@@ -4,9 +4,6 @@ import Link from "next/link";
 import { DocumentNumber } from "@/components/docs/document-number";
 import { DualCurrencyAmount } from "@/components/ui/dual-currency-amount";
 import { cn } from "@/lib/utils";
-import { Building2, Calendar, Hash, Wallet } from "lucide-react";
-
-const DETAIL_GRID = "grid min-w-0 items-start grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-3";
 
 export type DocumentDetailHeaderField = {
   label: string;
@@ -19,54 +16,72 @@ export type DocumentDetailHeaderField = {
   span?: number;
 };
 
+/** Label words that mark the money figure: it gets the emphasis at the end of the strip. */
+const TOTAL_LABEL = /^(total|amount|grand total|balance|outstanding)\b/i;
+
+/**
+ * Key facts as one slim strip: cells share hairline dividers (gap-px over a border-coloured
+ * background), wrap on narrow screens, and the total reads as the headline figure.
+ */
 export function DocumentDetailHeader({
   fields,
   className,
-  compact = false,
 }: {
   fields: DocumentDetailHeaderField[];
   className?: string;
-  /** Tighter tiles for dense detail headers */
+  /** Kept for callers; the strip is always compact. */
   compact?: boolean;
 }) {
-  const icons = [Hash, Calendar, Building2, Wallet];
-
   return (
     <div
       className={cn(
-        compact
-          ? "grid min-w-0 items-start grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-2"
-          : DETAIL_GRID,
+        "grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,9.5rem),1fr))] gap-px overflow-hidden rounded-lg border bg-border shadow-sm",
         className
       )}
     >
-      {fields.map((field, i) => {
-        const Icon = icons[i % icons.length];
+      {fields.map((field) => {
+        const isTotal = TOTAL_LABEL.test(field.label);
         const inner = (
           <div
             className={cn(
-              "min-w-0 rounded-lg border bg-gradient-to-b from-card to-muted/20 shadow-sm transition-shadow hover:shadow-md",
-              field.tone === "warning" && "border-amber-400 bg-amber-50 dark:border-amber-500 dark:bg-amber-950/40",
-              compact ? "px-2.5 py-2" : "rounded-xl p-4"
+              "h-full min-w-0 bg-card px-3 py-1.5 transition-colors",
+              field.href && "hover:bg-muted/40",
+              isTotal && "bg-gradient-to-br from-primary/[0.07] to-card",
+              field.tone === "warning" && "bg-amber-50 dark:bg-amber-950/40"
             )}
           >
-            <div className={cn("flex items-center gap-2 text-muted-foreground", compact ? "mb-1" : "mb-2")}>
-              <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden />
-              <span className="text-[11px] font-semibold uppercase tracking-wider">{field.label}</span>
+            <div
+              className={cn(
+                "truncate text-[10px] font-semibold uppercase tracking-wider text-muted-foreground",
+                field.tone === "warning" && "text-amber-700 dark:text-amber-300"
+              )}
+            >
+              {field.label}
             </div>
-            <div className={cn("min-w-0 break-words text-sm font-semibold text-foreground", field.mono && "font-mono")}>
+            <div
+              className={cn(
+                "min-w-0 break-words text-sm font-semibold leading-snug text-foreground",
+                field.mono && "font-mono",
+                isTotal && "tabular-nums text-[15px]"
+              )}
+            >
               {field.value}
             </div>
           </div>
         );
+        const cellClass = cn("min-w-0", field.span === 2 && "col-span-2");
         if (field.href) {
           return (
-            <Link key={field.label} href={field.href} className={cn("block min-w-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xl", field.span === 2 && "col-span-2")}>
+            <Link
+              key={field.label}
+              href={field.href}
+              className={cn(cellClass, "block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring")}
+            >
               {inner}
             </Link>
           );
         }
-        return <div key={field.label} className={cn("min-w-0", field.span === 2 && "col-span-2")}>{inner}</div>;
+        return <div key={field.label} className={cellClass}>{inner}</div>;
       })}
     </div>
   );
@@ -74,11 +89,11 @@ export function DocumentDetailHeader({
 
 export function DocumentDetailHeaderSkeleton({ columns = 4 }: { columns?: number }) {
   return (
-    <div className={DETAIL_GRID}>
+    <div className="grid min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,9.5rem),1fr))] gap-px overflow-hidden rounded-lg border bg-border">
       {Array.from({ length: columns }).map((_, i) => (
-        <div key={i} className="rounded-xl border bg-card p-4 animate-pulse space-y-3">
-          <div className="h-3 w-16 rounded bg-muted" />
-          <div className="h-5 w-28 max-w-full rounded bg-muted" />
+        <div key={i} className="animate-pulse space-y-1.5 bg-card px-3 py-2">
+          <div className="h-2.5 w-14 rounded bg-muted" />
+          <div className="h-4 w-24 max-w-full rounded bg-muted" />
         </div>
       ))}
     </div>

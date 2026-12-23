@@ -24,6 +24,31 @@ import { isBakeryTemplate } from "@/config/industry";
 import { useOrgContextStore } from "@/stores/orgContextStore";
 import { toast } from "sonner";
 import * as Icons from "lucide-react";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+
+/** Page guidance on one line; the rest opens on demand so the lines get the room. */
+function ExpandableHint({ text }: { text: string }) {
+  const [open, setOpen] = React.useState(false);
+  const firstSentence = text.match(/^.*?[.!?](\s|$)/)?.[0]?.trim() ?? text;
+  const hasMore = firstSentence.length < text.length;
+  return (
+    <span className="inline-flex max-w-full flex-wrap items-baseline gap-x-1.5">
+      <Icons.Info className="h-3 w-3 shrink-0 translate-y-0.5 opacity-70" aria-hidden />
+      <span>{open || !hasMore ? text : firstSentence}</span>
+      {hasMore ? (
+        <button
+          type="button"
+          className="font-medium text-primary underline-offset-2 hover:underline"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+        >
+          {open ? "Less" : "More"}
+        </button>
+      ) : null}
+    </span>
+  );
+}
 
 export default function DocEditPage() {
   const params = useParams();
@@ -157,9 +182,8 @@ export default function DocEditPage() {
   return (
     <PageShell>
       <PageHeader
-        title={document ? `Edit ${label} ${document.number}` : `Edit ${label}`}
-        description={
-          routeEdit
+        title={document ? `Edit ${document.number ?? label}` : `Edit ${label}`}
+        description={<ExpandableHint text={routeEdit
             ? `This order is on pick list ${routeEdit.pickListNumber}. Saving also updates delivery note ${routeEdit.deliveryNoteNumber}` +
               `${routeEdit.invoiceNumber ? ` and draft invoice ${routeEdit.invoiceNumber}` : ""}, and each keeps the change in its edit history. ` +
               "A change before delivery is a correction: a cut goes back to the route store and is not extra to account for. After a delivery note is marked delivered (goods received note), a cut stays on the truck to account for. More can only come from extra stock on the truck."
@@ -169,19 +193,27 @@ export default function DocEditPage() {
               ? "Modify header and line items, then choose Save changes. A reason is optional. Each saved edit is kept in the delivery note history."
               : type === "sales-order" && document && document.status !== "DRAFT"
                 ? "This order is already submitted. Change the lines, route warehouse, or ship to, then choose Save changes."
-                : "Modify header and line items. Use the numbered steps to go back; changes autosave as you work."
-        }
+                : "Modify header and line items. Use the numbered steps to go back; changes autosave as you work."} />}
         breadcrumbs={[
           { label: "Documents", href: "/docs" },
           { label, href: `/docs/${type}` },
-          ...(document
-            ? [{ label: document.number ?? id, href: `/docs/${type}/${id}` }]
-            : []),
-          { label: "Edit" },
         ]}
+        actions={
+          document ? (
+            <Button asChild size="sm" variant="ghost" className="h-8">
+              <Link href={`/docs/${type}/${id}`}>
+                <Icons.ArrowLeft className="mr-1.5 h-3.5 w-3.5" />
+                Back to {label.toLowerCase()}
+              </Link>
+            </Button>
+          ) : undefined
+        }
         sticky
+        dense
+        inlineCrumbs
+        wrapActions
       />
-      <div className="p-6 w-full max-w-screen-2xl mx-auto space-y-4">
+      <div className="mx-auto w-full max-w-screen-2xl space-y-3 p-3 sm:p-4">
         {loading ? (
           <DocumentEditWizardSkeleton />
         ) : document ? (
@@ -190,7 +222,8 @@ export default function DocEditPage() {
               <OdaflowSourceCard
                 info={odaflowSource}
                 showPdfPreview={Boolean(odaflowSource.sourcePdfUrl)}
-                pdfPreviewDefaultExpanded={false}
+                pdfPreviewDefaultExpanded
+                strip
               />
             ) : null}
             {type === "delivery-note" || routeEdit?.deliveryNoteId ? (

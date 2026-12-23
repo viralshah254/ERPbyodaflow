@@ -3299,23 +3299,23 @@ export function DocumentCreateWizard({
   const denseLines = bakeryOrg && sheetFinishedGoods && step === 2;
 
   return (
-    <div className={cn("space-y-4", denseLines && "space-y-1.5")}>
+    <div className={cn("space-y-4", isEditMode && "space-y-3", denseLines && "space-y-1.5")}>
       {hqSupplierName && (type === "purchase-order" || type === "purchase-request") && (
         <div className="flex items-center gap-2 rounded-lg border border-primary/30 bg-primary/5 px-4 py-2 text-sm">
           <Icons.Store className="h-4 w-4 text-primary shrink-0" />
           <span>Ordering from <strong>{hqSupplierName}</strong></span>
         </div>
       )}
-      {explicitSheetEdit && !deliveryNoteEdit ? <p role="status" className="rounded border p-3 text-sm">Changes stay in this form until you choose Save changes. Customer defaults are not changed.</p> : null}
-      {submittedSalesOrderEdit && !explicitSheetEdit ? <p role="status" className="rounded border p-3 text-sm">This order is already submitted. Lines, route warehouse, and ship to stay in this form until you choose Save changes.</p> : null}
-      {deliveryNoteEdit ? <p role="status" className="rounded border p-3 text-sm">Changes stay in this form until you choose Save changes. You can add a reason when you save. The delivery note keeps each saved version in its edit history.</p> : null}
+      {explicitSheetEdit && !deliveryNoteEdit ? <p role="status" className="flex items-start gap-2 rounded-md border bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground"><Icons.Info className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />Changes stay in this form until you choose Save changes. Customer defaults are not changed.</p> : null}
+      {submittedSalesOrderEdit && !explicitSheetEdit ? <p role="status" className="flex items-start gap-2 rounded-md border bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground"><Icons.Info className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />This order is already submitted. Lines, route warehouse, and ship to stay in this form until you choose Save changes.</p> : null}
+      {deliveryNoteEdit ? <p role="status" className="flex items-start gap-2 rounded-md border bg-muted/30 px-3 py-1.5 text-xs text-muted-foreground"><Icons.Info className="mt-px h-3.5 w-3.5 shrink-0" aria-hidden />Changes stay in this form until you choose Save changes. You can add a reason when you save. The delivery note keeps each saved version in its edit history.</p> : null}
       <DocumentStepper
         step={step}
         maxStepReached={maxStepReached}
         maxForwardStep={explicitSheetEdit && step === 1 ? 2 : linesStepReady ? STEPS.length : Math.min(maxStepReached, 2)}
         steps={STEPS}
         onStepSelect={(s) => void goToStep(s)}
-        compact={denseLines}
+        compact={denseLines || isEditMode}
       />
 
       {step === 1 && (

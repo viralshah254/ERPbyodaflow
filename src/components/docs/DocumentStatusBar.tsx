@@ -15,6 +15,33 @@ const ROLE_LABEL: Record<string, string> = {
   updated: "Last updated by",
 };
 
+type StatusTone = "neutral" | "success" | "warning" | "danger" | "info";
+
+function statusTone(status: string): StatusTone {
+  const s = status.toUpperCase();
+  if (["APPROVED", "POSTED", "FULFILLED", "DELIVERED", "PAID", "CLOSED", "COMPLETED"].includes(s)) return "success";
+  if (["PENDING_APPROVAL", "PROCESSING", "PARTIALLY_FULFILLED", "PARTIAL", "SUBMITTED"].includes(s)) return "warning";
+  if (["CANCELLED", "REJECTED", "REVERSED", "VOID"].includes(s)) return "danger";
+  if (s === "DRAFT") return "neutral";
+  return "info";
+}
+
+const PILL_TONE: Record<StatusTone, string> = {
+  neutral: "border-border bg-muted/60 text-muted-foreground",
+  success: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+  warning: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300",
+  danger: "border-destructive/30 bg-destructive/10 text-destructive",
+  info: "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300",
+};
+
+const DOT_TONE: Record<StatusTone, string> = {
+  neutral: "bg-muted-foreground/60",
+  success: "bg-emerald-500",
+  warning: "bg-amber-500 animate-pulse",
+  danger: "bg-destructive",
+  info: "bg-sky-500",
+};
+
 interface DocumentStatusBarProps {
   status: string;
   className?: string;
@@ -24,7 +51,7 @@ interface DocumentStatusBarProps {
   createdByName?: string | null;
 }
 
-/** Horizontal status bar below document header. */
+/** Status pill with who moved it there; sits beside the document title. */
 export function DocumentStatusBar({
   status,
   statusActor,
@@ -39,36 +66,23 @@ export function DocumentStatusBar({
     !!createdByName?.trim() &&
     status !== "DRAFT" &&
     !(statusActor?.role === "drafted" && statusActor.name === createdByName);
+  const tone = statusTone(status);
 
   return (
-    <div data-guide-status
-      className={cn(
-        "flex flex-wrap items-center gap-x-3 gap-y-1 border-b bg-muted/30 px-3 py-2 text-sm shrink-0 sm:px-5",
-        className
-      )}
-    >
-      <div className="flex items-center gap-2">
-        <span className="text-muted-foreground">Status</span>
-        <span
-          className={cn(
-            "font-medium uppercase",
-            status === "DRAFT" && "text-muted-foreground",
-            (status === "APPROVED" || status === "POSTED" || status === "FULFILLED") &&
-              "text-emerald-600 dark:text-emerald-400",
-            (status === "PENDING_APPROVAL" || status === "PROCESSING") && "text-amber-600 dark:text-amber-400",
-            status === "CANCELLED" && "text-destructive"
-          )}
-        >
-          {status.replace(/_/g, " ")}
-        </span>
-      </div>
-      {actorLabel && (
-        <span className="text-muted-foreground">
-          <span className="text-foreground/90">{actorLabel}</span>
-        </span>
-      )}
+    <div data-guide-status className={cn("flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs", className)}>
+      <span
+        className={cn(
+          "inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide",
+          PILL_TONE[tone]
+        )}
+        aria-label={`Status ${status.replace(/_/g, " ")}`}
+      >
+        <span className={cn("h-1.5 w-1.5 rounded-full", DOT_TONE[tone])} aria-hidden />
+        {status.replace(/_/g, " ")}
+      </span>
+      {actorLabel && <span className="text-muted-foreground">{actorLabel}</span>}
       {showCreatedBadge && (
-        <Badge variant="secondary" className="gap-1 font-normal normal-case tracking-normal">
+        <Badge variant="secondary" className="h-5 gap-1 px-1.5 text-[11px] font-normal normal-case tracking-normal">
           <UserRound className="h-3 w-3 shrink-0 opacity-70" aria-hidden />
           Created by {createdByName}
         </Badge>
