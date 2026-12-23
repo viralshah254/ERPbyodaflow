@@ -31,7 +31,7 @@ export type ProductRow = {
   status: string;
   currentStock?: number;
   /** Pack units (CTN, BALE…) and pieces per pack, returned with stock. */
-  stockUnits?: Array<{ uom: string; unitsPer: number }>;
+  stockUnits?: Array<{ uom: string; unitsPer: number; reporting?: boolean }>;
   /** Available at fulfilment warehouse when fetched with includeStock + warehouseId. */
   availableQuantity?: number;
   /** Internal notes / long description (not printed on docs unless configured). */

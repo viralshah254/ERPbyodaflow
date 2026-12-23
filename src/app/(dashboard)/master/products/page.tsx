@@ -59,9 +59,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { baseStockLabel, packStockLabel, packUomsOnPage } from "@/lib/products/stock-units";
+import { alternateStockUnit, baseStockLabel, packStockLabel } from "@/lib/products/stock-units";
 
-const STOCK_UNIT_COLUMNS_KEY = "products.stockUnitColumns";
+const ALT_STOCK_COLUMN_KEY = "products.altStockColumn";
 import {
   fetchProductCategoriesApi,
   createProductCategoryApi,
@@ -428,25 +428,23 @@ export default function MasterProductsPage() {
     return [...set].sort((a, b) => a.localeCompare(b));
   }, [allRows]);
 
-  const packUoms = React.useMemo(() => packUomsOnPage(allRows), [allRows]);
-  const [stockUnitColumns, setStockUnitColumns] = React.useState<string[]>([]);
+  // "Stock in alternate unit": an extra column with each product's stock in its own alternate unit.
+  const [showAltStock, setShowAltStock] = React.useState(false);
   React.useEffect(() => {
     try {
-      const saved = JSON.parse(window.localStorage.getItem(STOCK_UNIT_COLUMNS_KEY) || "[]");
-      if (Array.isArray(saved)) setStockUnitColumns(saved.filter((v): v is string => typeof v === "string"));
+      setShowAltStock(window.localStorage.getItem(ALT_STOCK_COLUMN_KEY) === "1");
     } catch {
-      /* ignore a bad saved value */
+      /* storage blocked */
     }
   }, []);
-  const toggleStockUnitColumn = React.useCallback((uom: string, on: boolean) => {
-    setStockUnitColumns((prev) => {
-      const next = on ? [...prev.filter((u) => u !== uom), uom] : prev.filter((u) => u !== uom);
+  const toggleAltStock = React.useCallback(() => {
+    setShowAltStock((prev) => {
       try {
-        window.localStorage.setItem(STOCK_UNIT_COLUMNS_KEY, JSON.stringify(next));
+        window.localStorage.setItem(ALT_STOCK_COLUMN_KEY, prev ? "0" : "1");
       } catch {
         /* storage full or blocked */
       }
-      return next;
+      return !prev;
     });
   }, []);
 
@@ -596,17 +594,24 @@ export default function MasterProductsPage() {
         sortValue: (r: ProductRow) => r.currentStock ?? -1,
         accessor: (r: ProductRow) => baseStockLabel(r.currentStock, r.baseUom || r.unit),
       },
-      // Stock in each pack unit the user picked under "Stock units" (e.g. CTN → "4 CTN 10 PCS").
-      ...stockUnitColumns.map((uom) => ({
-        id: `stock-${uom}`,
-        header: `Stock (${uom})`,
-        sortable: true,
-        sortValue: (r: ProductRow) => {
-          const unit = r.stockUnits?.find((u) => u.uom === uom);
-          return unit && r.currentStock != null ? r.currentStock / unit.unitsPer : -Infinity;
-        },
-        accessor: (r: ProductRow) => packStockLabel(r.currentStock, r.baseUom || r.unit, r.stockUnits, uom),
-      })),
+      // Stock in each product's alternate unit from its product master (e.g. "4 CTN 10 PCS").
+      ...(showAltStock
+        ? [
+            {
+              id: "stock-alt",
+              header: "Stock (alt unit)",
+              sortable: true,
+              sortValue: (r: ProductRow) => {
+                const unit = alternateStockUnit(r.stockUnits);
+                return unit && r.currentStock != null ? r.currentStock / unit.unitsPer : -Infinity;
+              },
+              accessor: (r: ProductRow) => {
+                const unit = alternateStockUnit(r.stockUnits);
+                return unit ? packStockLabel(r.currentStock, r.baseUom || r.unit, r.stockUnits, unit.uom) : "—";
+              },
+            },
+          ]
+        : []),
       {
         id: "status",
         header: "Status",
@@ -649,7 +654,7 @@ export default function MasterProductsPage() {
         className: "w-[50px]",
       },
     ],
-    [categoryNameById, router, canDeleteProduct, fmcgOrg, seafoodOrg, stockUnitColumns]
+    [categoryNameById, router, canDeleteProduct, fmcgOrg, seafoodOrg, showAltStock]
   );
 
   const applyRoleDefaults = (role: ItemRole | "") => {
@@ -1286,28 +1291,24 @@ export default function MasterProductsPage() {
               <DropdownMenuTrigger asChild>
                 <Button variant="outline" size="sm" className="h-9">
                   <Icons.Columns3 className="mr-1.5 h-4 w-4" />
-                  Stock units{stockUnitColumns.length ? ` (${stockUnitColumns.length})` : ""}
+                  Stock units
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56">
                 <DropdownMenuLabel>Stock columns by unit</DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                {[...new Set([...packUoms, ...stockUnitColumns])].length === 0 ? (
-                  <p className="px-2 py-1.5 text-xs text-muted-foreground">No packs (carton, bale…) set on these products.</p>
-                ) : (
-                  [...new Set([...packUoms, ...stockUnitColumns])].map((uom) => (
-                    <DropdownMenuItem
-                      key={uom}
-                      onSelect={(e: Event) => {
-                        e.preventDefault();
-                        toggleStockUnitColumn(uom, !stockUnitColumns.includes(uom));
-                      }}
-                    >
-                      <Checkbox checked={stockUnitColumns.includes(uom)} className="mr-2 pointer-events-none" aria-hidden />
-                      Stock in {uom}
-                    </DropdownMenuItem>
-                  ))
-                )}
+                <DropdownMenuItem
+                  onSelect={(e: Event) => {
+                    e.preventDefault();
+                    toggleAltStock();
+                  }}
+                >
+                  <Checkbox checked={showAltStock} className="mr-2 pointer-events-none" aria-hidden />
+                  Stock in alternate unit
+                </DropdownMenuItem>
+                <p className="px-2 pb-1.5 text-xs text-muted-foreground">
+                  Each product&apos;s unit marked Reporting in its alternate units, else its largest pack.
+                </p>
               </DropdownMenuContent>
             </DropdownMenu>
           }

@@ -28,7 +28,7 @@ type BackendProduct = {
   currentStock?: number;
   availableQuantity?: number;
   /** Pack units (CTN, BALE…) and pieces per pack, returned with stock. */
-  stockUnits?: Array<{ uom: string; unitsPer: number }>;
+  stockUnits?: Array<{ uom: string; unitsPer: number; reporting?: boolean }>;
 };
 
 export type ProductPayload = {
@@ -78,7 +78,7 @@ function mapProduct(item: BackendProduct & { categoryId?: string; categoryName?:
     availableQuantity:
       typeof item.availableQuantity === "number" ? item.availableQuantity : undefined,
     stockUnits: Array.isArray((item as { stockUnits?: unknown }).stockUnits)
-      ? (item as { stockUnits: Array<{ uom: string; unitsPer: number }> }).stockUnits
+      ? (item as { stockUnits: Array<{ uom: string; unitsPer: number; reporting?: boolean }> }).stockUnits
       : undefined,
     updatedAt: item.updatedAt,
   };

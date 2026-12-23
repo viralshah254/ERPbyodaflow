@@ -1,5 +1,6 @@
 /** Stock in each of a product's units: the base unit, and packs such as CTN or BALE. */
-export type StockUnit = { uom: string; unitsPer: number };
+/** `reporting`: the pack marked "Reporting" in the product master's alternate units. */
+export type StockUnit = { uom: string; unitsPer: number; reporting?: boolean };
 
 const fmt = (n: number) => n.toLocaleString("en-KE", { maximumFractionDigits: 2 });
 
@@ -27,6 +28,15 @@ export function packStockLabel(
   const loose = Math.round((qty - packs * unit.unitsPer) * 100) / 100;
   const base = (baseUom || "PCS").trim().toUpperCase();
   return loose > 0 ? `${packs} ${uom} ${fmt(loose)} ${base}` : `${packs} ${uom}`;
+}
+
+/**
+ * The product's alternate unit, as set in its product master: the pack marked "Reporting",
+ * else its largest pack (the same unit the "Alt qty" print column uses). Undefined when it has no pack.
+ */
+export function alternateStockUnit(units: StockUnit[] | undefined): StockUnit | undefined {
+  const packs = (units ?? []).filter((u) => u.unitsPer > 1);
+  return packs.find((u) => u.reporting) ?? [...packs].sort((a, b) => b.unitsPer - a.unitsPer)[0];
 }
 
 /** Pack units found on the loaded products, most common first. */
