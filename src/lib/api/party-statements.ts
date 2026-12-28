@@ -16,6 +16,8 @@ export type PartyStatementLine = {
   currency: string;
   dueDate?: string;
   branchName?: string;
+  /** The supplier's own invoice number. Supplier statements only. */
+  supplierInvoiceNumber?: string;
 };
 
 export type StatementBranchSummary = {

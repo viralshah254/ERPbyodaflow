@@ -290,6 +290,7 @@ export function PartyStatementPanel(props: {
                     <TableHead>Date</TableHead>
                     {statement.branches?.length ? <TableHead>Branch</TableHead> : null}
                     <TableHead>Description</TableHead>
+                    {props.kind === "supplier" ? <TableHead>Supplier invoice no.</TableHead> : null}
                     <TableHead className="text-right">{props.kind === "supplier" ? "Charges" : "Debit"}</TableHead>
                     <TableHead className="text-right">{props.kind === "supplier" ? "Settlements / credits" : "Credit"}</TableHead>
                     <TableHead className="text-right">Balance</TableHead>
@@ -297,7 +298,7 @@ export function PartyStatementPanel(props: {
                 </TableHeader>
                 <TableBody>
                   <TableRow>
-                    <TableCell colSpan={statement.branches?.length ? 5 : 4} className="text-muted-foreground">
+                    <TableCell colSpan={(statement.branches?.length ? 5 : 4) + (props.kind === "supplier" ? 1 : 0)} className="text-muted-foreground">
                       Opening balance
                     </TableCell>
                     <TableCell className="text-right font-medium" data-sort-value={statement.openingBalance}>
@@ -324,6 +325,7 @@ export function PartyStatementPanel(props: {
                             line.description
                           )}
                         </TableCell>
+                        {props.kind === "supplier" ? <TableCell>{line.supplierInvoiceNumber || "—"}</TableCell> : null}
                         <TableCell className="text-right" data-sort-value={(line.debit) ? (line.debit) : null}>
                           {line.debit ? formatMoney(line.debit, line.currency) : "—"}
                         </TableCell>
@@ -338,7 +340,7 @@ export function PartyStatementPanel(props: {
                   })}
                   {statement.lines.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={statement.branches?.length ? 6 : 5} className="text-muted-foreground">
+                      <TableCell colSpan={(statement.branches?.length ? 6 : 5) + (props.kind === "supplier" ? 1 : 0)} className="text-muted-foreground">
                         No transactions in this period. Try All time, or post an invoice or payment.
                       </TableCell>
                     </TableRow>
