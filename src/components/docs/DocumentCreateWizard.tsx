@@ -1878,6 +1878,18 @@ export function DocumentCreateWizard({
     [handleDocumentProductData, packagingByProductId, pricingByProductId, type, sheetFinishedGoods]
   );
 
+  /** A supplier bill starts on its order's date. A date the user typed or scanned stays. */
+  const autoBillDateRef = React.useRef(todayNairobiYmd());
+  const applyOrderDateToBill = React.useCallback(
+    (orderDate?: string) => {
+      const next = orderDate?.slice(0, 10);
+      if (!next || form.getValues("date") !== autoBillDateRef.current) return;
+      autoBillDateRef.current = next;
+      form.setValue("date", next);
+    },
+    [form]
+  );
+
   const handlePoSelect = React.useCallback(
     async (poId: string, option: PurchaseOrderLookupOption | null) => {
       setLinkedPoId(poId);
@@ -1906,6 +1918,7 @@ export function DocumentCreateWizard({
         }
         if (po.partyId) form.setValue("party", po.partyId);
         if (po.branchId) form.setValue("branch", po.branchId);
+        if (type === "bill") applyOrderDateToBill(po.date);
         if (type === "grn") {
           pendingGrnWarehouseFromPoRef.current = {
             warehouseId: po.warehouseId,
@@ -1991,7 +2004,7 @@ export function DocumentCreateWizard({
         setLoadingPo(false);
       }
     },
-    [form, type]
+    [form, type, applyOrderDateToBill]
   );
 
   /** Prefill supplier bill from a GRN (?grnId=…) — supplier and lines match the receipt. */
@@ -2005,6 +2018,11 @@ export function DocumentCreateWizard({
         if (grn.branchId) form.setValue("branch", grn.branchId);
         if (grn.currency) form.setValue("currency", grn.currency);
         if (grn.supplierInvoiceNumber) form.setValue("supplierInvoiceNumber", grn.supplierInvoiceNumber);
+        const order =
+          grn.sourceDocument?.typeKey === "purchase-order"
+            ? await fetchDocumentDetailApi("purchase-order", grn.sourceDocument.id).catch(() => null)
+            : null;
+        applyOrderDateToBill(order?.date ?? grn.date);
         if (grn.taxConfigId) setOverrideTaxConfigId(grn.taxConfigId);
         if (typeof grn.linesAreTaxInclusive === "boolean") {
           form.setValue("linesAreTaxInclusive", grn.linesAreTaxInclusive);
@@ -2054,7 +2072,7 @@ export function DocumentCreateWizard({
         setLoadingPo(false);
       }
     },
-    [form]
+    [form, applyOrderDateToBill]
   );
 
   const handlePoClear = React.useCallback(() => {
