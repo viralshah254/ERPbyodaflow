@@ -13,6 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetFooter } from "@/components/ui/sheet";
 import { DataTable } from "@/components/ui/data-table";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { ActivityPanel, type AuditEntry, type Comment } from "@/components/shared/ActivityPanel";
 import { BatchStatusTimeline } from "@/components/operational/BatchStatusTimeline";
@@ -32,7 +33,7 @@ import { DualCurrencyAmount } from "@/components/ui/dual-currency-amount";
 import { fetchLandedCostAllocation, type ExistingLandedCostAllocation } from "@/lib/api/landed-cost";
 import { fetchProcessingCostAllocation, type ProcessingCostAllocationRecord } from "@/lib/api/processing-cost";
 import { BatchLandedCostCard } from "@/components/operational/BatchLandedCostCard";
-import { addDocumentCommentApi, editDocumentCommentApi, deleteDocumentCommentApi, convertDocumentApi, fetchDocumentListPageApi } from "@/lib/api/documents";
+import { addDocumentCommentApi, editDocumentCommentApi, deleteDocumentCommentApi, convertDocumentApi, documentActionApi, fetchDocumentListPageApi } from "@/lib/api/documents";
 import { AsyncSearchableSelect } from "@/components/ui/async-searchable-select";
 import { isFmcgOrg } from "@/lib/fmcg/sfa-customer";
 import { fetchAuditLogs } from "@/lib/api/audit-log";
@@ -158,6 +159,8 @@ export default function ReceiptDetailPage() {
   const [posting, setPosting] = React.useState(false);
   const [confirmingProcessing, setConfirmingProcessing] = React.useState(false);
   const [creatingBill, setCreatingBill] = React.useState(false);
+  const [reverseOpen, setReverseOpen] = React.useState(false);
+  const [reversing, setReversing] = React.useState(false);
   const [putawayLink, setPutawayLink] = React.useState<{ id: string; label: string } | null>(null);
   const [landedAllocation, setLandedAllocation] = React.useState<ExistingLandedCostAllocation | null>(null);
   const [processingAllocation, setProcessingAllocation] = React.useState<ProcessingCostAllocationRecord | null>(null);
@@ -368,6 +371,22 @@ export default function ReceiptDetailPage() {
       setPosting(false);
     }
   }, [fmcgOrg, flushPendingReceivedWeights, grn, saveSupplierInvoice]);
+
+  const reverseReceipt = React.useCallback(async () => {
+    if (!grn) return;
+    setReversing(true);
+    try {
+      await documentActionApi("grn", grn.id, "reverse");
+      toast.success(`${grn.number} reversed. Its stock was taken back out.`);
+      const refreshed = await fetchGRNById(grn.id);
+      if (refreshed) setGrn(refreshed);
+      await loadAuditAndComments(grn.id);
+    } catch (raw) {
+      toast.error("This receipt was not reversed", { description: (raw as Error)?.message, duration: 12000 });
+    } finally {
+      setReversing(false);
+    }
+  }, [grn, loadAuditAndComments]);
 
   if (loading && !grn) {
     return (
@@ -753,6 +772,12 @@ export default function ReceiptDetailPage() {
                 Create Bill
               </Button>
             ) : null}
+            {canWrite && ["POSTED", "RECEIVED", "CONVERTED"].includes(grn.status) && (
+              <Button size="sm" variant="outline" disabled={reversing} onClick={() => setReverseOpen(true)}>
+                {reversing ? <Icons.Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Icons.RotateCcw className="mr-2 h-4 w-4" />}
+                Reverse receipt
+              </Button>
+            )}
             <Button variant="outline" size="sm" onClick={() => exportGRNDetailCsv(grn)}>
               <Icons.FileSpreadsheet className="mr-2 h-4 w-4" />
               Export CSV
@@ -826,6 +851,13 @@ export default function ReceiptDetailPage() {
         ) : null}
 
         {/* Contextual "what's next" guidance — visible for every status */}
+        {grn.status === "CANCELLED" && (
+          <p className="rounded-md border px-4 py-2.5 text-sm text-muted-foreground">
+            {(grn as unknown as { reversedAt?: string }).reversedAt
+              ? "This receipt was reversed. Its stock and accounting entry were taken back out."
+              : "This receipt was cancelled."}
+          </p>
+        )}
         {grn.status === "DRAFT" && (
           <Card className="border-amber-300/60 bg-amber-50/60 dark:bg-amber-950/20">
             <CardContent className="py-2.5 px-4">
@@ -961,7 +993,7 @@ export default function ReceiptDetailPage() {
           </Card>
         )}
 
-        {(grn.status === "CONVERTED" || grn.linkedBill) && grn.status !== "POSTED" && grn.status !== "RECEIVED" && (
+        {(grn.status === "CONVERTED" || grn.linkedBill) && grn.status !== "POSTED" && grn.status !== "RECEIVED" && grn.status !== "CANCELLED" && (
           <Card className="border-muted bg-muted/20">
             <CardContent className="py-2.5 px-4">
               <div className="flex flex-wrap items-center gap-3">
@@ -1538,6 +1570,16 @@ export default function ReceiptDetailPage() {
           </SheetFooter>
         </SheetContent>
       </Sheet>
+      <ConfirmDialog
+        open={reverseOpen}
+        onOpenChange={setReverseOpen}
+        title={`Reverse ${grn.number}?`}
+        description="This takes the received stock back out, reverses the accounting entry and reopens the purchase order. It cannot be undone. To correct a mistake, receive the goods again afterwards."
+        confirmLabel="Reverse receipt"
+        cancelLabel="Keep receipt"
+        variant="destructive"
+        onConfirm={() => void reverseReceipt()}
+      />
     </PageShell>
   );
 }

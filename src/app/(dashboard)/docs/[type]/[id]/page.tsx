@@ -136,6 +136,7 @@ import { PurchaseSupplierRefsCard } from "@/components/docs/PurchaseSupplierRefs
 import { listedCuNumber } from "@/lib/kra/kra-signing";
 import { isIncotexSignableDocType } from "@/lib/kra/kra-signing";
 import { OdaflowSourceCard } from "@/components/integrations/OdaflowSourceCard";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { OdaflowApprovalConfirmDialog } from "@/components/integrations/OdaflowApprovalConfirmDialog";
 import { isOdaflowSalesOrder, odaflowSourceFromDetail } from "@/lib/odaflow/sales-order-source";
 import { formatDocumentCreatedLabel, todayNairobiYmd } from "@/lib/format/nairobi-datetime";
@@ -484,6 +485,7 @@ export default function DocViewPage() {
   const [applyAmount, setApplyAmount] = React.useState("");
   const [applyLoading, setApplyLoading] = React.useState(false);
   const [actionLoading, setActionLoading] = React.useState(false);
+  const [reverseReceiptOpen, setReverseReceiptOpen] = React.useState(false);
   const [fiscalPostingPreflight, setFiscalPostingPreflight] = React.useState<FiscalPostingPreflight | null>(null);
   const [fiscalRecoveryPrompt, setFiscalRecoveryPrompt] = React.useState<"own" | "other" | false>(false);
   const [fiscalPostingPreflightOpen, setFiscalPostingPreflightOpen] = React.useState(false);
@@ -872,6 +874,18 @@ export default function DocViewPage() {
   }, [id, salesOrderStatus, document?.total]);
   const canCancel = availableActions.includes("cancel") && !fiscallySigned && !fiscalUnresolved;
   const canReverse = availableActions.includes("reverse");
+  const reverseThisDocument = async () => {
+    setActionLoading(true);
+    try {
+      await documentActionApi(type as DocTypeKey, id, "reverse");
+      await refreshDocument(true);
+      toast.success("Reversal created.");
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setActionLoading(false);
+    }
+  };
   const odaflowSalesOrder = type === "sales-order" && isOdaflowSalesOrder(document);
   const needsRouteWarehouse =
     odaflowSalesOrder &&
@@ -2542,18 +2556,7 @@ export default function DocViewPage() {
               variant="outline"
               size="sm"
               disabled={actionLoading}
-              onClick={async () => {
-                setActionLoading(true);
-                try {
-                  await documentActionApi(type as DocTypeKey, id, "reverse");
-                  await refreshDocument(true);
-                  toast.success("Reversal created.");
-                } catch (e) {
-                  toast.error((e as Error).message);
-                } finally {
-                  setActionLoading(false);
-                }
-              }}
+              onClick={() => (type === "grn" ? setReverseReceiptOpen(true) : void reverseThisDocument())}
             >
               <Icons.RotateCcw className="mr-2 h-4 w-4" />
               Reverse
@@ -4635,6 +4638,16 @@ export default function DocViewPage() {
         signAndPost={signAndPost}
         retrying={fiscalPostingPreflightChecking || actionLoading}
         onRetry={retryPostAfterFiscalSetup}
+      />
+      <ConfirmDialog
+        open={reverseReceiptOpen}
+        onOpenChange={setReverseReceiptOpen}
+        title={`Reverse ${document?.number ?? "this receipt"}?`}
+        description="This takes the received stock back out, reverses the accounting entry and reopens the purchase order. It cannot be undone. To correct a mistake, receive the goods again afterwards."
+        confirmLabel="Reverse receipt"
+        cancelLabel="Keep receipt"
+        variant="destructive"
+        onConfirm={() => void reverseThisDocument()}
       />
       <OdaflowApprovalConfirmDialog
         open={odaflowApprovalOpen}
