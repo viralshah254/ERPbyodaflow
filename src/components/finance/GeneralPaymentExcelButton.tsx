@@ -7,23 +7,27 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AsyncSearchableSelect, type AsyncSearchableSelectOption } from "@/components/ui/async-searchable-select";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { fetchGeneralPaymentsApi, type GeneralPaymentMethod, type GeneralPaymentRow } from "@/lib/api/payments";
-import { WEEKDAYS, weekdayOf, type GeneralPaymentLine } from "@/lib/finance/general-payment-batch";
+import { fetchGeneralPaymentsApi, suggestExpenseAccountsApi, type GeneralPaymentMethod, type GeneralPaymentRow } from "@/lib/api/payments";
+import { WEEKDAYS, addDays, weekdayOf, type GeneralPaymentLine } from "@/lib/finance/general-payment-batch";
 import {
   linesFromSheet,
   linesOn,
+  mainSheet,
   readExpenseFile,
   sheetKey,
   suggestAccount,
   suggestRoute,
+  weekStart,
   type ExpenseChoices,
   type ExpenseFile,
+  type ExpenseSheet,
+  type SheetDay,
 } from "@/lib/finance/general-payment-excel";
-import { formatNairobiDate } from "@/lib/format/nairobi-datetime";
 import { formatMoney } from "@/lib/money";
 
-type Saved = { file: ExpenseFile | null; sheet: string; choices: ExpenseChoices };
-const EMPTY: Saved = { file: null, sheet: "", choices: { accounts: {}, routes: {} } };
+/** `tab` is one the user chose; blank uses the main one. */
+type Saved = { file: ExpenseFile | null; tab: string; choices: ExpenseChoices };
+const EMPTY: Saved = { file: null, tab: "", choices: { accounts: {}, routes: {} } };
 const WEEK = [1, 2, 3, 4, 5, 6, 0];
 const selectClass = "flex h-8 w-full rounded-md border border-input bg-background px-2 text-xs";
 
@@ -32,8 +36,8 @@ function readSaved(key: string): Saved {
   try {
     const value = JSON.parse(window.localStorage.getItem(key) ?? "null") as Partial<Saved> | null;
     return {
-      file: Array.isArray(value?.file?.sheets) ? value.file : null,
-      sheet: value?.sheet ?? "",
+      file: Array.isArray(value?.file?.sheets) && value.file.sheets.every((item) => typeof item.fullRows === "number") ? value.file : null,
+      tab: value?.tab ?? "",
       choices: { accounts: value?.choices?.accounts ?? {}, routes: value?.choices?.routes ?? {} },
     };
   } catch {
@@ -77,7 +81,8 @@ export function GeneralPaymentExcelButton(props: {
   const [open, setOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [date, setDate] = React.useState(props.day);
-  const [weekday, setWeekday] = React.useState(() => weekdayOf(props.day));
+  const [day, setDay] = React.useState<SheetDay>(() => weekdayOf(props.day));
+  const [books, setBooks] = React.useState<Record<string, string>>({});
 
   React.useEffect(() => setSaved(readSaved(storageKey)), [storageKey]);
 
@@ -90,10 +95,20 @@ export function GeneralPaymentExcelButton(props: {
     }
   };
 
+  /** Accounts from the organisation's own books. Without them, clear wording still matches. */
+  const loadBooks = async (file: ExpenseFile): Promise<Record<string, string>> => {
+    const wordings = distinct(file.sheets.flatMap((item) => item.lines.map((line) => line.description))).map((item) => item.label);
+    const items = await suggestExpenseAccountsApi(wordings.filter((label) => label.length <= 200).slice(0, 500)).catch(() => []);
+    const found = Object.fromEntries(items.map((item) => [sheetKey(item.description), item.ledgerAccountId]));
+    setBooks(found);
+    return found;
+  };
+
   const show = () => {
     setDate(props.day);
-    setWeekday(weekdayOf(props.day));
+    setDay(weekdayOf(props.day));
     setOpen(true);
+    if (saved.file && !Object.keys(books).length) void loadBooks(saved.file);
   };
 
   const choose = async (file: File | undefined) => {
@@ -105,8 +120,20 @@ export function GeneralPaymentExcelButton(props: {
         toast.error("No payments found in that file. It needs a heading row with Description and Credit (or Amount). Day, Route and Salesman are optional.");
         return;
       }
-      save({ ...saved, file: read, sheet: read.sheets[0]!.name });
-      if (!open) show();
+      const known = await loadBooks(read);
+      save({ ...saved, file: read, tab: "" });
+      if (open) return;
+      // Fill straight away. Stop to ask only when an expense has no known account or the day has no lines.
+      const main = mainSheet(read)!;
+      const today = weekdayOf(props.day);
+      const todays = linesOn(main, today);
+      if (todays.length && todays.every((line) => suggestAccount(line.description, accounts, past, saved.choices, known))) {
+        await fill(main, today, props.day, known);
+        return;
+      }
+      setDate(props.day);
+      setDay(today);
+      setOpen(true);
     } catch {
       toast.error("That file could not be read. Choose an Excel or CSV file.");
     } finally {
@@ -115,32 +142,51 @@ export function GeneralPaymentExcelButton(props: {
     }
   };
 
-  const sheet = saved.file?.sheets.find((item) => item.name === saved.sheet) ?? saved.file?.sheets[0];
-  const lines = linesOn(sheet, weekday);
+  const sheet = saved.file?.sheets.find((item) => item.name === saved.tab) ?? mainSheet(saved.file);
+  const lines = linesOn(sheet, day);
   const byDay = sheet?.lines.some((line) => line.day != null) ?? false;
   const total = lines.reduce((sum, line) => sum + (Number(line.amount) || 0), 0);
-  const accountFor = (description: string) => suggestAccount(description, accounts, past, saved.choices);
-  const routeFor = (name: string) => suggestRoute(name, weekday, routes, saved.choices);
+  const accountFor = (description: string) => suggestAccount(description, accounts, past, saved.choices, books);
+  /** For the whole week a route is shown for the first day it runs; the other days follow it. */
+  const routeFor = (name: string) => {
+    const first = lines.find((line) => sheetKey(line.route) === sheetKey(name))?.day;
+    return suggestRoute(name, day === "all" ? (first ?? 1) : day, routes, saved.choices);
+  };
   const expenses = distinct(lines.map((line) => line.description));
   const sheetRoutes = distinct(lines.map((line) => line.route));
   const missing = expenses.filter((item) => !accountFor(item.label)).length;
 
-  const add = async () => {
-    if (!date) return void toast.error("Choose the date of these payments.");
+  const fill = async (from: ExpenseSheet, on: SheetDay, paidOn: string, known: Record<string, string>) => {
     setBusy(true);
     try {
-      const posted = await fetchGeneralPaymentsApi({ dateFrom: date, dateTo: date, limit: 500 });
-      const result = linesFromSheet({ lines, date, method: props.method, accountFor, routeFor, rows: props.rows, posted });
-      const leftOut = result.alreadyThere ? `${result.alreadyThere} already entered for ${formatNairobiDate(date)} left out.` : undefined;
+      const first = on === "all" ? weekStart(paidOn) : paidOn;
+      const posted = await fetchGeneralPaymentsApi({ dateFrom: first, dateTo: on === "all" ? addDays(first, 6) : paidOn, limit: 500 });
+      const result = linesFromSheet({
+        lines: linesOn(from, on),
+        date: paidOn,
+        day: on,
+        method: props.method,
+        accountFor: (description) => suggestAccount(description, accounts, past, saved.choices, known),
+        // The day in the list names the route, even when it is paid on another date.
+        routeFor: (name, weekday) => suggestRoute(name, on === "all" ? weekday : on, routes, saved.choices),
+        rows: props.rows,
+        posted,
+      });
+      const leftOut = result.alreadyThere ? `${result.alreadyThere} already entered left out.` : undefined;
       if (!result.lines.length) return void toast.info(leftOut ?? "Nothing to add for that day.");
       props.onAdd(result.lines);
       setOpen(false);
-      toast.success(`${result.lines.length} payment${result.lines.length === 1 ? "" : "s"} added. Change what is different, then post.`, leftOut ? { description: leftOut } : undefined);
+      toast.success(`${result.lines.length} payment${result.lines.length === 1 ? "" : "s"} filled from ${from.name}, ${on === "all" ? "whole week" : WEEKDAYS[on]}. Change what is different, then post.`, leftOut ? { description: leftOut } : undefined);
     } catch (error) {
       toast.error((error as Error).message || "Could not check what is already posted for that day.");
     } finally {
       setBusy(false);
     }
+  };
+
+  const add = () => {
+    if (!date) return void toast.error("Choose the date of these payments.");
+    if (sheet) void fill(sheet, day, date, books);
   };
 
   return (
@@ -153,15 +199,20 @@ export function GeneralPaymentExcelButton(props: {
         aria-label="Excel expense list"
         onChange={(event) => void choose(event.target.files?.[0])}
       />
-      <Button type="button" variant="outline" size="sm" className="h-8" disabled={!props.ready || busy} onClick={() => (saved.file ? show() : input.current?.click())}>
-        <Icons.FileSpreadsheet className="mr-1.5 h-3.5 w-3.5" aria-hidden />
-        Fill from Excel
+      <Button type="button" variant="outline" size="sm" className="h-8" disabled={!props.ready || busy} onClick={() => input.current?.click()}>
+        <Icons.Upload className="mr-1.5 h-3.5 w-3.5" aria-hidden />
+        {busy ? "Reading…" : "Upload Excel"}
       </Button>
+      {saved.file ? (
+        <Button type="button" variant="ghost" size="sm" className="h-8 px-2" title={saved.file.fileName} disabled={!props.ready || busy} onClick={show}>
+          Use last Excel
+        </Button>
+      ) : null}
 
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetContent side="right" className="flex w-full flex-col gap-3 overflow-hidden sm:max-w-[640px]">
           <SheetHeader>
-            <SheetTitle>Fill from Excel</SheetTitle>
+            <SheetTitle>Payments from Excel</SheetTitle>
             <SheetDescription>Pick the day, check where each expense goes, then add the lines. Nothing is posted yet.</SheetDescription>
           </SheetHeader>
 
@@ -177,7 +228,7 @@ export function GeneralPaymentExcelButton(props: {
             {(saved.file?.sheets.length ?? 0) > 1 ? (
               <label className="space-y-1 text-xs text-muted-foreground">
                 Sheet
-                <select className={selectClass} value={sheet?.name} onChange={(event) => save({ ...saved, sheet: event.target.value })}>
+                <select className={selectClass} value={sheet?.name} onChange={(event) => save({ ...saved, tab: event.target.value })}>
                   {saved.file!.sheets.map((item) => (
                     <option key={item.name} value={item.name}>
                       {item.name} ({item.lines.length} lines)
@@ -194,23 +245,26 @@ export function GeneralPaymentExcelButton(props: {
                 value={date}
                 onChange={(event) => {
                   setDate(event.target.value);
-                  if (event.target.value) setWeekday(weekdayOf(event.target.value));
+                  if (event.target.value && day !== "all") setDay(weekdayOf(event.target.value));
                 }}
               />
             </label>
             {byDay ? (
               <label className="space-y-1 text-xs text-muted-foreground">
                 Day in the list
-                <select className={selectClass} value={weekday} onChange={(event) => setWeekday(Number(event.target.value))}>
-                  {WEEK.map((day) => (
-                    <option key={day} value={day}>
-                      {WEEKDAYS[day]} ({linesOn(sheet, day).length} lines)
+                <select className={selectClass} value={day} onChange={(event) => setDay(event.target.value === "all" ? "all" : Number(event.target.value))}>
+                  <option value="all">Whole week ({sheet?.lines.length} lines)</option>
+                  {WEEK.map((item) => (
+                    <option key={item} value={item}>
+                      {WEEKDAYS[item]} ({linesOn(sheet, item).length} lines)
                     </option>
                   ))}
                 </select>
               </label>
             ) : null}
           </div>
+
+          {day === "all" ? <p className="text-[11px] text-muted-foreground">Each line gets the date of its own day in the week of the payment date.</p> : null}
 
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pr-1 text-xs">
             {lines.length ? (
@@ -284,7 +338,7 @@ export function GeneralPaymentExcelButton(props: {
                 ) : null}
               </>
             ) : (
-              <p className="text-muted-foreground">This sheet has no payments for {WEEKDAYS[weekday]}. Choose another day or sheet.</p>
+              <p className="text-muted-foreground">This sheet has no payments for {day === "all" ? "the week" : WEEKDAYS[day]}. Choose another day or sheet.</p>
             )}
           </div>
 
@@ -292,7 +346,7 @@ export function GeneralPaymentExcelButton(props: {
             <p className="text-xs tabular-nums">
               {lines.length} line{lines.length === 1 ? "" : "s"} · <span className="font-semibold">{formatMoney(total, props.currency)}</span>
             </p>
-            <Button type="button" size="sm" disabled={!lines.length || busy} onClick={() => void add()}>
+            <Button type="button" size="sm" disabled={!lines.length || busy} onClick={add}>
               {busy ? "Adding…" : `Add ${lines.length} line${lines.length === 1 ? "" : "s"}`}
             </Button>
           </div>

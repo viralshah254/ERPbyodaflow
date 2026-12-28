@@ -525,7 +525,7 @@ export function GeneralPaymentBatchPage() {
             onAdd={(lines) => setRows((current) => [...current.filter(lineTouched), ...lines])}
           />
           <span className="text-[11px] text-muted-foreground">
-            {repeatFrom ? "Fills the lines below. Nothing posts until you press Post payments." : "First time? Fill the lines from your Excel list. After that, bring back an earlier day."}
+            {repeatFrom ? "Fills the lines below. Nothing posts until you press Post payments." : "First time? Upload your Excel list and the lines fill in. After that, bring back an earlier day."}
           </span>
         </div>
 

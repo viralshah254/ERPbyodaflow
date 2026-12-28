@@ -1216,6 +1216,16 @@ export async function createGeneralPaymentApi(body: {
   return apiRequest("/api/ap/general-payments", { method: "POST", body });
 }
 
+/** The account each expense description was posted to before in this organisation's books. Blank when unknown. */
+export async function suggestExpenseAccountsApi(descriptions: string[]): Promise<Array<{ description: string; ledgerAccountId: string }>> {
+  requireLiveApi("Account suggestions");
+  const payload = await apiRequest<{ items: Array<{ description: string; ledgerAccountId: string }> }>("/api/ap/general-payments/account-suggestions", {
+    method: "POST",
+    body: { descriptions },
+  });
+  return payload.items ?? [];
+}
+
 /** One row of a party's ledger on the allocation board (Sage-style Allocations screen). */
 export type AllocationLedgerItem = {
   id: string;

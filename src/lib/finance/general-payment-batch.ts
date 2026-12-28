@@ -154,7 +154,7 @@ export function draftFromOldBatch(value: unknown): { draft: GeneralPaymentDraft;
 }
 
 /** Move a YYYY-MM-DD date by whole days. */
-function addDays(ymd: string, days: number): string {
+export function addDays(ymd: string, days: number): string {
   const date = new Date(`${ymd}T00:00:00.000Z`);
   date.setUTCDate(date.getUTCDate() + days);
   return date.toISOString().slice(0, 10);
