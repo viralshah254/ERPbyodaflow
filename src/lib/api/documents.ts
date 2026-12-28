@@ -470,6 +470,8 @@ export type DocumentConvertPayload = {
   warehouseId?: string;
   poRef?: string;
   reference?: string;
+  /** Supplier bills: the number on the supplier's own invoice. */
+  supplierInvoiceNumber?: string;
   currency?: string;
   outputTemplateId?: string;
   lines?: Array<{ sourceLineId?: string; quantity?: number }>;

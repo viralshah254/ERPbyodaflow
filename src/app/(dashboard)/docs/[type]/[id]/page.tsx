@@ -574,6 +574,7 @@ export default function DocViewPage() {
   const [creditReasonOverride, setCreditReasonOverride] = React.useState<string>();
   const [convertPartyId, setConvertPartyId] = React.useState("");
   const [convertWarehouseId, setConvertWarehouseId] = React.useState("");
+  const [convertSupplierInvoiceNo, setConvertSupplierInvoiceNo] = React.useState("");
   const [outputTemplateId, setOutputTemplateId] = React.useState("");
   const [selectedConvertPartyOption, setSelectedConvertPartyOption] = React.useState<PartyLookupOption | null>(null);
   const [warehouseOptions, setWarehouseOptions] = React.useState<Array<{ id: string; label: string }>>([]);
@@ -1657,6 +1658,7 @@ export default function DocViewPage() {
         return;
       }
       setConvertType(targetType);
+      setConvertSupplierInvoiceNo("");
 
       const seedPartyFromCurrentDocument = () => {
         setConvertPartyId(document?.partyId ?? "");
@@ -3663,6 +3665,21 @@ export default function DocViewPage() {
                 />
               </div>
             ) : null}
+            {type === "purchase-order" && convertType === "bill" ? (
+              <div className="space-y-2">
+                <Label htmlFor="convert-supplier-invoice">Supplier invoice no.</Label>
+                <Input
+                  id="convert-supplier-invoice"
+                  value={convertSupplierInvoiceNo}
+                  onChange={(e) => setConvertSupplierInvoiceNo(e.target.value)}
+                  maxLength={200}
+                  placeholder="Invoice number on their invoice"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Shows as Reference 2 on allocations and on the supplier statement. It locks once the bill is posted.
+                </p>
+              </div>
+            ) : null}
             {convertType && ["delivery-note", "grn"].includes(convertType) ? (
               <div className="space-y-2">
                 <Label htmlFor="convert-warehouse">Warehouse</Label>
@@ -3724,6 +3741,9 @@ export default function DocViewPage() {
                     partyId: convertPartyId || undefined,
                     warehouseId: convertWarehouseId || undefined,
                     outputTemplateId: outputTemplateId || undefined,
+                    ...(type === "purchase-order" && convertType === "bill" && convertSupplierInvoiceNo.trim()
+                      ? { supplierInvoiceNumber: convertSupplierInvoiceNo.trim() }
+                      : {}),
                     ...(creditLines ? { lines: creditLines } : {}),
                   });
                   toast.success(`Created ${created.number ?? convertType}.`);
