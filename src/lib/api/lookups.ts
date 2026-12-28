@@ -136,13 +136,13 @@ export async function fetchWarehouseOptions({
 }
 
 /** Delivery routes are kept as warehouses, mostly Transit or Receiving. Those come first; other stores stay findable. */
-export async function fetchRouteOptions(): Promise<LookupOption[]> {
+export async function fetchRouteOptions(): Promise<Array<{ id: string; label: string; code: string }>> {
   requireLiveApi("Route options");
   const rank = (row: WarehouseRow) => (/^(TRANSIT|RECEIVING)$/i.test(row.purpose?.trim() ?? "") ? 0 : 1);
   return (await warehouseRows())
     .filter((row) => row.status?.trim().toUpperCase() !== "INACTIVE")
     .sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name, undefined, { numeric: true }))
-    .map((row) => ({ id: row.id, label: row.name }));
+    .map((row) => ({ id: row.id, label: row.name, code: row.code ?? "" }));
 }
 
 type WarehouseRow = { id: string; name: string; code?: string; branchId?: string; status?: string; purpose?: string; stockDisposition?: string; dispositionPending?: string };

@@ -160,8 +160,9 @@ function addDays(ymd: string, days: number): string {
   return date.toISOString().slice(0, 10);
 }
 
-const weekdayOf = (ymd: string) => new Date(`${ymd}T00:00:00.000Z`).getUTCDay();
-const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+/** 0 is Sunday, as in the date itself. */
+export const weekdayOf = (ymd: string) => new Date(`${ymd}T00:00:00.000Z`).getUTCDay();
+export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 /**
  * The day to repeat: the same weekday last week, because routes run by weekday,
@@ -174,7 +175,7 @@ export function dayToRepeat(past: Array<Pick<GeneralPaymentRow, "date" | "status
   return days.has(lastWeek) ? lastWeek : ([...days].sort().pop() ?? "");
 }
 
-const DAY_WORD = /\b(?:mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:u|urday)?|sun(?:day)?)\b/i;
+export const DAY_WORD = /\b(?:mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:u|urday)?|sun(?:day)?)\b/i;
 
 /** "TOWN MONDAY" repeated on a Tuesday is "TOWN TUESDAY" when that route exists, otherwise left for the user to choose. */
 function routeForDay(route: { id: string; name: string }, from: string, to: string, routes: Array<{ id: string; label: string }>) {
@@ -185,7 +186,17 @@ function routeForDay(route: { id: string; name: string }, from: string, to: stri
 }
 
 /** Same person, cost, route and description. The amount is left out because it may have been adjusted. */
-const purposeKey = (payee: string, account: string, route: string, description: string) => [norm(payee), account, route, norm(description)].join("|");
+export const purposeKey = (payee: string, account: string, route: string, description: string) => [norm(payee), account, route, norm(description)].join("|");
+
+/** What is already in the grid or posted for this day. */
+export function enteredFor(day: string, rows: GeneralPaymentLine[], posted: GeneralPaymentRow[]): Set<string> {
+  return new Set([
+    ...rows.filter((row) => row.date === day).map((row) => purposeKey(row.payeeName, row.ledgerAccountId, row.routeId, row.description)),
+    ...posted
+      .filter((row) => row.status !== "CANCELLED" && row.date === day)
+      .map((row) => purposeKey(row.payeeName, row.ledgerAccountId ?? "", row.routeWarehouseId ?? "", row.memo)),
+  ]);
+}
 
 /**
  * An earlier day's payments as new, unposted lines for `day`. Cheque numbers, M-Pesa codes and references belong
@@ -200,12 +211,7 @@ export function linesFromDay(input: {
   routes: Array<{ id: string; label: string }>;
   accountExists: (id: string) => boolean;
 }): { lines: GeneralPaymentLine[]; alreadyThere: number } {
-  const have = new Set([
-    ...input.rows.filter((row) => row.date === input.day).map((row) => purposeKey(row.payeeName, row.ledgerAccountId, row.routeId, row.description)),
-    ...input.posted
-      .filter((row) => row.status !== "CANCELLED" && row.date === input.day)
-      .map((row) => purposeKey(row.payeeName, row.ledgerAccountId ?? "", row.routeWarehouseId ?? "", row.memo)),
-  ]);
+  const have = enteredFor(input.day, input.rows, input.posted);
   const lines: GeneralPaymentLine[] = [];
   let alreadyThere = 0;
   // The list is newest first; the grid reads in the order the payments were entered.

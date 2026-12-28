@@ -17,6 +17,7 @@ import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/compon
 import { fetchFinanceAccountsApi, type FinanceAccount } from "@/lib/api/finance";
 import { createGeneralPaymentApi, fetchGeneralPaymentsApi, type GeneralPaymentMethod, type GeneralPaymentRow } from "@/lib/api/payments";
 import { fetchRouteOptions } from "@/lib/api/lookups";
+import { GeneralPaymentExcelButton } from "./GeneralPaymentExcelButton";
 import { fetchBankAccountsApi } from "@/lib/api/treasury-ops";
 import {
   blankLine,
@@ -132,7 +133,7 @@ export function GeneralPaymentBatchPage() {
   const [accounts, setAccounts] = React.useState<FinanceAccount[]>([]);
   const [bankAccounts, setBankAccounts] = React.useState<BankAccountRow[]>([]);
   const [past, setPast] = React.useState<GeneralPaymentRow[]>([]);
-  const [routes, setRoutes] = React.useState<AsyncSearchableSelectOption[]>([]);
+  const [routes, setRoutes] = React.useState<Array<{ id: string; label: string; code: string }>>([]);
   const [routesFailed, setRoutesFailed] = React.useState(false);
   const [repeatFor, setRepeatFor] = React.useState(todayNairobiYmd);
   /** Blank until the user picks a day themselves; the suggested day is used meanwhile. */
@@ -164,7 +165,7 @@ export function GeneralPaymentBatchPage() {
       .then(setPast)
       .catch(() => setPast([]));
     fetchRouteOptions()
-      .then((options) => setRoutes(options.map(({ id, label }) => ({ id, label }))))
+      .then(setRoutes)
       .catch(() => setRoutesFailed(true));
     // The user fixes accounts in another tab; pick the change up when they come back.
     const onFocus = () => void loadSetup().catch(() => undefined);
@@ -235,6 +236,11 @@ export function GeneralPaymentBatchPage() {
         })),
     [accounts],
   );
+  /** Only cost accounts are suggested for an Excel list; any account can still be searched. */
+  const expenseAccounts = React.useMemo(() => {
+    const expense = new Set(accounts.filter((account) => account.type === "EXPENSE").map((account) => account.id));
+    return ledgerOptions.map((option) => ({ id: option.id, label: option.label, suggest: expense.has(option.id) }));
+  }, [accounts, ledgerOptions]);
   const ledgerById = React.useMemo(() => new Map(ledgerOptions.map((option) => [option.id, option])), [ledgerOptions]);
   const searchLedger = React.useCallback(
     async (query: string): Promise<AsyncSearchableSelectOption[]> => {
@@ -250,7 +256,9 @@ export function GeneralPaymentBatchPage() {
   const searchRoutes = React.useCallback(
     async (query: string): Promise<AsyncSearchableSelectOption[]> => {
       const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-      return routes.filter((route) => words.every((word) => route.label.toLowerCase().includes(word)));
+      return routes
+        .filter((route) => words.every((word) => `${route.label} ${route.code}`.toLowerCase().includes(word)))
+        .map(({ id, label }) => ({ id, label }));
     },
     [routes],
   );
@@ -501,8 +509,23 @@ export function GeneralPaymentBatchPage() {
           <Button type="button" variant="secondary" size="sm" className="h-8" disabled={!setupLoaded || !repeatFrom || !repeatFor || repeating} onClick={() => void repeatDay()}>
             {repeating ? "Loading…" : "Bring back payments"}
           </Button>
+          <span className="text-muted-foreground">or</span>
+          <GeneralPaymentExcelButton
+            orgId={orgId}
+            day={repeatFor || todayNairobiYmd()}
+            method={bank ? methodForAccount(bank.name) : "CASH"}
+            currency={currency}
+            ready={setupLoaded}
+            accounts={expenseAccounts}
+            searchAccounts={searchLedger}
+            routes={routes}
+            searchRoutes={searchRoutes}
+            past={past}
+            rows={rows}
+            onAdd={(lines) => setRows((current) => [...current.filter(lineTouched), ...lines])}
+          />
           <span className="text-[11px] text-muted-foreground">
-            {repeatFrom ? "Fills the lines below. Nothing posts until you press Post payments." : "Once you have posted a day, you can bring it back here."}
+            {repeatFrom ? "Fills the lines below. Nothing posts until you press Post payments." : "First time? Fill the lines from your Excel list. After that, bring back an earlier day."}
           </span>
         </div>
 

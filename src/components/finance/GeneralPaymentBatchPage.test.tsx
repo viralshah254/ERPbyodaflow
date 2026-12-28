@@ -1,5 +1,5 @@
 import * as React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GeneralPaymentBatchPage } from "./GeneralPaymentBatchPage";
 import { createGeneralPaymentApi, fetchGeneralPaymentsApi } from "@/lib/api/payments";
@@ -18,7 +18,7 @@ vi.mock("@/lib/api/treasury-ops", () => ({
   ]),
 }));
 vi.mock("@/lib/api/payments", () => ({ createGeneralPaymentApi: vi.fn(), fetchGeneralPaymentsApi: vi.fn().mockResolvedValue([{ payeeName: "Shell", ledgerAccountId: "fuel" }]) }));
-vi.mock("@/lib/api/lookups", () => ({ fetchRouteOptions: vi.fn().mockResolvedValue([{ id: "town", label: "TOWN" }]) }));
+vi.mock("@/lib/api/lookups", () => ({ fetchRouteOptions: vi.fn().mockResolvedValue([{ id: "town", label: "TOWN", code: "TOWN" }]) }));
 vi.mock("@/components/ui/searchable-select", () => ({
   SearchableSelect: ({ value, onValueChange, options }: any) => (
     <select aria-label="Paid from" value={value} onChange={(e) => onValueChange(e.target.value)}>
@@ -144,5 +144,27 @@ describe("general payments grid", () => {
     expect(sent).toMatchObject([{ memo: "BREAKFAST", amount: 300 }, { memo: "PARKING", amount: 1200, routeWarehouseId: "town" }]);
     expect(sent[0]!.date > "2026-01-05").toBe(true);
     expect(sent[0]!.routeWarehouseId).toBeUndefined();
+  });
+
+  it("fills the lines from an Excel list and remembers the list and choices", async () => {
+    vi.mocked(fetchGeneralPaymentsApi).mockResolvedValue([]);
+    const XLSX = await import("xlsx");
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([["Route", "Salesman", "Description", "Credit"], ["TOWN", "KIBET", "LABOUR", 300], ["", "", "FUEL", 1000]]), "inv");
+    const bytes = XLSX.write(book, { type: "array", bookType: "biff8" }) as ArrayBuffer;
+    const file = Object.assign(new File([bytes], "expenses.xls"), { arrayBuffer: async () => bytes });
+    await open("petty");
+    fireEvent.change(screen.getByLabelText("Excel expense list"), { target: { files: [file] } });
+    expect(await screen.findByText("1 to choose")).toBeInTheDocument();
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.getAllByLabelText("Paid for")[1]).toHaveValue("fuel");
+    expect(dialog.getByLabelText("Route")).toHaveValue("town");
+    fireEvent.change(dialog.getAllByLabelText("Paid for")[0]!, { target: { value: "svc" } });
+    fireEvent.click(dialog.getByRole("button", { name: "Add 2 lines" }));
+    expect(await screen.findByLabelText("Description 2")).toHaveValue("FUEL");
+    expect(screen.getByLabelText("Paid to 2")).toHaveValue("KIBET");
+    expect(createGeneralPaymentApi).not.toHaveBeenCalled();
+    const kept = JSON.parse(window.localStorage.getItem("erp.gp.excel.o1")!);
+    expect(kept).toMatchObject({ file: { fileName: "expenses.xls" }, choices: { accounts: { labour: "svc" } } });
   });
 });
