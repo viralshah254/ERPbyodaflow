@@ -8,6 +8,9 @@ export type GeneralPaymentLine = {
   date: string;
   payeeName: string;
   ledgerAccountId: string;
+  /** Optional delivery route. The name is kept so the cell reads right before the route list loads. */
+  routeId: string;
+  routeName: string;
   method: GeneralPaymentMethod;
   /** Cheque number, M-Pesa code or free reference, depending on the method. */
   reference: string;
@@ -31,11 +34,11 @@ function newId(): string {
 }
 
 export function blankLine(patch: Partial<GeneralPaymentLine> = {}): GeneralPaymentLine {
-  return { id: newId(), date: todayNairobiYmd(), payeeName: "", ledgerAccountId: "", method: "CASH", reference: "", description: "", amount: "", ...patch };
+  return { id: newId(), date: todayNairobiYmd(), payeeName: "", ledgerAccountId: "", routeId: "", routeName: "", method: "CASH", reference: "", description: "", amount: "", ...patch };
 }
 
 export function lineTouched(line: GeneralPaymentLine): boolean {
-  return Boolean(line.payeeName.trim() || line.ledgerAccountId || line.reference.trim() || line.description.trim() || line.amount.trim());
+  return Boolean(line.payeeName.trim() || line.ledgerAccountId || line.routeId || line.reference.trim() || line.description.trim() || line.amount.trim());
 }
 
 export function lineAmount(line: GeneralPaymentLine): number {
@@ -67,6 +70,8 @@ function sameLine(a: GeneralPaymentLine, b: GeneralPaymentLine): boolean {
     lineAmount(a) === lineAmount(b) &&
     a.date === b.date &&
     a.ledgerAccountId === b.ledgerAccountId &&
+    a.routeId === b.routeId &&
+    norm(a.description) === norm(b.description) &&
     code === norm(b.reference)
   );
 }
@@ -105,12 +110,14 @@ export function linesTotal(lines: GeneralPaymentLine[]): number {
 export function parseDraft(value: unknown): GeneralPaymentDraft | null {
   const draft = value as Partial<GeneralPaymentDraft> | null;
   if (!draft || !Array.isArray(draft.rows) || !draft.rows.length) return null;
-  const rows = draft.rows.slice(0, 200).map((row) =>
+  const rows = draft.rows.slice(0, 500).map((row) =>
     blankLine({
       id: text(row?.id) || newId(),
       date: /^\d{4}-\d{2}-\d{2}$/.test(text(row?.date)) ? row.date : todayNairobiYmd(),
       payeeName: text(row?.payeeName),
       ledgerAccountId: text(row?.ledgerAccountId),
+      routeId: text(row?.routeId),
+      routeName: text(row?.routeName),
       method: METHODS.includes(row?.method) ? row.method : "CASH",
       reference: text(row?.reference),
       description: text(row?.description),
@@ -144,4 +151,91 @@ export function draftFromOldBatch(value: unknown): { draft: GeneralPaymentDraft;
     })) as GeneralPaymentLine[],
   });
   return draft ? { draft, left: waiting.filter((line) => !mine.includes(line)) } : null;
+}
+
+/** Move a YYYY-MM-DD date by whole days. */
+function addDays(ymd: string, days: number): string {
+  const date = new Date(`${ymd}T00:00:00.000Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+const weekdayOf = (ymd: string) => new Date(`${ymd}T00:00:00.000Z`).getUTCDay();
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/**
+ * The day to repeat: the same weekday last week, because routes run by weekday,
+ * otherwise the latest earlier day that has payments. Blank when there is none.
+ */
+export function dayToRepeat(past: Array<Pick<GeneralPaymentRow, "date" | "status">>, day: string): string {
+  if (!day) return "";
+  const days = new Set(past.filter((row) => row.status !== "CANCELLED" && row.date < day).map((row) => row.date));
+  const lastWeek = addDays(day, -7);
+  return days.has(lastWeek) ? lastWeek : ([...days].sort().pop() ?? "");
+}
+
+const DAY_WORD = /\b(?:mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:u|urday)?|sun(?:day)?)\b/i;
+
+/** "TOWN MONDAY" repeated on a Tuesday is "TOWN TUESDAY" when that route exists, otherwise left for the user to choose. */
+function routeForDay(route: { id: string; name: string }, from: string, to: string, routes: Array<{ id: string; label: string }>) {
+  if (!route.id || weekdayOf(from) === weekdayOf(to) || !DAY_WORD.test(route.name)) return route;
+  const wanted = norm(route.name.replace(DAY_WORD, WEEKDAYS[weekdayOf(to)]!));
+  const match = routes.find((option) => norm(option.label) === wanted);
+  return match ? { id: match.id, name: match.label } : { id: "", name: "" };
+}
+
+/** Same person, cost, route and description. The amount is left out because it may have been adjusted. */
+const purposeKey = (payee: string, account: string, route: string, description: string) => [norm(payee), account, route, norm(description)].join("|");
+
+/**
+ * An earlier day's payments as new, unposted lines for `day`. Cheque numbers, M-Pesa codes and references belong
+ * to the old payment, so they are cleared. Payments already in the grid or already posted for `day` are left out.
+ */
+export function linesFromDay(input: {
+  payments: GeneralPaymentRow[];
+  day: string;
+  bankAccountId: string;
+  rows: GeneralPaymentLine[];
+  posted: GeneralPaymentRow[];
+  routes: Array<{ id: string; label: string }>;
+  accountExists: (id: string) => boolean;
+}): { lines: GeneralPaymentLine[]; alreadyThere: number } {
+  const have = new Set([
+    ...input.rows.filter((row) => row.date === input.day).map((row) => purposeKey(row.payeeName, row.ledgerAccountId, row.routeId, row.description)),
+    ...input.posted
+      .filter((row) => row.status !== "CANCELLED" && row.date === input.day)
+      .map((row) => purposeKey(row.payeeName, row.ledgerAccountId ?? "", row.routeWarehouseId ?? "", row.memo)),
+  ]);
+  const lines: GeneralPaymentLine[] = [];
+  let alreadyThere = 0;
+  // The list is newest first; the grid reads in the order the payments were entered.
+  for (const row of [...input.payments].reverse()) {
+    if (row.status === "CANCELLED" || row.bankAccountId !== input.bankAccountId) continue;
+    const route = routeForDay({ id: row.routeWarehouseId ?? "", name: row.routeName ?? "" }, row.date, input.day, input.routes);
+    const account = row.ledgerAccountId && input.accountExists(row.ledgerAccountId) ? row.ledgerAccountId : "";
+    if (have.has(purposeKey(row.payeeName, row.ledgerAccountId ?? "", route.id, row.memo))) {
+      alreadyThere += 1;
+      continue;
+    }
+    lines.push(
+      blankLine({
+        date: input.day,
+        payeeName: row.payeeName,
+        ledgerAccountId: account,
+        routeId: route.id,
+        routeName: route.name,
+        method: row.paymentMethod ?? "CASH",
+        description: row.memo,
+        amount: String(row.amount),
+      }),
+    );
+  }
+  return { lines, alreadyThere };
+}
+
+/** The account most of these payments were paid from. */
+export function mainPaidFrom(payments: Array<Pick<GeneralPaymentRow, "bankAccountId" | "status">>): string {
+  const counts = new Map<string, number>();
+  for (const row of payments) if (row.bankAccountId && row.status !== "CANCELLED") counts.set(row.bankAccountId, (counts.get(row.bankAccountId) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
 }

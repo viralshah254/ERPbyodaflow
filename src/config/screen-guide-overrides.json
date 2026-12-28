@@ -52,7 +52,8 @@
     "summary": "Enter payments that are not supplier bills, such as contractors, services, fuel, petty bills and taxes. Nothing is posted until you press Post.",
     "tasks": [
       "Choose Paid from: the petty cash, bank or M-Pesa account the money left. It applies to every line.",
-      "On each line enter the date, who was paid, the ledger account for what it was for, the method and the amount. A cheque needs its number. An M-Pesa code is optional.",
+      "If the payments are much like an earlier day, press Bring back payments. It suggests the same weekday last week. Adjust the amounts, remove what was not paid, then post.",
+      "On each line enter the date, who was paid, the ledger account for what it was for, the method and the amount. A cheque needs its number. An M-Pesa code and the route are optional.",
       "Press Enter or ↓ for the next line. A payee you have paid before brings back the last ledger account.",
       "Press Post payments, check the total, then confirm. Each line is recorded as its own payment."
     ],

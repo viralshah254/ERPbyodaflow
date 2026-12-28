@@ -2,7 +2,7 @@ import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GeneralPaymentBatchPage } from "./GeneralPaymentBatchPage";
-import { createGeneralPaymentApi } from "@/lib/api/payments";
+import { createGeneralPaymentApi, fetchGeneralPaymentsApi } from "@/lib/api/payments";
 
 const push = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
@@ -18,6 +18,7 @@ vi.mock("@/lib/api/treasury-ops", () => ({
   ]),
 }));
 vi.mock("@/lib/api/payments", () => ({ createGeneralPaymentApi: vi.fn(), fetchGeneralPaymentsApi: vi.fn().mockResolvedValue([{ payeeName: "Shell", ledgerAccountId: "fuel" }]) }));
+vi.mock("@/lib/api/lookups", () => ({ fetchRouteOptions: vi.fn().mockResolvedValue([{ id: "town", label: "TOWN" }]) }));
 vi.mock("@/components/ui/searchable-select", () => ({
   SearchableSelect: ({ value, onValueChange, options }: any) => (
     <select aria-label="Paid from" value={value} onChange={(e) => onValueChange(e.target.value)}>
@@ -27,13 +28,17 @@ vi.mock("@/components/ui/searchable-select", () => ({
   ),
 }));
 vi.mock("@/components/ui/async-searchable-select", () => ({
-  AsyncSearchableSelect: ({ value, onValueChange }: any) => (
+  AsyncSearchableSelect: ({ value, onValueChange, searchPlaceholder }: any) => searchPlaceholder === "Search routes" ? (
+    <select aria-label="Route" value={value} onChange={(e) => onValueChange(e.target.value)}>
+      <option value="" /><option value="town">TOWN</option>
+    </select>
+  ) : (
     <select aria-label="Paid for" value={value} onChange={(e) => onValueChange(e.target.value)}>
       <option value="" /><option value="fuel">Fuel</option><option value="svc">Services</option>
     </select>
   ),
 }));
-vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() } }));
 
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
@@ -114,5 +119,30 @@ describe("general payments grid", () => {
     fill(2, "Shell", "fuel", "100");
     fireEvent.click(screen.getByRole("button", { name: "Post payments" }));
     expect(await screen.findByText(/Line 2 looks the same as line 1/)).toBeInTheDocument();
+  });
+
+  it("brings back an earlier day, posts the adjusted amount and route as new payments for today", async () => {
+    const earlier = (patch: object) => ({ id: "old", date: "2026-01-05", status: "POSTED", payeeName: "KIBET", ledgerAccountId: "svc", memo: "BREAKFAST", amount: 300, paymentMethod: "CASH", bankAccountId: "petty", ...patch });
+    const all = [earlier({ id: "2", memo: "PARKING", amount: 1000, routeWarehouseId: "town", routeName: "TOWN" }), earlier({ id: "1" }), earlier({ id: "3", bankAccountId: "till", bankAccountName: "M-Pesa Till" })];
+    vi.mocked(fetchGeneralPaymentsApi).mockImplementation(async (params) => (params?.dateFrom && params.dateFrom !== "2026-01-05" ? [] : all) as never);
+    render(<GeneralPaymentBatchPage />);
+    await screen.findByRole("option", { name: "Petty Cash" });
+    await waitFor(() => expect(screen.getByLabelText("Repeat payments from")).toHaveValue("2026-01-05"));
+    fireEvent.click(screen.getByRole("button", { name: "Bring back payments" }));
+    expect(await screen.findByLabelText("Description 2")).toHaveValue("PARKING");
+    expect(screen.getByLabelText("Paid from")).toHaveValue("petty");
+    expect(screen.queryByLabelText("Description 3")).toBeNull();
+    // Pressing it again adds nothing.
+    fireEvent.click(await screen.findByRole("button", { name: "Bring back payments" }));
+    await screen.findByRole("button", { name: "Bring back payments" });
+    expect(screen.queryByLabelText("Description 3")).toBeNull();
+    type("Amount 2", "1200");
+    fireEvent.click(screen.getByRole("button", { name: "Post payments" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Post" }));
+    await waitFor(() => expect(push).toHaveBeenCalled());
+    const sent = vi.mocked(createGeneralPaymentApi).mock.calls.map(([body]) => body);
+    expect(sent).toMatchObject([{ memo: "BREAKFAST", amount: 300 }, { memo: "PARKING", amount: 1200, routeWarehouseId: "town" }]);
+    expect(sent[0]!.date > "2026-01-05").toBe(true);
+    expect(sent[0]!.routeWarehouseId).toBeUndefined();
   });
 });

@@ -1391,6 +1391,7 @@ export const ITEM_GUIDES: Partial<
       "General Payments records money paid out that is not for stock bought from a supplier: contractors, services, fuel, petty bills and taxes. Each payment posts to the ledger account you choose and reduces the bank, cash or M-Pesa account it was paid from.",
     guideSteps: [
       "Press Record payments and choose the account the money was paid from.",
+      "For payments that repeat, press Bring back payments to fill the lines from an earlier day, then adjust them.",
       "Enter one line per payment: who was paid, the ledger account it is for, the method and the amount.",
       "Cheques need a number. An M-Pesa code is optional.",
       "Press Post payments. Posted payments appear in this list, where each one has a receipt to print.",

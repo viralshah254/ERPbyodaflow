@@ -16,14 +16,18 @@ import { ColumnResizeHandle, useResizableColumns } from "@/components/ui/resizab
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { fetchFinanceAccountsApi, type FinanceAccount } from "@/lib/api/finance";
 import { createGeneralPaymentApi, fetchGeneralPaymentsApi, type GeneralPaymentMethod, type GeneralPaymentRow } from "@/lib/api/payments";
+import { fetchRouteOptions } from "@/lib/api/lookups";
 import { fetchBankAccountsApi } from "@/lib/api/treasury-ops";
 import {
   blankLine,
+  dayToRepeat,
   draftFromOldBatch,
   lineAmount,
   lineProblem,
   lineTouched,
+  linesFromDay,
   linesTotal,
+  mainPaidFrom,
   methodForAccount,
   parseDraft,
   rememberedLedgerAccount,
@@ -31,6 +35,7 @@ import {
   type GeneralPaymentLine,
 } from "@/lib/finance/general-payment-batch";
 import { cashBookSetupIssues, isLinkedCashBook, paidFromNotLinkedNotice, postFailure, withReturnTo } from "@/lib/finance/general-payment-notice";
+import { formatNairobiDate, todayNairobiYmd } from "@/lib/format/nairobi-datetime";
 import { formatMoney } from "@/lib/money";
 import { useCanWriteFinance } from "@/lib/rbac/use-write-guard";
 import type { BankAccountRow } from "@/lib/types/treasury";
@@ -53,6 +58,7 @@ const DEFAULT_COLUMN_WIDTHS = {
   date: 136,
   payee: 220,
   account: 260,
+  route: 150,
   method: 104,
   reference: 150,
   description: 200,
@@ -67,6 +73,7 @@ const COLUMN_LABELS: Record<ColumnKey, string> = {
   date: "Date",
   payee: "Paid to",
   account: "Paid for",
+  route: "Route",
   method: "Method",
   reference: "Reference",
   description: "Description",
@@ -75,6 +82,7 @@ const COLUMN_LABELS: Record<ColumnKey, string> = {
 };
 
 const cellInput = "h-7 min-h-7 rounded-sm px-1.5 text-xs";
+const PAST_LIMIT = 500;
 const PAYEE_LIST_ID = "general-payment-payees";
 const NO_ERROR = { error: undefined, errorTitle: undefined, errorHref: undefined, errorLabel: undefined };
 
@@ -124,6 +132,12 @@ export function GeneralPaymentBatchPage() {
   const [accounts, setAccounts] = React.useState<FinanceAccount[]>([]);
   const [bankAccounts, setBankAccounts] = React.useState<BankAccountRow[]>([]);
   const [past, setPast] = React.useState<GeneralPaymentRow[]>([]);
+  const [routes, setRoutes] = React.useState<AsyncSearchableSelectOption[]>([]);
+  const [routesFailed, setRoutesFailed] = React.useState(false);
+  const [repeatFor, setRepeatFor] = React.useState(todayNairobiYmd);
+  /** Blank until the user picks a day themselves; the suggested day is used meanwhile. */
+  const [repeatPicked, setRepeatPicked] = React.useState("");
+  const [repeating, setRepeating] = React.useState(false);
   const [setupLoaded, setSetupLoaded] = React.useState(false);
   const [bankAccountId, setBankAccountId] = React.useState("");
   const [rows, setRows] = React.useState<GeneralPaymentLine[]>(() => [blankLine()]);
@@ -145,10 +159,13 @@ export function GeneralPaymentBatchPage() {
     loadSetup()
       .catch((e) => toast.error((e as Error).message || "Failed to load accounts."))
       .finally(() => setSetupLoaded(true));
-    // Past payees only make suggestions; entry works without them.
-    fetchGeneralPaymentsApi()
+    // Past payments make suggestions and the day to repeat; entry works without them.
+    fetchGeneralPaymentsApi({ limit: PAST_LIMIT })
       .then(setPast)
       .catch(() => setPast([]));
+    fetchRouteOptions()
+      .then((options) => setRoutes(options.map(({ id, label }) => ({ id, label }))))
+      .catch(() => setRoutesFailed(true));
     // The user fixes accounts in another tab; pick the change up when they come back.
     const onFocus = () => void loadSetup().catch(() => undefined);
     window.addEventListener("focus", onFocus);
@@ -230,6 +247,14 @@ export function GeneralPaymentBatchPage() {
     [ledgerOptions],
   );
 
+  const searchRoutes = React.useCallback(
+    async (query: string): Promise<AsyncSearchableSelectOption[]> => {
+      const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      return routes.filter((route) => words.every((word) => route.label.toLowerCase().includes(word)));
+    },
+    [routes],
+  );
+
   const payees = React.useMemo(() => {
     const names = new Map<string, string>();
     for (const row of past) if (row.payeeName) names.set(row.payeeName.toLowerCase(), row.payeeName);
@@ -270,6 +295,49 @@ export function GeneralPaymentBatchPage() {
     const next = blankLine({ date: last?.date || undefined, method: last?.method });
     setRows((current) => [...current, next]);
     setFocusTarget({ rowId: next.id, column: "payee" });
+  };
+
+  const repeatFrom = repeatPicked || dayToRepeat(past, repeatFor);
+
+  /** Bring an earlier day's payments back as unposted lines, ready to adjust. */
+  const repeatDay = async () => {
+    if (!repeatFrom || !repeatFor || repeating) return;
+    setRepeating(true);
+    try {
+      const [payments, posted] = await Promise.all([
+        fetchGeneralPaymentsApi({ dateFrom: repeatFrom, dateTo: repeatFrom, limit: PAST_LIMIT }),
+        fetchGeneralPaymentsApi({ dateFrom: repeatFor, dateTo: repeatFor, limit: PAST_LIMIT }),
+      ]);
+      const live = payments.filter((row) => row.status !== "CANCELLED");
+      if (!live.length) return void toast.error(`No general payments on ${formatNairobiDate(repeatFrom)}. Choose another day.`);
+      const current = rows.filter(lineTouched);
+      // One paid-from account per grid. Only an empty grid may change it, so entered lines never move accounts.
+      const usable = live.filter((row) => activeBanks.some((item) => item.id === row.bankAccountId));
+      const chosenHasAny = live.some((row) => row.bankAccountId === bankAccountId);
+      const from = chosenHasAny || (current.length && bankAccountId) ? bankAccountId : mainPaidFrom(usable);
+      const { lines, alreadyThere } = linesFromDay({
+        payments: live,
+        day: repeatFor,
+        bankAccountId: from,
+        rows: current,
+        posted,
+        routes,
+        accountExists: (id) => ledgerById.has(id),
+      });
+      const otherAccounts = [...new Set(live.filter((row) => row.bankAccountId !== from).map((row) => row.bankAccountName || "another account"))];
+      const notes = [
+        alreadyThere ? `${alreadyThere} already entered for ${formatNairobiDate(repeatFor)} left out.` : "",
+        otherAccounts.length ? `Payments from ${otherAccounts.join(", ")} are not included. Choose that account under Paid from to bring them back.` : "",
+      ].filter(Boolean);
+      if (!lines.length) return void toast.info(notes.join(" ") || "Nothing to bring back.");
+      if (from !== bankAccountId) setBankAccountId(from);
+      setRows([...current, ...lines]);
+      toast.success(`${lines.length} payment${lines.length === 1 ? "" : "s"} brought back. Change what is different, then post.`, notes.length ? { description: notes.join(" ") } : undefined);
+    } catch (error) {
+      toast.error((error as Error).message || "Could not load that day's payments.");
+    } finally {
+      setRepeating(false);
+    }
   };
 
   const touched = rows.filter(lineTouched);
@@ -316,6 +384,7 @@ export function GeneralPaymentBatchPage() {
           ledgerAccountId: row.ledgerAccountId,
           paymentMethod: row.method,
           memo: row.description.trim() || undefined,
+          routeWarehouseId: row.routeId || undefined,
           reference: row.method === "CASH" || row.method === "BANK_TRANSFER" ? reference || undefined : undefined,
           chequeNumber: row.method === "CHEQUE" ? reference : undefined,
           chequeDate: row.method === "CHEQUE" ? row.date : undefined,
@@ -412,6 +481,31 @@ export function GeneralPaymentBatchPage() {
           </div>
         </div>
 
+        <div className="flex flex-wrap items-center gap-1.5 rounded-md border bg-background px-2 py-1.5 text-xs shadow-sm">
+          <span className="text-muted-foreground">Repeat payments from</span>
+          <Input
+            aria-label="Repeat payments from"
+            type="date"
+            className="h-8 w-[8.5rem] px-2 text-xs"
+            value={repeatFrom}
+            onChange={(event) => setRepeatPicked(event.target.value)}
+          />
+          <span className="text-muted-foreground">for</span>
+          <Input
+            aria-label="Date for the repeated payments"
+            type="date"
+            className="h-8 w-[8.5rem] px-2 text-xs"
+            value={repeatFor}
+            onChange={(event) => setRepeatFor(event.target.value)}
+          />
+          <Button type="button" variant="secondary" size="sm" className="h-8" disabled={!setupLoaded || !repeatFrom || !repeatFor || repeating} onClick={() => void repeatDay()}>
+            {repeating ? "Loading…" : "Bring back payments"}
+          </Button>
+          <span className="text-[11px] text-muted-foreground">
+            {repeatFrom ? "Fills the lines below. Nothing posts until you press Post payments." : "Once you have posted a day, you can bring it back here."}
+          </span>
+        </div>
+
         <datalist id={PAYEE_LIST_ID}>
           {payees.map((name) => (
             <option key={name} value={name} />
@@ -493,6 +587,23 @@ export function GeneralPaymentBatchPage() {
                           onArrowDownWhenClosed={() => moveFrom(row, 1, "account")}
                         />
                       </TableCell>
+                      <TableCell className="overflow-hidden" data-col="route" title={row.routeName || undefined}>
+                        <AsyncSearchableSelect
+                          value={row.routeId}
+                          onValueChange={(routeId) => updateRow(row.id, { routeId, routeName: routes.find((route) => route.id === routeId)?.label ?? "" })}
+                          loadOptions={searchRoutes}
+                          selectedOption={row.routeId ? { id: row.routeId, label: row.routeName || "Route" } : null}
+                          reloadToken={routes.length}
+                          allowClear
+                          placeholder="Optional"
+                          searchPlaceholder="Search routes"
+                          emptyMessage={routesFailed ? "Routes could not be loaded. You can post without one." : "No matching route."}
+                          searchDebounceMs={0}
+                          triggerClassName="h-7 min-h-7 gap-1 px-1.5 py-0 text-xs"
+                          minDropdownWidth={260}
+                          onArrowDownWhenClosed={() => moveFrom(row, 1, "route")}
+                        />
+                      </TableCell>
                       <TableCell data-col="method">
                         <select
                           aria-label={`Method ${n}`}
@@ -562,7 +673,7 @@ export function GeneralPaymentBatchPage() {
                     {row.error ? (
                       <TableRow className="border-b bg-destructive/5 hover:bg-destructive/5">
                         <TableCell />
-                        <TableCell colSpan={8} className="px-1.5 pb-1 pt-0 text-[11px] leading-tight text-destructive" role="alert">
+                        <TableCell colSpan={9} className="px-1.5 pb-1 pt-0 text-[11px] leading-tight text-destructive" role="alert">
                           {row.errorTitle ? <span className="font-medium">{row.errorTitle}. </span> : null}
                           {row.error}
                           {row.errorHref && row.errorLabel ? (

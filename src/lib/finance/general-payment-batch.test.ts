@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { blankLine, draftFromOldBatch, lineProblem, linesTotal, methodForAccount, parseDraft, rememberedLedgerAccount, repeatedLines, type GeneralPaymentLine } from "./general-payment-batch";
+import type { GeneralPaymentRow } from "@/lib/api/payments";
+import { blankLine, dayToRepeat, draftFromOldBatch, lineProblem, linesFromDay, linesTotal, methodForAccount, parseDraft, rememberedLedgerAccount, repeatedLines, type GeneralPaymentLine } from "./general-payment-batch";
 
 const line = (patch: Partial<GeneralPaymentLine> = {}) =>
   blankLine({ date: "2026-12-28", payeeName: "Shell Westlands", ledgerAccountId: "fuel", amount: "1000", ...patch });
@@ -46,4 +47,37 @@ it("brings back unposted lines from the earlier screen without changing their pa
   expect(result.left).toHaveLength(1);
   expect(draftFromOldBatch([old({ status: "posted" })])).toBeNull();
   expect(parseDraft({ rows: [] })).toBeNull();
+});
+
+describe("repeating an earlier day", () => {
+  const paid = (patch: Partial<GeneralPaymentRow> = {}): GeneralPaymentRow => ({
+    id: "p", number: "GP-0001", date: "2026-12-21", payeeName: "KIBET", memo: "PARKING", amount: 1000, currency: "KES", status: "POSTED",
+    paymentMethod: "MPESA", mpesaTransactionNo: "OLD1", bankAccountId: "petty", ledgerAccountId: "parking", routeWarehouseId: "tm", routeName: "TOWN MONDAY", ...patch,
+  });
+  const routes = [{ id: "tm", label: "TOWN MONDAY" }, { id: "tt", label: "TOWN TUESDAY" }];
+  const repeat = (payments: GeneralPaymentRow[], day: string, extra: object = {}) =>
+    linesFromDay({ payments, day, bankAccountId: "petty", rows: [], posted: [], routes, accountExists: () => true, ...extra });
+
+  it("suggests the same weekday last week, then the latest earlier day", () => {
+    expect(dayToRepeat([paid({ date: "2026-12-26" }), paid()], "2026-12-28")).toBe("2026-12-21");
+    expect(dayToRepeat([paid({ date: "2026-12-28" }), paid({ date: "2026-12-26" })], "2026-12-28")).toBe("2026-12-26");
+    expect(dayToRepeat([paid({ status: "CANCELLED" })], "2026-12-28")).toBe("");
+  });
+
+  it("copies in entry order without the old code, cancelled lines or other accounts", () => {
+    const { lines } = repeat([paid({ memo: "SECOND" }), paid({ memo: "FIRST" }), paid({ status: "CANCELLED" }), paid({ bankAccountId: "till" })], "2026-12-28");
+    expect(lines.map((row) => row.description)).toEqual(["FIRST", "SECOND"]);
+    expect(lines[0]).toMatchObject({ date: "2026-12-28", amount: "1000", method: "MPESA", reference: "", routeId: "tm" });
+    expect(lines[0]!.id).not.toBe("p");
+  });
+
+  it("moves a weekday route to the new day, or leaves it blank when there is none", () => {
+    expect(repeat([paid()], "2026-12-29").lines[0]).toMatchObject({ routeId: "tt", routeName: "TOWN TUESDAY" });
+    expect(repeat([paid()], "2026-12-30").lines[0]).toMatchObject({ routeId: "", routeName: "" });
+    expect(repeat([paid({ routeWarehouseId: "k", routeName: "KISUMU" })], "2026-12-30").lines[0]).toMatchObject({ routeId: "k" });
+  });
+
+  it("leaves out what is already posted that day, even at another amount", () => {
+    expect(repeat([paid(), paid({ memo: "LABOUR" })], "2026-12-28", { posted: [paid({ date: "2026-12-28", amount: 1200 })] })).toMatchObject({ alreadyThere: 1, lines: [{ description: "LABOUR" }] });
+  });
 });

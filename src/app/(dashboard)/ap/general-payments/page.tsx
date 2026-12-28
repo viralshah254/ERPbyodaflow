@@ -123,6 +123,7 @@ export default function GeneralPaymentsPage() {
           date: row.date,
           paidTo: row.payeeName,
           account: row.ledgerAccountName ? `${row.ledgerAccountCode ?? ""} ${row.ledgerAccountName}`.trim() : "",
+          route: row.routeName ?? "",
           description: row.memo,
           paidFrom: row.bankAccountName ?? "",
           method: row.paymentMethod ?? "",
@@ -152,6 +153,7 @@ export default function GeneralPaymentsPage() {
           </span>
         ),
       },
+      { id: "route", header: "Route", accessor: (r: GeneralPaymentRow) => r.routeName || "—" },
       { id: "from", header: "Paid from", accessor: (r: GeneralPaymentRow) => r.bankAccountName ?? "—" },
       { id: "method", header: "Method", accessor: (r: GeneralPaymentRow) => (r.paymentMethod ? METHOD_LABEL[r.paymentMethod] : "—") },
       {
@@ -227,7 +229,7 @@ export default function GeneralPaymentsPage() {
           : null}
         <DataTableToolbar
           className="shrink-0 gap-2 p-2"
-          searchPlaceholder="Search number, payee, description…"
+          searchPlaceholder="Search number, payee, route, description…"
           searchValue={searchInput}
           onSearchChange={setSearchInput}
           actions={
@@ -245,7 +247,7 @@ export default function GeneralPaymentsPage() {
           onExport={() => void exportCsv()}
         />
         {loading ? (
-          <SkeletonDataTable rows={pageSize} columnWidths={["w-20", "w-20", "w-36", "w-48", "w-28", "w-24", "w-24", "w-24", "w-16"]} />
+          <SkeletonDataTable rows={pageSize} columnWidths={["w-20", "w-20", "w-36", "w-48", "w-24", "w-28", "w-24", "w-24", "w-24", "w-16"]} />
         ) : (
           <div className={LIST_TABLE_SURFACE_CLASS}>
             <TableLinearProgress active={fetching} />
@@ -301,6 +303,7 @@ export default function GeneralPaymentsPage() {
                     ["Amount", formatMoney(selected.amount, selected.currency || "KES")],
                     ["Paid to", selected.payeeName || "—"],
                     ["Paid for", selected.ledgerAccountName ? `${selected.ledgerAccountCode ?? ""} ${selected.ledgerAccountName}`.trim() : "—"],
+                    ["Route", selected.routeName || "—"],
                     ["Paid from", selected.bankAccountName ?? "—"],
                     ["Method", selected.paymentMethod ? METHOD_LABEL[selected.paymentMethod] : "—"],
                     ["Cheque no.", selected.chequeNumber || "—"],

@@ -1172,6 +1172,9 @@ export type GeneralPaymentRow = {
   ledgerAccountCode?: string;
   ledgerAccountName?: string;
   releasedBy?: string;
+  /** Delivery route the money was spent on, when one was chosen. */
+  routeWarehouseId?: string;
+  routeName?: string;
 };
 
 /** Payments that are not for supplier bills: contractors, services, fuel, petty bills, taxes. */
@@ -1207,6 +1210,7 @@ export async function createGeneralPaymentApi(body: {
   chequeNumber?: string;
   chequeDate?: string;
   mpesaTransactionNo?: string;
+  routeWarehouseId?: string;
 }): Promise<{ id: string; number: string }> {
   requireLiveApi("General payment");
   return apiRequest("/api/ap/general-payments", { method: "POST", body });
