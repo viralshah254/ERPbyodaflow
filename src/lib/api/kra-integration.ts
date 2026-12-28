@@ -90,6 +90,14 @@ export async function retryKraDocumentApi(
   );
 }
 
+/** Signs a Sage history invoice that was never signed in Sage, after the user confirms that. */
+export async function signSageHistoryInvoiceApi(invoiceId: string): Promise<{ kraSigning: KraSigningRecord }> {
+  return apiRequest<{ kraSigning: KraSigningRecord }>(`/api/documents/invoice/${docIdPathSegment(invoiceId)}/sign-sage-history`, {
+    method: "POST",
+    body: { confirmNotSignedInSage: true },
+  });
+}
+
 export async function retryKraQueueApi(): Promise<{ retried: number }> {
   return apiRequest<{ retried: number }>("/api/kra/retry-queue", { method: "POST" });
 }

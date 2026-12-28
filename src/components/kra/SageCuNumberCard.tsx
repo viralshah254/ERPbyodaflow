@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { saveDocumentCuNumberApi } from "@/lib/api/documents";
-import { retryKraDocumentApi } from "@/lib/api/kra-integration";
+import { retryKraDocumentApi, signSageHistoryInvoiceApi } from "@/lib/api/kra-integration";
 import type { KraSigningRecord } from "@/lib/kra/kra-signing";
 import { toast } from "sonner";
 import * as Icons from "lucide-react";
@@ -16,7 +16,8 @@ type CuDocType = "invoice" | "credit-note" | "debit-note";
 
 /**
  * Sage history in the ERP.
- * - Invoice: signed in Sage. Type its own CU number so it prints with the CU number and KRA QR.
+ * - Invoice signed in Sage: type its own CU number so it prints with the CU number and KRA QR.
+ * - Invoice not signed in Sage (e.g. the customer has since got a KRA PIN): confirm that, then sign it with KRA.
  * - Credit / debit note: type the ORIGINAL INVOICE's CU number, then sign the note with KRA against it;
  *   KRA returns the note's own CU number and QR.
  */
@@ -200,8 +201,28 @@ function SageNoteSign({
   );
 }
 
-function SageInvoiceCu({ typeKey, documentId, documentNumber, kraSigning, canEdit, onSaved }: React.ComponentProps<typeof SageCuNumberCard>) {
+function SageInvoiceCu({ typeKey, documentId, documentNumber, kraSigning, canEdit, canSign, onSaved }: React.ComponentProps<typeof SageCuNumberCard>) {
   const current = kraSigning?.cuInvoiceNumber?.trim() ?? "";
+  const signedByErp = Boolean(current) && kraSigning?.status === "signed" && !kraSigning?.cuEnteredAt;
+  const [mode, setMode] = React.useState<"typed" | "sign">("typed");
+  const [confirmed, setConfirmed] = React.useState(false);
+  const [signing, setSigning] = React.useState(false);
+
+  const sign = async () => {
+    setSigning(true);
+    try {
+      const { kraSigning: next } = await signSageHistoryInvoiceApi(documentId);
+      if (next.status === "signed") toast.success(`Signed with KRA. CU ${next.cuInvoiceNumber ?? next.receiptNumber ?? ""}`.trim());
+      else if (next.status === "pending") toast.message("Sent to KRA. Refresh in a moment for the CU number.");
+      else toast.error(next.errorMessage || "KRA did not sign it.");
+      onSaved();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "KRA signing failed.");
+      onSaved();
+    } finally {
+      setSigning(false);
+    }
+  };
   const typed = Boolean(kraSigning?.cuEnteredAt);
   // A number from ERP signing is final; a typed one may be corrected.
   const locked = Boolean(current) && !typed;
@@ -239,11 +260,42 @@ function SageInvoiceCu({ typeKey, documentId, documentNumber, kraSigning, canEdi
           Sage CU number
         </CardTitle>
         <CardDescription>
-          This invoice came from Sage and was signed there. Copy its CU details from the Sage copy so it prints with them and the KRA QR code.
+          {signedByErp
+            ? "This Sage invoice is signed with KRA. It prints with its CU number and QR code."
+            : "This invoice came from Sage. If it was signed in Sage, copy its CU details from the Sage copy. If it was never signed (for example the customer has since got a KRA PIN), sign it with KRA here."}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3 text-sm">
-        {current && !editing && kraSigning ? (
+        {signedByErp && kraSigning ? (
+          <CuDetails kraSigning={kraSigning} />
+        ) : !current && mode === "sign" ? (
+          <div className="grid max-w-xl gap-3">
+            <label className="flex items-start gap-2">
+              <input
+                type="checkbox"
+                className="mt-0.5"
+                checked={confirmed}
+                onChange={(event) => setConfirmed(event.target.checked)}
+                disabled={signing}
+              />
+              <span>
+                I confirm {documentNumber ?? "this invoice"} was <strong>not</strong> signed in Sage. Signing an invoice that Sage already signed reports the sale to KRA twice.
+              </span>
+            </label>
+            {kraSigning?.status === "failed" && kraSigning.errorMessage ? (
+              <p className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{kraSigning.errorMessage}</p>
+            ) : null}
+            {kraSigning?.status === "pending" ? <p className="text-muted-foreground">Waiting for KRA. Refresh in a moment.</p> : null}
+            <div className="flex gap-2">
+              <Button size="sm" onClick={() => void sign()} disabled={!confirmed || signing}>
+                {signing ? "Signing with KRA…" : "Sign invoice with KRA"}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setMode("typed")} disabled={signing}>
+                It was signed in Sage
+              </Button>
+            </div>
+          </div>
+        ) : current && !editing && kraSigning ? (
           <div className="flex items-start justify-between gap-3">
             <CuDetails kraSigning={kraSigning} />
             {canEdit && !locked ? (
@@ -297,6 +349,14 @@ function SageInvoiceCu({ typeKey, documentId, documentNumber, kraSigning, canEdi
         ) : (
           <p className="text-muted-foreground">No CU number recorded yet.</p>
         )}
+        {!current && mode === "typed" && canSign ? (
+          <p className="border-t pt-3 text-muted-foreground">
+            Never signed in Sage?{" "}
+            <button type="button" className="text-primary underline-offset-4 hover:underline" onClick={() => setMode("sign")}>
+              Sign it with KRA instead
+            </button>
+          </p>
+        ) : null}
       </CardContent>
     </Card>
   );
