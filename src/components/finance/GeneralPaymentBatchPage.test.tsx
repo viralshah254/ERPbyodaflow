@@ -1,0 +1,118 @@
+import * as React from "react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { GeneralPaymentBatchPage } from "./GeneralPaymentBatchPage";
+import { createGeneralPaymentApi } from "@/lib/api/payments";
+
+const push = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+vi.mock("@/lib/rbac/use-write-guard", () => ({ useCanWriteFinance: () => true }));
+vi.mock("@/stores/auth-store", () => ({ useAuthStore: (pick: (s: unknown) => unknown) => pick({ org: { orgId: "o1" } }) }));
+vi.mock("@/components/layout/page-shell", () => ({ LIST_PAGE_SHELL_CLASS: "", PageShell: ({ children }: any) => <div>{children}</div> }));
+vi.mock("@/components/layout/page-header", () => ({ PageHeader: ({ title, titleAddon }: any) => <header>{title}{titleAddon}</header> }));
+vi.mock("@/lib/api/finance", () => ({ fetchFinanceAccountsApi: vi.fn().mockResolvedValue([{ id: "fuel", code: "5100", name: "Fuel", type: "EXPENSE" }, { id: "svc", code: "5200", name: "Services", type: "EXPENSE" }]) }));
+vi.mock("@/lib/api/treasury-ops", () => ({
+  fetchBankAccountsApi: vi.fn().mockResolvedValue([
+    { id: "petty", name: "Petty Cash", bank: "", accountNumber: "", currency: "KES", active: true, glAccountId: "1010" },
+    { id: "till", name: "M-Pesa Till", bank: "", accountNumber: "", currency: "KES", active: true, glAccountId: "1015" },
+  ]),
+}));
+vi.mock("@/lib/api/payments", () => ({ createGeneralPaymentApi: vi.fn(), fetchGeneralPaymentsApi: vi.fn().mockResolvedValue([{ payeeName: "Shell", ledgerAccountId: "fuel" }]) }));
+vi.mock("@/components/ui/searchable-select", () => ({
+  SearchableSelect: ({ value, onValueChange, options }: any) => (
+    <select aria-label="Paid from" value={value} onChange={(e) => onValueChange(e.target.value)}>
+      <option value="" />
+      {options.map((o: any) => <option key={o.id} value={o.id}>{o.label}</option>)}
+    </select>
+  ),
+}));
+vi.mock("@/components/ui/async-searchable-select", () => ({
+  AsyncSearchableSelect: ({ value, onValueChange }: any) => (
+    <select aria-label="Paid for" value={value} onChange={(e) => onValueChange(e.target.value)}>
+      <option value="" /><option value="fuel">Fuel</option><option value="svc">Services</option>
+    </select>
+  ),
+}));
+vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
+
+const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+
+async function open(bank: string) {
+  render(<GeneralPaymentBatchPage />);
+  await screen.findByRole("option", { name: "Petty Cash" });
+  type("Paid from", bank);
+}
+
+function fill(n: number, payee: string, account: string, amount: string) {
+  type(`Paid to ${n}`, payee);
+  fireEvent.change(screen.getAllByLabelText("Paid for")[n - 1]!, { target: { value: account } });
+  type(`Amount ${n}`, amount);
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  window.localStorage.clear();
+  vi.mocked(createGeneralPaymentApi).mockResolvedValue({ id: "p", number: "GP-0001" });
+});
+
+describe("general payments grid", () => {
+  it("posts several lines, M-Pesa without a code, then opens the list", async () => {
+    await open("till");
+    expect(screen.getByLabelText("Method 1")).toHaveValue("MPESA");
+    fill(1, "Plumber", "svc", "500");
+    fireEvent.keyDown(screen.getByLabelText("Amount 1"), { key: "Enter" });
+    fill(2, "Rider", "svc", "200");
+    expect(screen.getByLabelText("Method 2")).toHaveValue("MPESA");
+    fireEvent.click(screen.getByRole("button", { name: "Post payments" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Post" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/ap/general-payments"));
+    const sent = vi.mocked(createGeneralPaymentApi).mock.calls.map(([body]) => body);
+    expect(sent).toMatchObject([
+      { payeeName: "Plumber", amount: 500, bankAccountId: "till", paymentMethod: "MPESA", ledgerAccountId: "svc" },
+      { payeeName: "Rider", amount: 200 },
+    ]);
+    expect(sent[0]!.mpesaTransactionNo).toBeUndefined();
+    expect(sent[0]!.clientRequestId).not.toBe(sent[1]!.clientRequestId);
+    expect(JSON.parse(window.localStorage.getItem("erp.gp.grid.o1")!).rows).toMatchObject([{ payeeName: "", amount: "" }]);
+  });
+
+  it("marks a cheque with no number and posts nothing", async () => {
+    await open("petty");
+    fill(1, "Landlord", "svc", "900");
+    type("Method 1", "CHEQUE");
+    fireEvent.click(screen.getByRole("button", { name: "Post payments" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter the cheque number.");
+    expect(createGeneralPaymentApi).not.toHaveBeenCalled();
+  });
+
+  it("keeps only the failed line, with the same request key on retry", async () => {
+    vi.mocked(createGeneralPaymentApi).mockResolvedValueOnce({ id: "p", number: "GP-0001" }).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    await open("petty");
+    fill(1, "A", "svc", "10");
+    fireEvent.click(screen.getByRole("button", { name: "Add line" }));
+    fill(2, "B", "svc", "20");
+    fireEvent.click(screen.getByRole("button", { name: "Post payments" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Post" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not reach the server");
+    expect(screen.getByLabelText("Paid to 1")).toHaveValue("B");
+    expect(push).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Post payments" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Post" }));
+    await waitFor(() => expect(push).toHaveBeenCalled());
+    const keys = vi.mocked(createGeneralPaymentApi).mock.calls.map(([body]) => body.clientRequestId);
+    expect(keys).toHaveLength(3);
+    expect(keys[2]).toBe(keys[1]);
+  });
+
+  it("brings back the account a payee was last paid for, and warns about a repeated line", async () => {
+    await open("petty");
+    type("Paid to 1", "shell");
+    fireEvent.blur(screen.getByLabelText("Paid to 1"));
+    await waitFor(() => expect(screen.getByLabelText("Paid for")).toHaveValue("fuel"));
+    type("Amount 1", "100");
+    fireEvent.click(screen.getByRole("button", { name: "Add line" }));
+    fill(2, "Shell", "fuel", "100");
+    fireEvent.click(screen.getByRole("button", { name: "Post payments" }));
+    expect(await screen.findByText(/Line 2 looks the same as line 1/)).toBeInTheDocument();
+  });
+});

@@ -46,14 +46,19 @@ describe("lock screen command search", () => {
 });
 
 describe("payment recording command search", () => {
-  it("lists the customer receipt first, then the supplier payment", () => {
+  it("lists the customer receipt first, then the supplier payment, then general payments", () => {
     for (const query of ["record", "record payment", "receive payment", "record payment receipt", "payments"]) {
       const commands = paymentRecordingCommands(query);
       expect(commands.map((item) => item.label)).toEqual([
         "Record payment from customer",
         "Record payment to supplier",
+        "Record general payment",
       ]);
     }
+    for (const query of ["petty cash", "expense", "record expense", "general payments", "petty"]) {
+      expect(paymentRecordingCommands(query).map((item) => item.href)).toEqual(["/ap/general-payments/new"]);
+    }
+    expect(paymentRecordingCommands("general ledger")).toEqual([]);
     expect(paymentRecordingCommands("payment matching")).toEqual([]);
     expect(paymentRecordingCommands("payment runs")).toEqual([]);
   });

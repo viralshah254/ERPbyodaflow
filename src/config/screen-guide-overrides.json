@@ -51,16 +51,16 @@
     "title": "Record general payments",
     "summary": "Enter payments that are not supplier bills, such as contractors, services, fuel, petty bills and taxes. Nothing is posted until you press Post.",
     "tasks": [
-      "Set Paid by, the account the money left, and the date paid. Those apply to every line you add until you change them.",
-      "Enter who was paid, the ledger account for what it was for, an optional description, the cheque or M-Pesa code when required, and the amount.",
-      "Add keeps the line in this batch. A payee you have paid before brings back the last ledger account.",
-      "Review Payments to post, correct a line if needed, then press Post. Each ready line is recorded as its own payment."
+      "Choose Paid from: the petty cash, bank or M-Pesa account the money left. It applies to every line.",
+      "On each line enter the date, who was paid, the ledger account for what it was for, the method and the amount. A cheque needs its number. An M-Pesa code is optional.",
+      "Press Enter or ↓ for the next line. A payee you have paid before brings back the last ledger account.",
+      "Press Post payments, check the total, then confirm. Each line is recorded as its own payment."
     ],
     "hints": [
-      { "selector": "[data-tutorial-hint=general-payment-settings]", "hint": "Set Paid by, Paid from, and Date paid. These apply to each line you add until you change them. Paid from is the bank, petty cash or M-Pesa account the money left." },
+      { "selector": "[data-tutorial-hint=general-payment-settings]", "hint": "Paid from is the bank, petty cash or M-Pesa account the money left. It applies to every line below." },
       { "selector": "[data-tutorial-hint=general-payment-account]", "hint": "Paid for is the ledger account, such as fuel, repairs or contractor fees. Search by what the money was for. This is not a supplier bill." },
-      { "selector": "[data-tutorial-hint=general-payment-batch]", "hint": "Payments you add wait here. Edit or remove a line before posting. Nothing is recorded in the books until you press Post." },
-      { "selector": "[data-tutorial-hint=general-payment-post]", "hint": "Post records each ready line as its own general payment. The tour does not press Post." }
+      { "selector": "[data-tutorial-hint=general-payment-batch]", "hint": "Enter one payment per line. Change or remove a line before posting. Nothing is recorded in the books until you post." },
+      { "selector": "[data-tutorial-hint=general-payment-post]", "hint": "Post payments asks you to confirm, then records each line as its own general payment. The tour does not press it." }
     ]
   },
   "/inventory/stock-corrections": {

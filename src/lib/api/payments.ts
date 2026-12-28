@@ -1175,10 +1175,20 @@ export type GeneralPaymentRow = {
 };
 
 /** Payments that are not for supplier bills: contractors, services, fuel, petty bills, taxes. */
-export async function fetchGeneralPaymentsApi(params?: { search?: string }): Promise<GeneralPaymentRow[]> {
+export async function fetchGeneralPaymentsApi(params?: {
+  search?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<GeneralPaymentRow[]> {
   requireLiveApi("General payments");
   const query = new URLSearchParams();
   if (params?.search?.trim()) query.set("search", params.search.trim());
+  if (params?.dateFrom) query.set("dateFrom", params.dateFrom);
+  if (params?.dateTo) query.set("dateTo", params.dateTo);
+  if (params?.limit) query.set("limit", String(params.limit));
+  if (params?.offset) query.set("offset", String(params.offset));
   const qs = query.toString();
   const payload = await apiRequest<{ items: GeneralPaymentRow[] }>(`/api/ap/general-payments${qs ? `?${qs}` : ""}`);
   return payload.items ?? [];

@@ -30,6 +30,7 @@ const KEYWORD_HINTS: Record<string, string[]> = {
   "/treasury/payment-runs": ["pay run", "ap"],
   "/treasury/collections": ["ar", "receipts"],
   "/ar/receipts": ["cheque", "check", "cashbook", "collection", "deposit", "payment"],
+  "/ap/general-payments": ["petty cash", "expense", "expenses", "service", "contractor", "fuel", "repairs", "voucher", "money out"],
   "/finance/bank-recon": ["reconcile", "statement"],
   "/finance/fiscal-recovery": ["kra", "incotex", "etims", "uncertain", "signing", "cu", "receipt"],
   "/assets/overview": ["depreciation", "disposals", "register"],
@@ -183,7 +184,7 @@ const PAYMENT_QUERY_WORDS = new Set([
   "to",
 ]);
 
-/** Customer receipt first, then a payment out to a supplier. */
+/** Customer receipt first, then a payment out to a supplier, then petty cash and other expenses. */
 export const PAYMENT_RECORD_COMMANDS: (CommandItemNav & { _breadcrumb?: string; _section?: string })[] = [
   {
     id: "record-customer-payment",
@@ -205,11 +206,28 @@ export const PAYMENT_RECORD_COMMANDS: (CommandItemNav & { _breadcrumb?: string; 
     _breadcrumb: "Pay a supplier",
     _section: "Record a payment",
   },
+  {
+    id: "record-general-payment",
+    group: "nav",
+    href: "/ap/general-payments/new",
+    label: "Record general payment",
+    icon: "Wallet",
+    keywords: ["petty cash", "expense", "service", "payments"],
+    _breadcrumb: "Petty cash, services and other expenses",
+    _section: "Record a payment",
+  },
 ];
+
+/** Words that mean money out that is not for a supplier bill. */
+const GENERAL_PAYMENT_WORDS = new Set(["general", "petty", "expense", "expenses"]);
 
 /** True for record, record/receive payment, payment receipt, and payments. Not payment matching or payment runs. */
 export function paymentRecordingCommands(query: string): typeof PAYMENT_RECORD_COMMANDS {
   const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (tokens.some((token) => GENERAL_PAYMENT_WORDS.has(token))) {
+    const known = tokens.every((token) => GENERAL_PAYMENT_WORDS.has(token) || PAYMENT_QUERY_WORDS.has(token) || token === "cash" || token === "pay");
+    return known ? PAYMENT_RECORD_COMMANDS.filter((item) => item.id === "record-general-payment") : [];
+  }
   if (!tokens.length || !tokens.every((token) => PAYMENT_QUERY_WORDS.has(token))) return [];
   const aboutPayment = tokens.some((token) =>
     token === "record" ||
