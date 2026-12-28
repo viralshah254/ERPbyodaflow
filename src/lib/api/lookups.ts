@@ -28,6 +28,13 @@ export function headOfficeBranchId(branches: LookupOption[]): string | undefined
   )?.id;
 }
 
+/** The main store (code MAIN): the one in this branch, otherwise one that belongs to no branch. */
+export function mainWarehouseId(warehouses: LookupOption[], branchId?: string): string | undefined {
+  const main = warehouses.filter((warehouse) => /^MAIN( - |$)/i.test(warehouse.label.trim()));
+  if (!branchId?.trim()) return main[0]?.id;
+  return (main.find((warehouse) => warehouse.branchId === branchId) ?? main.find((warehouse) => !warehouse.branchId))?.id;
+}
+
 export async function fetchBranchOptions(): Promise<LookupOption[]> {
   requireLiveApi("Branch options");
   const payload = await apiRequest<{ items: Array<{ id: string; name: string; code?: string; isDefault?: boolean }> }>("/api/branches");

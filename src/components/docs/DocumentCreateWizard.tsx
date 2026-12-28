@@ -89,7 +89,7 @@ import {
 } from "@/lib/api/parties";
 import { searchArCustomerOptionsApi } from "@/lib/api/payments";
 import { fetchFranchiseOutletHqSupplier } from "@/lib/api/cool-catch";
-import { fetchBranchOptions, fetchWarehouseOptions, headOfficeBranchId, type LookupOption } from "@/lib/api/lookups";
+import { fetchBranchOptions, fetchWarehouseOptions, headOfficeBranchId, mainWarehouseId, type LookupOption } from "@/lib/api/lookups";
 import { customerDeliveryAddressText } from "@/lib/docs/customer-delivery-address";
 import {
   fetchCustomerDefaultPriceLists,
@@ -834,8 +834,6 @@ export function DocumentCreateWizard({
   const pricingByProductIdRef = React.useRef(pricingByProductId);
   packagingByProductIdRef.current = packagingByProductId;
   pricingByProductIdRef.current = pricingByProductId;
-  /** Resolve GRN warehouse after warehouse options load (PO may have branchId but no warehouseId). */
-  const pendingGrnWarehouseFromPoRef = React.useRef<{ warehouseId?: string; branchId?: string } | null>(null);
   /** Apply retail POS primary warehouse once for new delivery notes when warehouse is unset. */
   const deliveryNoteWarehouseDefaultAppliedRef = React.useRef(false);
   const defaults = React.useMemo(
@@ -1523,33 +1521,14 @@ export function DocumentCreateWizard({
     };
   }, []);
 
+  // Goods go to the main store unless the purchase order or the user says otherwise.
   React.useEffect(() => {
-    if (type !== "grn") return;
-    const pending = pendingGrnWarehouseFromPoRef.current;
-    if (!pending) return;
-    const opts = fieldOptions["warehouse"] ?? [];
-    if (!opts.length) return;
-    if (form.getValues("warehouse")) {
-      pendingGrnWarehouseFromPoRef.current = null;
-      return;
-    }
-    if (pending.warehouseId) {
-      const ok = opts.some((o) => o.id === pending.warehouseId);
-      if (ok) {
-        form.setValue("warehouse", pending.warehouseId);
-      }
-      pendingGrnWarehouseFromPoRef.current = null;
-      return;
-    }
-    if (pending.branchId) {
-      const match = opts.find((o) => o.branchId === pending.branchId);
-      if (match) {
-        form.setValue("warehouse", match.id);
-        toast.success(`Warehouse set to ${match.label} (from PO branch).`);
-      }
-      pendingGrnWarehouseFromPoRef.current = null;
-    }
-  }, [type, fieldOptions, form]);
+    if (type !== "grn" || isEditMode || String(watchedWarehouse ?? "").trim()) return;
+    const stores = fieldOptions["warehouse"] ?? [];
+    const fromOrderBranch = linkedPoId ? stores.find((store) => store.branchId && store.branchId === watchedBranch)?.id : undefined;
+    const store = mainWarehouseId(stores, watchedBranch) ?? fromOrderBranch;
+    if (store) form.setValue("warehouse", store);
+  }, [type, isEditMode, fieldOptions, watchedBranch, watchedWarehouse, linkedPoId, form]);
 
   React.useEffect(() => {
     if (type !== "delivery-note") return;
@@ -1920,15 +1899,8 @@ export function DocumentCreateWizard({
         if (po.branchId) form.setValue("branch", po.branchId);
         if (type === "bill") applyOrderDateToBill(po.date);
         if (type === "grn") {
-          pendingGrnWarehouseFromPoRef.current = {
-            warehouseId: po.warehouseId,
-            branchId: po.branchId,
-          };
-          if (po.warehouseId) {
-            form.setValue("warehouse", po.warehouseId);
-          } else {
-            form.setValue("warehouse", "");
-          }
+          // Left blank, the main store is filled in.
+          form.setValue("warehouse", po.warehouseId ?? "");
         }
         if (po.currency) form.setValue("currency", po.currency);
         form.setValue("poRef", po.number);
@@ -2076,7 +2048,6 @@ export function DocumentCreateWizard({
   );
 
   const handlePoClear = React.useCallback(() => {
-    pendingGrnWarehouseFromPoRef.current = null;
     setLinkedPoId(null);
     setLinkedPoOption(null);
     setBillSourceLink(null);
