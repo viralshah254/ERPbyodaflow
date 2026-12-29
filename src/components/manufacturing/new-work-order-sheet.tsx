@@ -17,6 +17,7 @@ import { StorePicker, storeOptionLabel } from "@/components/manufacturing/store-
 import { CAPS_ON_PRODUCT_CLASS } from "@/lib/org/product-text";
 import {
   checkWorkOrderAvailability,
+  inputStoreReasons,
   createManufacturingWorkOrder,
   fetchBomInputStoreRecommendation,
   fetchManufacturingBom,
@@ -83,6 +84,9 @@ export const NewWorkOrderSheet = React.memo(function NewWorkOrderSheet({
   const [warehouses, setWarehouses] = React.useState<StoreRow[]>([]);
   const [inputWarehouseIds, setInputWarehouseIds] = React.useState<string[]>([]);
   const [outputWarehouseId, setOutputWarehouseId] = React.useState("");
+  /** Recommended stores are ticked until the operator chooses their own. */
+  const inputsTouched = React.useRef(false);
+  const storesTicked = React.useRef(false);
   const [storeRecommendation, setStoreRecommendation] = React.useState<InputStoreRecommendation | null>(null);
   const [measurementMode, setMeasurementMode] = React.useState<ManufacturingWorkOrder["measurementMode"]>("COUNT_ONLY");
   const [quantity, setQuantity] = React.useState("1");
@@ -173,6 +177,8 @@ export const NewWorkOrderSheet = React.memo(function NewWorkOrderSheet({
     setRoutingId("");
     setSelectedRouteOption(null);
     setInputWarehouseIds([]);
+    inputsTouched.current = false;
+    storesTicked.current = false;
     setOutputWarehouseId("");
     setStoreRecommendation(null);
     setMeasurementMode("COUNT_ONLY");
@@ -218,6 +224,18 @@ export const NewWorkOrderSheet = React.memo(function NewWorkOrderSheet({
       cancelled = true;
     };
   }, [open, loadAvailableGrns]);
+
+  React.useEffect(() => {
+    if (!open || bakery || inputsTouched.current) return;
+    const several = storeRecommendation?.stores?.map((store) => store.id) ?? [];
+    if (several.length) {
+      storesTicked.current = true;
+      setInputWarehouseIds(several);
+    } else if (storesTicked.current) {
+      storesTicked.current = false;
+      setInputWarehouseIds([]);
+    }
+  }, [open, bakery, storeRecommendation]);
 
   const inputStoreKey = inputWarehouseIds.join(",");
   const [recheck, setRecheck] = React.useState(0);
@@ -591,9 +609,10 @@ export const NewWorkOrderSheet = React.memo(function NewWorkOrderSheet({
               stores={sortedInputs}
               loading={sheetMetaLoading}
               value={inputWarehouseIds}
-              onChange={setInputWarehouseIds}
+              onChange={(ids) => { inputsTouched.current = true; setInputWarehouseIds(ids); }}
               recommendedId={recommendedId}
               recommendedReason={recommendationReason}
+              recommendedReasons={bakery ? undefined : inputStoreReasons(storeRecommendation)}
               searchPlaceholder="Find an input store"
             />
             <StorePicker

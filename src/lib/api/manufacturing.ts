@@ -857,7 +857,14 @@ export type InputStoreRecommendation = {
   linesNeeded: number;
   linesCovered: number;
   lines: Array<{ productId: string; productName?: string; requiredQty: number; uom?: string; onHandQty: number; covered: boolean }>;
+  /** Every store this batch draws from. Sent only for organisations that use several input stores. */
+  stores?: Array<{ id: string; code?: string; name?: string; ingredients: string[] }>;
 };
+
+/** Why each store is recommended, by store id. */
+export function inputStoreReasons(recommendation: InputStoreRecommendation | null): Record<string, string> {
+  return Object.fromEntries((recommendation?.stores ?? []).map((store) => [store.id, `Has ${store.ingredients.join(", ")}`]));
+}
 
 export async function fetchInputStoreRecommendation(id: string): Promise<InputStoreRecommendation | null> {
   const payload = await apiRequest<{ recommendation: InputStoreRecommendation | null }>(`/api/manufacturing/work-orders/${encodeURIComponent(id)}/input-store`);

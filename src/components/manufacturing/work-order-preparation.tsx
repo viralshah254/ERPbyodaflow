@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { StorePicker, storeOptionLabel } from "@/components/manufacturing/store-picker";
 import { fetchAllWarehousesApi, type BackendWarehouse } from "@/lib/api/warehouses";
-import { fetchInputStoreRecommendation, previewWorkOrderPreparation, saveWorkOrderPreparation, type InputStoreRecommendation, type ManufacturingWorkOrder, type WorkOrderPreparationPreview } from "@/lib/api/manufacturing";
+import { fetchInputStoreRecommendation, inputStoreReasons, previewWorkOrderPreparation, saveWorkOrderPreparation, type InputStoreRecommendation, type ManufacturingWorkOrder, type WorkOrderPreparationPreview } from "@/lib/api/manufacturing";
 import {
   bakeryReceivesIntoDispatch,
   compareStoresForBatch,
@@ -52,6 +52,8 @@ export function WorkOrderPreparation({
   const [busy, setBusy] = React.useState(false);
   /** After "Restart stores", leave picks empty so the operator chooses again. */
   const skipOutputDefault = React.useRef(false);
+  /** Recommended stores are ticked once, and never over the operator's own choice. */
+  const inputsTouched = React.useRef(false);
   React.useEffect(() => {
     void fetchAllWarehousesApi()
       .then((rows) => setStores(rows.filter((row) => row.status !== "INACTIVE")))
@@ -61,13 +63,21 @@ export function WorkOrderPreparation({
   React.useEffect(() => {
     let cancelled = false;
     void fetchInputStoreRecommendation(order.id)
-      .then((next) => { if (!cancelled) setRecommendation(next); })
+      .then((next) => {
+        if (cancelled) return;
+        setRecommendation(next);
+        const several = next?.stores?.map((store) => store.id) ?? [];
+        if (!several.length || preferProductionStore || inputsTouched.current) return;
+        setInputs((current) => [...new Set([...current, ...several])]);
+        setPreview(null);
+      })
       .catch(() => { if (!cancelled) setRecommendation(null); });
     return () => { cancelled = true; };
-  }, [order.id]);
+  }, [order.id, preferProductionStore]);
   React.useEffect(() => {
     if (!restartToken) return;
     skipOutputDefault.current = true;
+    inputsTouched.current = true;
     setInputs([]);
     setOutput("");
     setPreview(null);
@@ -131,9 +141,10 @@ export function WorkOrderPreparation({
         loading={storesLoading}
         disabled={busy}
         value={inputs}
-        onChange={(ids) => { setInputs(ids); setPreview(null); }}
+        onChange={(ids) => { inputsTouched.current = true; setInputs(ids); setPreview(null); }}
         recommendedId={recommendedId}
         recommendedReason={reason}
+        recommendedReasons={preferProductionStore ? undefined : inputStoreReasons(recommendation)}
         searchPlaceholder="Find an input store"
       />
       <StorePicker

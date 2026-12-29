@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ preview: vi.fn(), save: vi.fn(), stores: vi.fn(), saved: vi.fn(), recommend: vi.fn() }));
 vi.mock("@/lib/api/warehouses", () => ({ fetchWarehousesApi: mocks.stores, fetchAllWarehousesApi: mocks.stores }));
-vi.mock("@/lib/api/manufacturing", () => ({ previewWorkOrderPreparation: mocks.preview, saveWorkOrderPreparation: mocks.save, fetchInputStoreRecommendation: mocks.recommend }));
+vi.mock("@/lib/api/manufacturing", async (load) => ({ inputStoreReasons: (await load<typeof import("@/lib/api/manufacturing")>()).inputStoreReasons, previewWorkOrderPreparation: mocks.preview, saveWorkOrderPreparation: mocks.save, fetchInputStoreRecommendation: mocks.recommend }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 import { WorkOrderPreparation } from "./work-order-preparation";
 import type { ManufacturingWorkOrder } from "@/lib/api/manufacturing";
@@ -48,6 +48,20 @@ describe("operator preparation review", () => {
     const outputNames = await names("radio");
     expect(outputNames[0]).toMatch(/PRD — PRODUCTION WARE HOUSE/);
     expect(outputNames).toEqual(expect.arrayContaining(["DSP — Dispatch", "C4 — C4 FRIDAY"]));
+  });
+  it("ticks every recommended store when the organisation uses several", async () => {
+    mocks.recommend.mockResolvedValue({ warehouseId: "rm", name: "Raw store", linesNeeded: 2, linesCovered: 2, lines: [], stores: [{ id: "rm", name: "Raw store", ingredients: ["Jar"] }, { id: "fg", name: "Finished store", ingredients: ["Curry powder"] }] });
+    render(<WorkOrderPreparation order={{ ...order, preparationDefaults: { inputWarehouseIds: ["rm"], outputWarehouseId: "fg" } } as ManufacturingWorkOrder} onSaved={mocks.saved} />);
+    expect(await screen.findByTitle("Has Curry powder")).toHaveTextContent("Recommended");
+    fireEvent.click(screen.getByRole("button", { name: "Preview preparation" }));
+    await waitFor(() => expect(mocks.preview).toHaveBeenCalledWith("wo", { inputWarehouseIds: ["rm", "fg"], outputWarehouseId: "fg" }));
+  });
+  it("keeps the saved store when only one store is recommended", async () => {
+    mocks.recommend.mockResolvedValue({ warehouseId: "fg", name: "Finished store", linesNeeded: 1, linesCovered: 1, lines: [] });
+    render(<WorkOrderPreparation order={{ ...order, preparationDefaults: { inputWarehouseIds: ["rm"], outputWarehouseId: "fg" } } as ManufacturingWorkOrder} onSaved={mocks.saved} />);
+    await waitFor(() => expect(mocks.recommend).toHaveBeenCalled());
+    fireEvent.click(await screen.findByRole("button", { name: "Preview preparation" }));
+    await waitFor(() => expect(mocks.preview).toHaveBeenCalledWith("wo", { inputWarehouseIds: ["rm"], outputWarehouseId: "fg" }));
   });
   it("selects the store that already holds the ingredients", async () => {
     mocks.recommend.mockResolvedValue({ warehouseId: "rm", code: "PRD", name: "Production warehouse", linesNeeded: 2, linesCovered: 2, lines: [{ productId: "flour", productName: "Flour", requiredQty: 1, covered: true, onHandQty: 4 }] });

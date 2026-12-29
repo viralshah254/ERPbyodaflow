@@ -26,6 +26,8 @@ type Common = {
   disabled?: boolean;
   recommendedId?: string;
   recommendedReason?: string;
+  /** Several recommended stores, with the reason for each. Used instead of recommendedId. */
+  recommendedReasons?: Record<string, string>;
   searchPlaceholder: string;
 };
 
@@ -36,7 +38,10 @@ type Props = Common & (
 
 /** Collapses to the chosen store(s) once picked, so the full catalogue only renders while choosing. */
 export function StorePicker(props: Props) {
-  const { label, hint, stores, loading, disabled, recommendedId, recommendedReason, searchPlaceholder } = props;
+  const { label, hint, stores, loading, disabled, recommendedId, recommendedReason, recommendedReasons, searchPlaceholder } = props;
+  const several = recommendedReasons && Object.keys(recommendedReasons).length > 0 ? recommendedReasons : null;
+  const isRecommended = (id: string) => (several ? id in several : id === recommendedId);
+  const reasonFor = (id: string) => (several ? several[id] : recommendedReason);
   const selected = props.mode === "multiple" ? props.value : props.value ? [props.value] : [];
   const [editing, setEditing] = React.useState(false);
   const [query, setQuery] = React.useState("");
@@ -50,7 +55,7 @@ export function StorePicker(props: Props) {
   const chosen = selected.map((id) => byId.get(id) ?? { id });
 
   const q = query.trim().toLowerCase();
-  const pinned = new Set([...selected, recommendedId ?? ""].filter(Boolean));
+  const pinned = new Set([...selected, ...(several ? Object.keys(several) : [recommendedId ?? ""])].filter(Boolean));
   const matches = open
     ? stores.filter((store) => pinned.has(store.id) || !q || storeOptionLabel(store).toLowerCase().includes(q))
     : [];
@@ -101,8 +106,8 @@ export function StorePicker(props: Props) {
             {chosen.map((store) => (
               <li key={store.id} className="inline-flex max-w-full items-center gap-1.5 rounded-md bg-background px-2 py-0.5 text-sm ring-1 ring-border">
                 <span className="truncate">{storeOptionLabel(store)}</span>
-                {store.id === recommendedId ? (
-                  <span className="shrink-0 text-[11px] font-medium text-primary" title={recommendedReason}>Recommended</span>
+                {isRecommended(store.id) ? (
+                  <span className="shrink-0 text-[11px] font-medium text-primary" title={reasonFor(store.id)}>Recommended</span>
                 ) : null}
               </li>
             ))}
@@ -186,8 +191,8 @@ export function StorePicker(props: Props) {
                     onChange={() => toggle(store.id)}
                   />
                   <span className="min-w-0 flex-1 truncate">{storeOptionLabel(store)}</span>
-                  {store.id === recommendedId ? (
-                    <span title={recommendedReason} className="shrink-0 rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-[11px] text-primary">Recommended</span>
+                  {isRecommended(store.id) ? (
+                    <span title={reasonFor(store.id)} className="shrink-0 rounded-full border border-primary/40 bg-primary/10 px-2 py-0.5 text-[11px] text-primary">Recommended</span>
                   ) : null}
                 </label>
               );
