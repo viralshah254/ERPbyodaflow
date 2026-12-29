@@ -63,7 +63,7 @@ export function CustomerList({ kind, view, canEdit, onChanged }: { kind: AutoEma
           <Input className="pl-8" aria-label="Search customers" placeholder="Search by name, code or email" value={list.typed} onChange={(e) => list.setTyped(e.target.value)} />
         </div>
         <div className="flex rounded-md bg-muted p-0.5 text-xs" role="group" aria-label="Show">
-          {([["all", notes ? "With PIN and email" : "With email", listed.withEmail], ["picked", notes ? "Turned on" : "Picked", settings.picked]] as const).map(([id, label, count]) => (
+          {([["all", notes ? "With PIN and email" : "With email", listed.withEmail], ["picked", kind === "INVOICE" ? "Picked" : "Turned on", settings.picked]] as const).map(([id, label, count]) => (
             <button key={id} type="button" aria-pressed={show === id} onClick={() => { setShow(id); list.firstPage(); }} className={cn("rounded px-3 py-1.5 font-medium", show === id ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground")}>
               {label} <span className="tabular-nums text-muted-foreground">{n(count)}</span>
             </button>
@@ -130,13 +130,13 @@ export function CustomerList({ kind, view, canEdit, onChanged }: { kind: AutoEma
         </table>
         {data && !items.length ? (
           <p className="px-4 py-12 text-center text-sm text-muted-foreground">
-            {query.search ? "No customer matches your search." : show === "picked" ? notes ? "Nobody is turned on." : "Nobody is picked yet. Tick customers under With email." : notes ? "No customer with a KRA PIN has an email address yet. Add one on the customer's page and they are included by themselves." : "No customer has an email address yet. Add one on the customer's page."}
+            {query.search ? "No customer matches your search." : show === "picked" ? kind !== "INVOICE" ? "Nobody is turned on." : "Nobody is picked yet. Tick customers under With email." : notes ? "No customer with a KRA PIN has an email address yet. Add one on the customer's page and they are included by themselves." : "No customer has an email address yet. Add one on the customer's page."}
           </p>
         ) : null}
       </div>
       {data ? <NumberedPagination page={query.page} pageSize={query.pageSize} total={data.total} pageSizeOptions={[25, 50, 100]} loading={list.loading} onPageChange={list.setPage} onPageSizeChange={list.setPageSize} /> : null}
       {listed.withoutEmail ? (
-        <p className="border-t px-4 py-2 text-xs text-muted-foreground">{n(listed.withoutEmail)} customers {notes ? "with a KRA PIN " : ""}have no email address, so they are not listed.{notes ? " Once an email is added, they get their credit notes too." : ""}</p>
+        <p className="border-t px-4 py-2 text-xs text-muted-foreground">{n(listed.withoutEmail)} customers {notes ? "with a KRA PIN " : ""}have no email address, so they are not listed.{kind !== "INVOICE" ? ` Once an email is added, they are turned on for ${many} by themselves.` : ""}</p>
       ) : null}
       {editing ? (
         <CustomerSheet kind={kind} customer={editing} companyCadence={view.statements.cadence} onClose={() => setEditing(null)} onSaved={() => { void list.reload(); onChanged(); }} />

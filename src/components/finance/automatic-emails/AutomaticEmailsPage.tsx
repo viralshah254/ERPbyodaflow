@@ -100,7 +100,7 @@ export function AutomaticEmailsPage({ kind, onKindChange }: { kind: AutoEmailKin
       const who = section.picked ? customers(section.picked) : "nobody yet: no customer with a KRA PIN has an email address";
       return section.enabled ? `Next: ${sendMoment(view.creditNotes.nextAt)}, to ${who}.` : `Turn it on to send each customer their month's credit notes. Ready for ${who}.`;
     }
-    if (!section.enabled) return !view.mailbox.ready ? "Connect your company mailbox to start." : section.picked ? `Ready for ${customers(section.picked)}. Turn it on to start.` : "Pick the customers below, then turn it on.";
+    if (!section.enabled) return !view.mailbox.ready ? "Connect your company mailbox to start." : section.picked ? `Ready for ${customers(section.picked)}. Turn it on to start.` : statement ? "Tick at least one customer below, then turn it on." : "Pick the customers below, then turn it on.";
     if (section.waiting) return `${n(section.waiting)} waiting to go${view.waitingFor === "DAY" ? ". Today's limit is reached; the rest go as it frees up" : ""}.`;
     if (kind === "INVOICE") return `Invoices go to ${customers(section.picked)} as soon as KRA signs them.`;
     return view.statements.next ? `Next: ${sendMoment(view.statements.next.at)}, to ${customers(view.statements.next.count)}.` : "Nobody is picked.";
@@ -207,7 +207,7 @@ export function AutomaticEmailsPage({ kind, onKindChange }: { kind: AutoEmailKin
               title={`Turn on ${many}?`}
               description={
                 statement
-                  ? `${customers(section.picked)} will get statements from ${view.mailbox.email}. The first go out on ${view.statements.next ? sendMoment(view.statements.next.at) : first ? sendMoment(first) : "the next date"}.`
+                  ? `Every customer with an email address who is ticked (${n(section.picked)} now) will get statements from ${view.mailbox.email}. Customers given an email later are included too. The first go out on ${view.statements.next ? sendMoment(view.statements.next.at) : first ? sendMoment(first) : "the next date"}.`
                   : notes
                     ? `Every customer with a KRA PIN and an email address (${n(section.picked)} now) will get their signed credit notes from ${view.mailbox.email} once a month. The first go out on ${sendMoment(view.creditNotes.nextAt)}.`
                     : `${customers(section.picked)} will get each invoice from ${view.mailbox.email} as soon as it is signed. Invoices signed before now are not sent.`
