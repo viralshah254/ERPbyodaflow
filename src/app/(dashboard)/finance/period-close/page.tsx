@@ -8,6 +8,8 @@ import { PageLayout } from "@/components/layout/page-layout";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   closeFinancePeriodApi,
   fetchCloseChecklistApi,
@@ -16,8 +18,11 @@ import {
   formatFinancePeriodLoadError,
   retryInvoiceCogsApi,
   type CloseChecklistItem,
+  type FinancePeriod,
   type InvoiceCogsException,
 } from "@/lib/api/finance";
+import { fiscalPeriodHasEnded, openPeriodsOldestFirst } from "@/lib/finance/current-fiscal-period";
+import { formatNairobiDate } from "@/lib/format/nairobi-datetime";
 import { toast } from "sonner";
 import * as Icons from "lucide-react";
 
@@ -66,47 +71,82 @@ function ChecklistRow({ item }: { item: CloseChecklistItem }) {
   );
 }
 
+const periodName = (period: FinancePeriod) => `${period.fiscalYear} · P${period.periodNumber}`;
+const periodDates = (period: FinancePeriod) => `${formatNairobiDate(period.startDate)} – ${formatNairobiDate(period.endDate)}`;
+
 export default function PeriodClosePage() {
   const [loading, setLoading] = React.useState<"close" | null>(null);
-  const [periods, setPeriods] = React.useState<Array<{ id: string; fiscalYear: string; periodNumber: number; status: "OPEN" | "CLOSED" }>>([]);
+  const [periods, setPeriods] = React.useState<FinancePeriod[]>([]);
   const [periodsLoadFailed, setPeriodsLoadFailed] = React.useState(false);
   const [checklist, setChecklist] = React.useState<CloseChecklistItem[]>([]);
   const [cogsExceptions, setCogsExceptions] = React.useState<InvoiceCogsException[]>([]);
   const [retryingCogsId, setRetryingCogsId] = React.useState<string | null>(null);
   const [checklistLoading, setChecklistLoading] = React.useState(false);
 
-  const openPeriodRow = React.useMemo(() => periods.find((p) => p.status === "OPEN"), [periods]);
+  const [selectedPeriodId, setSelectedPeriodId] = React.useState("");
+  const [confirmOpen, setConfirmOpen] = React.useState(false);
+  const latestRequest = React.useRef(0);
+
+  const openPeriods = React.useMemo(() => openPeriodsOldestFirst(periods), [periods]);
+  const openPeriodRow = openPeriods.find((period) => period.id === selectedPeriodId);
   const currentPeriodId = openPeriodRow?.id;
+  const earlierOpenPeriod = openPeriodRow && openPeriods[0] !== openPeriodRow ? openPeriods[0] : undefined;
   const hasOpenPeriod = Boolean(currentPeriodId);
 
   const hasBlockers = checklist.some((item) => item.count > 0 && item.severity === "error");
   const hasWarnings = checklist.some((item) => item.count > 0 && item.severity === "warning");
 
-  const refreshAll = React.useCallback(async () => {
+  // Without a period to keep, the page opens on the oldest open period: periods are closed in order.
+  const refreshAll = React.useCallback(async (keepPeriodId?: string) => {
+    const request = ++latestRequest.current;
+    const isLatest = () => request === latestRequest.current;
     setChecklistLoading(true);
+    setChecklist([]);
+    setCogsExceptions([]);
     try {
-      try {
-        const loadedPeriods = await fetchFinancePeriodsApi();
-        setPeriods(loadedPeriods);
-        setPeriodsLoadFailed(false);
-        const selectedOpenPeriod = loadedPeriods.find((period) => period.status === "OPEN");
-        const [checklistRes, cogsItems] = await Promise.all([
-          fetchCloseChecklistApi(selectedOpenPeriod?.id),
-          fetchInvoiceCogsExceptionsApi(selectedOpenPeriod?.id),
-        ]);
-        setChecklist(checklistRes.items);
-        setCogsExceptions(cogsItems);
-      } catch (error) {
-        setPeriods([]);
-        setChecklist([]);
-        setCogsExceptions([]);
-        setPeriodsLoadFailed(true);
-        toast.error(formatFinancePeriodLoadError(error));
-      }
+      const loadedPeriods = await fetchFinancePeriodsApi();
+      if (!isLatest()) return;
+      const open = openPeriodsOldestFirst(loadedPeriods);
+      const selected = open.find((period) => period.id === keepPeriodId) ?? open[0];
+      setPeriods(loadedPeriods);
+      setSelectedPeriodId(selected?.id ?? "");
+      setPeriodsLoadFailed(false);
+      const [checklistRes, cogsItems] = await Promise.all([
+        fetchCloseChecklistApi(selected?.id),
+        fetchInvoiceCogsExceptionsApi(selected?.id),
+      ]);
+      if (!isLatest()) return;
+      setChecklist(checklistRes.items);
+      setCogsExceptions(cogsItems);
+    } catch (error) {
+      if (!isLatest()) return;
+      setPeriods([]);
+      setSelectedPeriodId("");
+      setChecklist([]);
+      setCogsExceptions([]);
+      setPeriodsLoadFailed(true);
+      toast.error(formatFinancePeriodLoadError(error));
     } finally {
-      setChecklistLoading(false);
+      if (isLatest()) setChecklistLoading(false);
     }
   }, []);
+
+  const closeSelectedPeriod = async () => {
+    if (!openPeriodRow) {
+      toast.error("No open fiscal period to close.");
+      return;
+    }
+    setLoading("close");
+    try {
+      await closeFinancePeriodApi(openPeriodRow.id);
+      toast.success(`Period ${periodName(openPeriodRow)} closed.`);
+      await refreshAll();
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setLoading(null);
+    }
+  };
 
   React.useEffect(() => {
     void refreshAll();
@@ -151,14 +191,30 @@ export default function PeriodClosePage() {
                 ) : null}
               </p>
             )}
-            {periods.length > 0 && (
-              <p className="text-muted-foreground text-xs">
-                Current open FY:{" "}
-                <span className="text-foreground font-medium tabular-nums">
-                  {openPeriodRow?.fiscalYear ?? "None"}
-                  {openPeriodRow ? ` · P${openPeriodRow.periodNumber}` : ""}
-                </span>
-              </p>
+            {openPeriods.length > 0 && (
+              <div className="space-y-2 pt-1">
+                <Select
+                  value={selectedPeriodId}
+                  onValueChange={(id) => { setSelectedPeriodId(id); void refreshAll(id); }}
+                  disabled={loading !== null}
+                >
+                  <SelectTrigger className="w-full sm:w-[28rem]" aria-label="Period to close">
+                    <SelectValue placeholder="Choose a period" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {openPeriods.map((period) => (
+                      <SelectItem key={period.id} value={period.id}>
+                        {periodName(period)} · {periodDates(period)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {earlierOpenPeriod && (
+                  <p className="text-xs text-amber-700 dark:text-amber-400">
+                    An earlier period, {periodName(earlierOpenPeriod)}, is still open.
+                  </p>
+                )}
+              </div>
             )}
           </div>
         </div>
@@ -167,7 +223,7 @@ export default function PeriodClosePage() {
         <Card data-tutorial-hint="period-close-checklist">
           <CardHeader className="flex flex-row items-center justify-between">
             <CardTitle>Pre-Close Checklist</CardTitle>
-            <Button variant="ghost" size="sm" onClick={() => void refreshAll()} disabled={checklistLoading}>
+            <Button variant="ghost" size="sm" onClick={() => void refreshAll(selectedPeriodId)} disabled={checklistLoading} aria-label="Refresh checklist">
               <Icons.RefreshCw className={cn("h-3.5 w-3.5", checklistLoading && "animate-spin")} />
             </Button>
           </CardHeader>
@@ -225,7 +281,7 @@ export default function PeriodClosePage() {
                           setRetryingCogsId(item.id);
                           try {
                             await retryInvoiceCogsApi(item.id);
-                            await refreshAll();
+                            await refreshAll(selectedPeriodId);
                             toast.success(`COGS retry queued for ${item.number}.`);
                           } catch (error) {
                             toast.error((error as Error).message);
@@ -260,30 +316,17 @@ export default function PeriodClosePage() {
               className="w-full"
               size="lg"
               data-tutorial-hint="period-close-action"
-              disabled={loading !== null || hasBlockers || !hasOpenPeriod}
-              onClick={async () => {
-                setLoading("close");
-                try {
-                  if (!currentPeriodId) {
-                    toast.error("No open fiscal period to close.");
-                    return;
-                  }
-                  await closeFinancePeriodApi(currentPeriodId);
-                  await refreshAll();
-                  toast.success("Period closed.");
-                } catch (e) {
-                  toast.error((e as Error).message);
-                } finally {
-                  setLoading(null);
-                }
-              }}
+              disabled={loading !== null || checklistLoading || checklist.length === 0 || hasBlockers || !hasOpenPeriod}
+              onClick={() => setConfirmOpen(true)}
             >
               <Icons.Lock className="mr-2 h-4 w-4" />
               {hasBlockers
                 ? "Resolve blockers to close"
                 : !hasOpenPeriod
                   ? "No open period to close"
-                  : "Close period"}
+                  : openPeriodRow
+                    ? `Close period ${periodName(openPeriodRow)}`
+                    : "Close period"}
             </Button>
             <Button variant="outline" className="w-full" size="lg" asChild><Link href="/finance/period-governance"><Icons.Unlock className="mr-2 h-4 w-4"/>Request reopening or warning review</Link></Button>
             <p className="text-xs text-muted-foreground mt-2 text-center">
@@ -292,6 +335,21 @@ export default function PeriodClosePage() {
             </p>
           </CardContent>
         </Card>
+        {openPeriodRow && (
+          <ConfirmDialog
+            open={confirmOpen}
+            onOpenChange={setConfirmOpen}
+            title={`Close period ${periodName(openPeriodRow)}?`}
+            description={[
+              `${periodDates(openPeriodRow)}. Nothing can be posted to these dates after closing, and reopening needs an approved request.`,
+              fiscalPeriodHasEnded(openPeriodRow) ? "" : "This period has not ended yet.",
+              earlierOpenPeriod ? `An earlier period, ${periodName(earlierOpenPeriod)}, is still open.` : "",
+            ].filter(Boolean).join(" ")}
+            confirmLabel="Close period"
+            variant="destructive"
+            onConfirm={() => void closeSelectedPeriod()}
+          />
+        )}
       </div>
     </PageLayout>
   );
