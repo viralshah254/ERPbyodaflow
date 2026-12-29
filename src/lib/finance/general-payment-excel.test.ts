@@ -6,7 +6,7 @@ const none = { accounts: {}, routes: {} };
 
 describe("reading the expense list", () => {
   it("carries day, route and salesman down and skips subtotals", () => {
-    const { lines, fullRows } = readExpenseSheet([
+    const lines = readExpenseSheet([
       HEAD,
       ["MONDAY", "TOWN", "KIBET", "BREAKFAST", 300, ""],
       ["", "", "", "PARKING", "1,000", 1300],
@@ -24,10 +24,10 @@ describe("reading the expense list", () => {
       { day: 2, route: "NGONG", payee: "SAM", description: "BREAKFAST", amount: "300" },
       { day: 2, route: "NGONG", payee: "SAM", description: "TRANSPORT TO MTITU", amount: "50" },
     ]);
-    expect(fullRows).toBe(1);
     expect([linesOn({ lines }, 2).length, linesOn({ lines }, "all").length]).toEqual([2, 5]);
-    const sheets = [{ name: "inv", lines, fullRows: 1 }, { name: "Sheet1", lines, fullRows: 3 }, { name: "Sheet2", lines, fullRows: 5 }];
-    expect(mainSheet({ fileName: "f", sheets })!.name).toBe("Sheet2");
+    const sheets = [{ name: "inv", lines }, { name: "Sheet1", lines }, { name: "Sheet2", lines }];
+    expect(mainSheet({ fileName: "f", sheets })!.name).toBe("Sheet1");
+    expect(mainSheet({ fileName: "f", sheets: [{ name: "Expenses", lines }, { name: "Old", lines }] })!.name).toBe("Expenses");
     expect(readExpenseSheet([["Product", "Qty"], ["Bread", 1]])).toBeNull();
   });
 });

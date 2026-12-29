@@ -168,7 +168,7 @@ describe("general payments grid", () => {
     expect(kept).toMatchObject({ file: { fileName: "expenses.xls" }, choices: { accounts: { labour: "svc" } } });
   });
 
-  it("fills the grid straight from the finished tab when the books know every account", async () => {
+  it("fills the grid straight from Sheet1 when the books know every account", async () => {
     vi.mocked(fetchGeneralPaymentsApi).mockResolvedValue([]);
     vi.mocked(suggestExpenseAccountsApi).mockResolvedValue([{ description: "LABOUR", ledgerAccountId: "svc" }]);
     const XLSX = await import("xlsx");
@@ -176,7 +176,7 @@ describe("general payments grid", () => {
     const week = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"];
     const head = ["Day", "Route", "Salesman", "Description", "Credit"];
     XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([head, ...week.map((day) => [day, "", "OLD", "LABOUR", 1])]), "inv");
-    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([head, ...week.map((day) => [day, "TOWN", "JAMES", "LABOUR", 500])]), "Sheet2");
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([head, ...week.map((day) => [day, "TOWN", "JAMES", "LABOUR", 500])]), "Sheet1");
     const bytes = XLSX.write(book, { type: "array", bookType: "biff8" }) as ArrayBuffer;
     await open("petty");
     fireEvent.change(screen.getByLabelText("Excel expense list"), { target: { files: [Object.assign(new File([bytes], "e.xls"), { arrayBuffer: async () => bytes })] } });
@@ -195,8 +195,10 @@ describe("general payments grid", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add line" }));
     fill(2, "B", "svc", "20");
     type("Date 2", "2099-01-05");
+    type("Amount 2", "");
     fireEvent.click(screen.getByRole("button", { name: "Post payments" }));
-    expect(await screen.findByText(/1 line is dated after today/)).toBeInTheDocument();
+    expect(await screen.findByText(/1 line is dated after today.*1 of them still needs details/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Post all 2" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Post 1 up to today" }));
     await waitFor(() => expect(screen.getByLabelText("Paid to 1")).toHaveValue("B"));
     expect(vi.mocked(createGeneralPaymentApi).mock.calls.map(([body]) => body.payeeName)).toEqual(["A"]);

@@ -540,6 +540,7 @@ export function GeneralPaymentBatchPage() {
   const today = todayNairobiYmd();
   const due = touched.filter((row) => row.date <= today);
   const later = touched.length - due.length;
+  const laterGaps = due.length ? touched.filter((row) => row.date > today && lineProblem(row)).length : 0;
 
   React.useEffect(() => {
     if (!posting) return;
@@ -554,7 +555,8 @@ export function GeneralPaymentBatchPage() {
     if (!bank) return void toast.error("Choose the account the money was paid from.");
     if (!isLinkedCashBook(bank)) return void toast.error(paidFromNotLinkedNotice(bank.name).message);
     const problems = new Map(touched.map((row) => [row.id, lineProblem(row)]));
-    const invalid = [...problems.values()].filter(Boolean).length;
+    // A gap on a later day must not stop today's payments.
+    const invalid = (due.length ? due : touched).filter((row) => problems.get(row.id)).length;
     if (invalid) {
       setRows((current) => current.map((row) => ({ ...row, ...NO_ERROR, error: problems.get(row.id) ?? undefined })));
       toast.error(`${invalid} line${invalid === 1 ? " needs" : "s need"} attention.`);
@@ -817,6 +819,7 @@ export function GeneralPaymentBatchPage() {
             {later ? (
               <p role="alert" className="text-xs text-amber-700 dark:text-amber-400">
                 {later} line{later === 1 ? " is" : "s are"} dated after today ({formatMoney(linesTotal(touched.filter((row) => row.date > today)), currency)}).
+                {laterGaps ? ` ${laterGaps} of them still need${laterGaps === 1 ? "s" : ""} details, such as an amount.` : ""}
               </p>
             ) : null}
             {repeats.length ? (
@@ -828,7 +831,7 @@ export function GeneralPaymentBatchPage() {
               <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmOpen(false)}>
                 Cancel
               </Button>
-              <Button type="button" size="sm" variant={later && due.length ? "outline" : "default"} onClick={() => void postLines(touched)}>
+              <Button type="button" size="sm" variant={later && due.length ? "outline" : "default"} disabled={laterGaps > 0} onClick={() => void postLines(touched)}>
                 {later && due.length ? `Post all ${touched.length}` : "Post"}
               </Button>
               {later && due.length ? (

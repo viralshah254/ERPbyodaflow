@@ -36,7 +36,7 @@ function readSaved(key: string): Saved {
   try {
     const value = JSON.parse(window.localStorage.getItem(key) ?? "null") as Partial<Saved> | null;
     return {
-      file: Array.isArray(value?.file?.sheets) && value.file.sheets.every((item) => typeof item.fullRows === "number") ? value.file : null,
+      file: Array.isArray(value?.file?.sheets) ? value.file : null,
       tab: value?.tab ?? "",
       choices: { accounts: value?.choices?.accounts ?? {}, routes: value?.choices?.routes ?? {} },
     };

@@ -3,8 +3,7 @@ import { DAY_WORD, WEEKDAYS, addDays, blankLine, enteredFor, purposeKey, weekday
 
 /** One payment read from the user's own expense list (Day, Route, Salesman, Description, Credit). */
 export type ExpenseSheetLine = { day: number | null; route: string; payee: string; description: string; amount: string };
-/** `fullRows` counts lines that state their own day, route and name instead of leaving them blank. */
-export type ExpenseSheet = { name: string; lines: ExpenseSheetLine[]; fullRows: number };
+export type ExpenseSheet = { name: string; lines: ExpenseSheetLine[] };
 /** One weekday (0 is Sunday) or the whole list. */
 export type SheetDay = number | "all";
 export type ExpenseFile = { fileName: string; sheets: ExpenseSheet[] };
@@ -42,7 +41,7 @@ function amountOf(value: unknown): string {
  * Read one sheet. Day, route and salesman are often written only on the first line of a group, so blanks take the
  * value above. Subtotals have no description and are skipped. Null when the sheet has no such columns.
  */
-export function readExpenseSheet(rows: unknown[][]): { lines: ExpenseSheetLine[]; fullRows: number } | null {
+export function readExpenseSheet(rows: unknown[][]): ExpenseSheetLine[] | null {
   let at: Partial<Record<Column, number>> = {};
   const header = rows.slice(0, 20).findIndex((row) => {
     at = {};
@@ -55,7 +54,6 @@ export function readExpenseSheet(rows: unknown[][]): { lines: ExpenseSheetLine[]
   const cell = (row: unknown[], key: Column) => (at[key] == null ? "" : row[at[key]!]);
 
   const lines: ExpenseSheetLine[] = [];
-  let fullRows = 0;
   let day: number | null = null;
   let route = "";
   let payee = "";
@@ -76,25 +74,24 @@ export function readExpenseSheet(rows: unknown[][]): { lines: ExpenseSheetLine[]
     const description = clean(cell(row, "description"));
     // A description that is only a number is a total typed in the wrong column.
     if (!description || !/[a-z]/i.test(description) || /^(sub ?|grand )?total\b/i.test(description)) continue;
-    if (newDay != null && newRoute && newPayee) fullRows += 1;
     lines.push({ day, route, payee, description, amount: amountOf(cell(row, "amount")) });
   }
-  return { lines, fullRows };
+  return lines;
 }
 
 export async function readExpenseFile(file: File): Promise<ExpenseFile> {
   const XLSX = await import("xlsx");
   const book = XLSX.read(new Uint8Array(await file.arrayBuffer()), { type: "array", cellDates: true });
   const sheets = book.SheetNames.flatMap((name) => {
-    const read = readExpenseSheet(XLSX.utils.sheet_to_json<unknown[]>(book.Sheets[name]!, { header: 1, raw: true, defval: "" }));
-    return read?.lines.length ? [{ name, ...read }] : [];
+    const lines = readExpenseSheet(XLSX.utils.sheet_to_json<unknown[]>(book.Sheets[name]!, { header: 1, raw: true, defval: "" }));
+    return lines?.length ? [{ name, lines }] : [];
   });
   return { fileName: file.name, sheets };
 }
 
-/** The finished list in a file with several tabs: the one with day, route and name written on the most lines. */
+/** The tab to use: Sheet1, or the first tab with payments when there is no Sheet1. */
 export function mainSheet(file: ExpenseFile | null): ExpenseSheet | undefined {
-  return file?.sheets.length ? file.sheets.reduce((best, sheet) => (sheet.fullRows > best.fullRows ? sheet : best)) : undefined;
+  return file?.sheets.find((sheet) => /^sheet ?1$/i.test(sheet.name.trim())) ?? file?.sheets[0];
 }
 
 /** Lines for a weekday; a list with no Day column applies to any day. */
@@ -120,6 +117,7 @@ const EXPENSE_WORDS: Array<[RegExp, RegExp]> = [
   [/^water$/i, /\bwater\b/i],
   [/^(printing|stationery)\b/i, /print/i],
   [/^(watchman|security)\b/i, /security/i],
+  [/\btransactions?\b/i, /finance charges/i],
   [/^(transport|motor ?bike)\b/i, /^\S+ transport\b/i],
 ];
 
