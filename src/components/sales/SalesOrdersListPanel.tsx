@@ -40,7 +40,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { DateRangeFilter } from "@/components/ui/date-range-filter";
-import { ListTotalsBar } from "@/components/ui/list-totals-bar";
 
 const PAGE_SIZE = 25;
 
@@ -383,9 +382,7 @@ export function SalesOrdersListPanel({
     };
   }, [routeColumns, orgId]);
 
-  const [totalsKey, setTotalsKey] = React.useState(0);
   const handleRefresh = React.useCallback(() => {
-    setTotalsKey((key) => key + 1);
     void loadPage("replace");
   }, [loadPage]);
 
@@ -848,24 +845,6 @@ export function SalesOrdersListPanel({
             sortDir: sort?.dir,
           });
         }}
-      />
-      <ListTotalsBar
-        path="/api/sales/orders"
-        enabled={filtersReady}
-        refreshKey={totalsKey}
-        params={{
-          search: debouncedSearch,
-          status: statusFilter,
-          orderChannels: channelFilter === "whatsapp" ? "WHATSAPP,COOLCATCH_WA" : "",
-          sfaIntake: fmcg && SFA_CHANNEL_VALUES.has(channelFilter) ? channelFilter : "",
-          createdFrom,
-          createdTo,
-          routeId: routeColumns ? routeFilter : "",
-          warehouseId: routeColumns ? warehouseFilter : "",
-          salesRepId: routeColumns ? salesRepId : "",
-          salesRep: routeColumns ? salesRepName : "",
-        }}
-        onPickMonth={(range) => { setCreatedFrom(range.from); setCreatedTo(range.to); }}
       />
       <div className={LIST_TABLE_STATIC_CLASS}>
         {loading && rows.length === 0 ? (
