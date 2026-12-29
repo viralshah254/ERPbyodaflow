@@ -84,7 +84,7 @@ export const purchaseOptions = (kind: "product" | "supplier", search: string) =>
   >("/api/procurement/options", { params: { kind, search } });
 export type CompanyEmail = {
   revision: number;
-  mode: "MANAGED" | "OWN_ACCOUNT";
+  mode: "MANAGED" | "OWN_ACCOUNT" | "GOOGLE";
   fromEmail: string;
   fromName: string;
   replyTo: string;
@@ -95,6 +95,12 @@ export type CompanyEmail = {
   encryptionConfigured: boolean;
   dnsName?: string;
   dnsValue?: string;
+  /** This company may connect a Gmail / Google Workspace mailbox. */
+  googleAvailable?: boolean;
+  /** Google access ended; an admin must connect again. */
+  googleReconnect?: boolean;
+  /** Set only when Google gave access that ends on a date. */
+  googleExpiresAt?: string;
 };
 export type Delivery = {
   _id: string;

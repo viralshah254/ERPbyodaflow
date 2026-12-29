@@ -76,3 +76,29 @@ it("clears the entered key after saving and shows the company-specific DNS recor
     ),
   );
 });
+
+const google = { ...settings, mode: "GOOGLE", fromEmail: "accounts@example.test", googleAvailable: true };
+it("hides Google unless it is switched on for the company", async () => {
+  render(<Page />);
+  await screen.findByText(/Enabled \/ domain verified/);
+  expect(screen.queryByRole("button", { name: "Connect Google" })).toBeNull();
+});
+it("finishes the Google sign-in once and removes the code from the address bar", async () => {
+  window.history.replaceState(null, "", "/settings/company-email?code=c1&state=s1");
+  vi.mocked(apiRequest).mockImplementation(async (path: string) =>
+    path.endsWith("/complete") ? google : { ...settings, googleAvailable: true },
+  );
+  render(<Page />);
+  await screen.findByText(/Connected as accounts@example.test/);
+  expect(window.location.search).toBe("");
+  expect(vi.mocked(apiRequest).mock.calls.filter(([p]) => p.endsWith("/complete"))).toEqual([
+    ["/api/settings/company-email/google/complete", { method: "POST", body: { code: "c1", state: "s1" } }],
+  ]);
+  expect(screen.queryByLabelText(/SendGrid API key/)).toBeNull();
+});
+it("says sending has stopped when Google access has ended", async () => {
+  vi.mocked(apiRequest).mockResolvedValue({ ...google, enabled: false, googleReconnect: true });
+  render(<Page />);
+  await screen.findByText(/Emails are not being sent/);
+  expect(screen.getByRole("button", { name: "Send me a test email" })).toBeDisabled();
+});
