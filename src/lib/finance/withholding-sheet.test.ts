@@ -46,6 +46,9 @@ describe("what a line needs", () => {
     expect(lineNote(line({ partyId: "" }))).toBe("Choose customer");
     expect(lineNote(line({ invoice: null }))).toBe("On account");
     expect(lineNote(line({ matchedBy: "AMOUNT" }))).toBe("Same amount, check");
+    expect(lineNote(line({ matchedBy: "CU_ORDER" }))).toBe("Ready");
+    expect(lineNote(line({ matchedBy: "CU_ORDER", otherPin: true }))).toBe("Other PIN, check");
+    expect(lineState(line({ matchedBy: "NUMBER", otherPin: true }))).toBe("amount");
     expect(lineNote(line({ invoice: { ...invoice, open: 0 } }))).toBe("Paid, on account");
     expect(lineNote(line({ invoice: { ...invoice, open: 40 } }))).toBe("Part on account");
     expect(lineState(line({ posted: true }))).toBe("posted");

@@ -78,7 +78,10 @@ export type WithholdingMatch = {
   certificateNo: string;
   partyId?: string;
   invoice?: WithholdingInvoice;
-  matchedBy?: "NUMBER" | "AMOUNT";
+  /** CU_ORDER: the amount fits and the invoice is where its KRA CU number says it should be. */
+  matchedBy?: "NUMBER" | "CU_ORDER" | "AMOUNT";
+  /** The invoice belongs to a customer with a similar name but another KRA PIN. */
+  otherPin?: boolean;
   posted: boolean;
 };
 export type WithholdingMatchResult = {
@@ -87,6 +90,8 @@ export type WithholdingMatchResult = {
   customers: Array<{ id: string; name: string; code?: string }>;
   earlierCredits: Array<{ month: string; customers: number; amount: number }>;
   postingDate: string;
+  /** How CU numbers line up with invoice numbers on this sheet. Sent back when a few lines are looked up again. */
+  cuAnchors?: unknown[];
 };
 export type WithholdingCredit = {
   id: string;
@@ -104,8 +109,8 @@ export type WithholdingCredit = {
 };
 
 /** Finds the customer and invoice for each certificate. Saves nothing. */
-export function matchWithholdingApi(rows: Array<WithholdingRow & { partyId?: string }>, takenInvoiceIds: string[] = []): Promise<WithholdingMatchResult> {
-  return apiRequest<WithholdingMatchResult>("/api/tax/vat-withholding/match", { method: "POST", body: { rows, takenInvoiceIds } });
+export function matchWithholdingApi(rows: Array<WithholdingRow & { partyId?: string }>, takenInvoiceIds: string[] = [], cuAnchors: unknown[] = []): Promise<WithholdingMatchResult> {
+  return apiRequest<WithholdingMatchResult>("/api/tax/vat-withholding/match", { method: "POST", body: { rows, takenInvoiceIds, cuAnchors } });
 }
 
 export async function fetchWithholdingAccountApi(): Promise<{ id?: string; code: string; name: string }> {

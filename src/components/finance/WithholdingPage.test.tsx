@@ -29,7 +29,7 @@ vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn(), info: vi.f
 
 const row = (certificateNo: string, withholderName: string, amount: number) => ({ certificateNo, withholderPin: "P051111111A", withholderName, invoiceNo: "x", certificateDate: "2026-10-01", amount });
 const invoice = { id: "i1", number: "INV1", date: "2026-09-01", total: 11600, open: 200, expected: 200 };
-const extra = { samePin: {}, customers: [{ id: "solo", name: "GIFT MART" }], earlierCredits: [], postingDate: "2026-12-29" };
+const extra = { cuAnchors: ["order"], samePin: {}, customers: [{ id: "solo", name: "GIFT MART" }], earlierCredits: [], postingDate: "2026-12-29" };
 
 async function upload() {
   render(<WithholdingPage />);
@@ -61,7 +61,7 @@ describe("KRA withholding upload", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Use KASMART TOWN for it" }));
     await waitFor(() => expect(screen.getAllByText("KASMART TOWN")).toHaveLength(2));
     // The invoice already used by another line is not offered again.
-    expect(vi.mocked(matchWithholdingApi).mock.calls[1]![1]).toEqual(["i1"]);
+    expect(vi.mocked(matchWithholdingApi).mock.calls[1]!.slice(1)).toEqual([["i1"], ["order"]]);
     await waitFor(() => expect(screen.queryByText("Looking…")).not.toBeInTheDocument());
 
     fireEvent.click(screen.getByText("Post withholding"));

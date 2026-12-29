@@ -6,7 +6,9 @@ export type WithholdingLine = WithholdingRow & {
   partyName: string;
   invoice: WithholdingInvoice | null;
   /** AMOUNT means no number matched: it is the only invoice whose 2% equals this certificate. */
-  matchedBy: "NUMBER" | "AMOUNT" | "USER" | null;
+  matchedBy: "NUMBER" | "CU_ORDER" | "AMOUNT" | "USER" | null;
+  /** The matched customer has a similar name but another KRA PIN. */
+  otherPin?: boolean;
   posted: boolean;
   error?: string;
 };
@@ -95,6 +97,7 @@ export function applyMatch(row: WithholdingRow, match: WithholdingMatch | undefi
     partyName: match?.partyId ? nameOf(match.partyId) : "",
     invoice: match?.invoice ?? null,
     matchedBy: match?.matchedBy ?? null,
+    otherPin: match?.otherPin ?? false,
     posted: match?.posted ?? false,
   };
 }
@@ -106,7 +109,7 @@ export function lineState(line: WithholdingLine): LineState {
   if (line.posted) return "posted";
   if (!line.partyId) return "customer";
   if (!line.invoice) return "account";
-  if (line.matchedBy === "AMOUNT") return "amount";
+  if (line.matchedBy === "AMOUNT" || line.otherPin) return "amount";
   return "ready";
 }
 
@@ -116,6 +119,7 @@ export function lineNote(line: WithholdingLine): string {
   if (state === "posted") return "Already posted";
   if (state === "customer") return "Choose customer";
   if (state === "account") return "On account";
+  if (line.otherPin) return "Other PIN, check";
   const open = line.invoice!.open;
   if (open <= 0.005) return "Paid, on account";
   if (open + 0.005 < line.amount) return "Part on account";

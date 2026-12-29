@@ -71,7 +71,7 @@
     "tasks": [
       "Press Upload Excel and choose the sheet of certificates from iTax. Customers are found by KRA PIN and invoice number.",
       "Open Choose customer and pick the customer on each line. When several customers share one PIN, the ones with that PIN come first.",
-      "Check the lines under Same amount, check. Their invoice was found by the amount only. A line with no invoice stays on the customer's account.",
+      "Look at the lines under Check. Their invoice was found by the amount only, or the customer has another KRA PIN. A line with no invoice stays on the customer's account.",
       "Check the posting date and the account, press Post withholding, then confirm.",
       "Posted lists every posting. Undo puts the invoices back and frees the certificates."
     ],

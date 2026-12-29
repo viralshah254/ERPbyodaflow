@@ -79,7 +79,7 @@ const FILTERS: Array<{ id: Filter; label: string }> = [
   { id: "all", label: "All" },
   { id: "customer", label: "Choose customer" },
   { id: "account", label: "No invoice" },
-  { id: "amount", label: "Same amount, check" },
+  { id: "amount", label: "Check" },
   { id: "ready", label: "Ready" },
   { id: "posted", label: "Already posted" },
 ];
@@ -88,6 +88,7 @@ type Sheet = {
   fileName: string;
   lines: WithholdingLine[];
   samePin: Record<string, string[]>;
+  cuAnchors?: unknown[];
   names: Record<string, string>;
   earlier: WithholdingMatchResult["earlierCredits"];
   postingDate: string;
@@ -161,7 +162,7 @@ const CertificateRow = React.memo(function CertificateRow({ line, n, busy, actio
         )}
       </TableCell>
       <TableCell className="font-mono text-[11px]" title={line.invoiceNo}>{line.invoiceNo || "—"}</TableCell>
-      <TableCell title={line.invoice ? `${line.invoice.number} · ${formatNairobiDate(line.invoice.date)} · total ${amountText(line.invoice.total)}` : undefined}>
+      <TableCell title={line.invoice ? `${line.invoice.number} · ${formatNairobiDate(line.invoice.date)} · total ${amountText(line.invoice.total)}${line.matchedBy === "CU_ORDER" ? " · found by CU number and amount" : ""}` : undefined}>
         {line.posted ? (
           ""
         ) : (
@@ -280,6 +281,7 @@ export function WithholdingPage() {
         fileName: file.name,
         lines: read.rows.map((row) => applyMatch(row, byCertificate.get(row.certificateNo), (id) => names[id] ?? id)),
         samePin: result.samePin,
+        cuAnchors: result.cuAnchors,
         names,
         earlier: result.earlierCredits,
         postingDate: result.postingDate,
@@ -306,7 +308,7 @@ export function WithholdingPage() {
   /** Give lines a customer, then look for their invoices on that customer. */
   const giveCustomer = async (targets: WithholdingLine[], partyId: string, name: string) => {
     const nos = new Set(targets.map((line) => line.certificateNo));
-    patchLines(nos, (line) => ({ ...line, partyId, partyName: name, invoice: null, matchedBy: null, error: undefined }));
+    patchLines(nos, (line) => ({ ...line, partyId, partyName: name, invoice: null, matchedBy: null, otherPin: false, error: undefined }));
     if (!partyId) return;
     setBusy((current) => new Set([...current, ...nos]));
     try {
@@ -314,6 +316,7 @@ export function WithholdingPage() {
       const result = await matchWithholdingApi(
         targets.map(({ certificateNo, withholderPin, withholderName, invoiceNo, certificateDate, amount }) => ({ certificateNo, withholderPin, withholderName, invoiceNo, certificateDate, amount, partyId })),
         taken,
+        sheet?.cuAnchors,
       );
       const byCertificate = new Map(result.matches.map((match) => [match.certificateNo, match]));
       // Skip a line whose customer or invoice was changed again while this was loading.
@@ -336,7 +339,7 @@ export function WithholdingPage() {
       setSpread(others ? { line, partyId, name } : null);
       void giveCustomer([line], partyId, name);
     },
-    setInvoice: (line, invoice) => patchLines(new Set([line.certificateNo]), (current) => ({ ...current, invoice, matchedBy: invoice ? "USER" : null, error: undefined })),
+    setInvoice: (line, invoice) => patchLines(new Set([line.certificateNo]), (current) => ({ ...current, invoice, matchedBy: invoice ? "USER" : null, otherPin: false, error: undefined })),
     remove: (line) => setSheet((current) => (current ? { ...current, lines: current.lines.filter((other) => other.certificateNo !== line.certificateNo) } : current)),
     searchCustomers: async (line, query) => {
       const own = query.trim() ? [] : (sheet?.samePin[line.withholderPin] ?? []).map((id) => ({ id, label: sheet?.names[id] ?? id, description: "Same KRA PIN" }));
@@ -667,7 +670,7 @@ export function WithholdingPage() {
               <dt className="text-muted-foreground">Account</dt>
               <dd className="font-medium">{accountId === NEW_ACCOUNT ? newAccount : accounts.filter((account) => account.id === accountId).map((account) => `${account.code} ${account.name}`)[0]}</dd>
             </dl>
-            {counts.amount ? <p className="text-xs text-amber-700 dark:text-amber-400">{plural(counts.amount, "invoice")} matched by amount only. Check them under “Same amount, check”.</p> : null}
+            {counts.amount ? <p className="text-xs text-amber-700 dark:text-amber-400">{plural(counts.amount, "line")} may have the wrong customer or invoice. Look at them under “Check” first.</p> : null}
             {counts.customer ? <p className="text-xs text-muted-foreground">{plural(counts.customer, "line")} without a customer will stay on the screen.</p> : null}
             {sheet?.earlier.length ? <p className="text-xs font-medium text-destructive">Sage already credited {sheet.earlier.map((row) => monthName(row.month)).join(" and ")}. Those customers will be credited twice.</p> : null}
             <div className="flex justify-end gap-2">
