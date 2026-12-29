@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createScannerBuffer, formatPackQty, matchPackScan, parsePackScan, pushScannerKey, replacePlaceholderZero, suggestedCartonsCount } from "./pack-scan";
+import { createScannerBuffer, formatPackQty, groupWrongScans, matchPackScan, parsePackScan, pushScannerKey, replacePlaceholderZero, suggestedCartonsCount, toWrongScan } from "./pack-scan";
 import type { PackScanLine } from "./pack-scan";
 
 const cartonLine: PackScanLine = {
@@ -209,5 +209,37 @@ describe("suggestedCartonsCount", () => {
   it("sums whole packs from scanned pieces", () => {
     expect(suggestedCartonsCount([cartonLine], { l1: 30 })).toBe(1);
     expect(suggestedCartonsCount([cartonLine], { l1: 48 })).toBe(2);
+  });
+});
+
+describe("wrong scans", () => {
+  const reject = (raw: string, picked: Record<string, number> = {}) => {
+    const miss = matchPackScan(raw, [cartonLine], picked);
+    if (miss.ok) throw new Error("expected a rejected scan");
+    return toWrongScan(raw, miss);
+  };
+
+  it("groups repeat scans of the same product and adds up the pieces", () => {
+    expect(groupWrongScans([reject("999 12"), reject("888"), reject("999\t6")])).toMatchObject([
+      { code: "999", reason: "Not on this order", scans: 2, pieces: 18 },
+      { code: "888", reason: "Not on this order", scans: 1 },
+    ]);
+  });
+
+  it("leaves pieces out when a scan had no piece count", () => {
+    expect(groupWrongScans([reject("999 12"), reject("999")])[0]).toMatchObject({ scans: 2, pieces: undefined });
+  });
+
+  it("keeps the order line for a scan above the ordered quantity", () => {
+    expect(reject("65433213113 24", { l1: 48 })).toEqual({
+      code: "65433213113",
+      pieces: 24,
+      reason: "More than ordered",
+      lineId: "l1",
+    });
+  });
+
+  it("keeps an unreadable scan as it was read", () => {
+    expect(reject("999 1 2").code).toBe("999 1 2");
   });
 });

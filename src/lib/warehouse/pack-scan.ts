@@ -242,6 +242,55 @@ export function matchPackScan(
   };
 }
 
+/** A scan that was refused. The pack may still be in the shipment, so it is kept until cleared. */
+export type WrongScan = {
+  code: string;
+  pieces?: number;
+  reason: string;
+  lineId?: string;
+};
+
+export type WrongScanGroup = {
+  key: string;
+  code: string;
+  reason: string;
+  lineId?: string;
+  scans: number;
+  /** Total pieces, only when every scan in the group carried a piece count. */
+  pieces?: number;
+};
+
+export function toWrongScan(raw: string, miss: PackScanMiss): WrongScan {
+  const parsed = parsePackScan(raw);
+  if ("error" in parsed) return { code: raw.trim().replace(/\s+/g, " "), reason: miss.error };
+  return {
+    code: parsed.code,
+    ...(parsed.pieces != null ? { pieces: parsed.pieces } : {}),
+    reason: miss.over ? "More than ordered" : miss.error,
+    ...(miss.lineId ? { lineId: miss.lineId } : {}),
+  };
+}
+
+export function wrongScanKey(scan: Pick<WrongScan, "code" | "reason">): string {
+  return `${norm(scan.code)}|${scan.reason}`;
+}
+
+/** One row per product and reason, in the order first scanned. */
+export function groupWrongScans(scans: WrongScan[]): WrongScanGroup[] {
+  const groups = new Map<string, WrongScanGroup>();
+  for (const scan of scans) {
+    const key = wrongScanKey(scan);
+    const group = groups.get(key);
+    if (!group) {
+      groups.set(key, { key, ...scan, scans: 1 });
+      continue;
+    }
+    group.scans += 1;
+    group.pieces = group.pieces != null && scan.pieces != null ? group.pieces + scan.pieces : undefined;
+  }
+  return [...groups.values()];
+}
+
 /**
  * Count unit for a line that is not broken into a larger pack.
  * A 25kg product ordered as 1 PCS stays "1 pcs". Weight on the product master is ignored.

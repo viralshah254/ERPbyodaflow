@@ -49,7 +49,7 @@ import {
   isRoundFishMixLine,
   sizeProductsForBreakdown,
 } from "@/lib/warehouse/pick-pack-round-fish";
-import { createScannerBuffer, formatPackQty, matchPackScan, pickedPiecesByLine, pushScannerKey, replacePlaceholderZero, suggestedCartonsCount } from "@/lib/warehouse/pack-scan";
+import { createScannerBuffer, formatPackQty, groupWrongScans, matchPackScan, pickedPiecesByLine, pushScannerKey, replacePlaceholderZero, suggestedCartonsCount, toWrongScan, wrongScanKey, type WrongScan } from "@/lib/warehouse/pack-scan";
 import {
   createDistributionVehicle,
   fetchDistributionVehicles,
@@ -284,6 +284,14 @@ export default function PickPackDetailPage() {
   const [lastScan, setLastScan] = React.useState<{ lineId: string; pieces: number } | null>(null);
   const [scanFlash, setScanFlash] = React.useState<{ lineId: string; tone: "ok" | "over" } | null>(null);
   const [scanError, setScanError] = React.useState<string | null>(null);
+  /** Refused scans stay listed above Confirm until cleared (feature flag packWrongScanList). */
+  const keepWrongScans = useOrgContextStore((s) => s.featureFlags.packWrongScanList === true);
+  const [wrongScans, setWrongScans] = React.useState<WrongScan[]>([]);
+  /** Product names for codes that are not on this order. */
+  const [wrongScanNames, setWrongScanNames] = React.useState<Record<string, string>>({});
+  const wrongScanLookups = React.useRef(new Set<string>());
+  const wrongScanGroups = React.useMemo(() => groupWrongScans(wrongScans), [wrongScans]);
+  const lastScanWasWrong = keepWrongScans && scanError != null && wrongScans.length > 0;
   const [cartonsEdited, setCartonsEdited] = React.useState(false);
   const [heldByOtherTasks, setHeldByOtherTasks] = React.useState<Map<string, number>>(() => new Map());
   const [raisedDocs, setRaisedDocs] = React.useState<{
@@ -430,12 +438,28 @@ export default function PickPackDetailPage() {
     setScanFlash(null);
     setScanError(null);
     setScanValue("");
+    setWrongScans([]);
   }, [task?.id]);
 
   React.useEffect(() => {
     if (!fmcg || (task?.status ?? "").trim().toUpperCase() !== "PENDING") return;
     scanInputRef.current?.focus();
   }, [fmcg, task?.id, task?.status]);
+
+  const lookUpWrongScanName = React.useCallback((code: string) => {
+    if (wrongScanLookups.current.has(code)) return;
+    wrongScanLookups.current.add(code);
+    void fetchProductsPageApi({ search: code, limit: 10 })
+      .then((page) => {
+        const wanted = code.toLowerCase();
+        const product = page.items.find(
+          (p) => p.barcode?.trim().toLowerCase() === wanted || p.sku?.trim().toLowerCase() === wanted
+        );
+        if (product) setWrongScanNames((prev) => ({ ...prev, [code]: product.name }));
+      })
+      // The code is still listed; only the name is missing. Allow another try on the next scan.
+      .catch(() => wrongScanLookups.current.delete(code));
+  }, []);
 
   const applyPackScan = React.useCallback(
     (raw: string) => {
@@ -445,6 +469,11 @@ export default function PickPackDetailPage() {
       if (!hit.ok) {
         setScanError(hit.error);
         setScanFlash(hit.lineId ? { lineId: hit.lineId, tone: "over" } : null);
+        if (keepWrongScans) {
+          const wrong = toWrongScan(raw, hit);
+          setWrongScans((prev) => [...prev, wrong]);
+          if (!wrong.lineId) lookUpWrongScanName(wrong.code);
+        }
         return;
       }
       const nextDraft = { ...linePickedDraft, [hit.lineId]: String(hit.nextPicked) };
@@ -461,10 +490,18 @@ export default function PickPackDetailPage() {
         scanInputRef.current?.focus();
       });
     },
-    [task, linePickedDraft, cartonsEdited]
+    [task, linePickedDraft, cartonsEdited, keepWrongScans, lookUpWrongScanName]
   );
 
   const undoLastScan = React.useCallback(() => {
+    // A refused scan added nothing, so undo takes it off the wrong-scan list and leaves packed quantities alone.
+    if (lastScanWasWrong) {
+      setWrongScans((prev) => prev.slice(0, -1));
+      setScanFlash(null);
+      setScanError(null);
+      scanInputRef.current?.focus();
+      return;
+    }
     if (!lastScan || !task) return;
     setLinePickedDraft((prev) => {
       const current = Number(prev[lastScan.lineId] ?? 0);
@@ -479,7 +516,7 @@ export default function PickPackDetailPage() {
     setScanFlash(null);
     setScanError(null);
     scanInputRef.current?.focus();
-  }, [lastScan, task, cartonsEdited]);
+  }, [lastScan, lastScanWasWrong, task, cartonsEdited]);
 
   const applyPackScanRef = React.useRef(applyPackScan);
   applyPackScanRef.current = applyPackScan;
@@ -1323,7 +1360,7 @@ export default function PickPackDetailPage() {
               />
               <div className="flex flex-wrap items-center gap-2">
                 {scanError ? <p className="text-sm text-destructive">{scanError}</p> : null}
-                {lastScan ? (
+                {lastScan || lastScanWasWrong ? (
                   <Button type="button" variant="outline" size="sm" disabled={pickPackLoading} onClick={undoLastScan}>
                     Undo last scan
                   </Button>
@@ -1919,6 +1956,53 @@ export default function PickPackDetailPage() {
                 </p>
               ) : null}
             </div>
+          ) : null}
+          {keepWrongScans && canWrite && canConfirmPick && wrongScanGroups.length > 0 ? (
+            <section
+              aria-label="Wrong items scanned"
+              className="rounded-md border-2 border-destructive bg-destructive/10 px-4 py-3 text-sm"
+            >
+              <p className="text-base font-semibold text-destructive">
+                Wrong items scanned ({wrongScans.length})
+              </p>
+              <p className="text-destructive">
+                These scans were not added to the order. Take the items out of the shipment, then press Taken out.
+              </p>
+              <ul className="mt-2 divide-y divide-destructive/20">
+                {wrongScanGroups.map((group) => {
+                  const line = group.lineId ? task.lines.find((l) => l.id === group.lineId) : undefined;
+                  const name = line?.productName ?? wrongScanNames[group.code];
+                  return (
+                    <li key={group.key} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                      <div className="min-w-0">
+                        <p className="font-medium">{name ?? group.code}</p>
+                        <p className="text-muted-foreground">
+                          {name ? `${group.code} · ` : ""}
+                          <span className="text-destructive">{group.reason}</span>
+                          {` · ${group.scans} ${group.scans === 1 ? "scan" : "scans"}`}
+                          {group.pieces != null ? ` · ${formatKg(group.pieces)} pcs` : ""}
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={pickPackLoading}
+                        aria-label={`Taken out ${name ?? group.code}`}
+                        onClick={() => {
+                          setWrongScans((prev) => prev.filter((scan) => wrongScanKey(scan) !== group.key));
+                          setScanError(null);
+                          setScanFlash(null);
+                          scanInputRef.current?.focus({ preventScroll: true });
+                        }}
+                      >
+                        Taken out
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
           ) : null}
           <div className="sticky bottom-0 z-10 flex flex-wrap gap-2 border-t bg-background p-3 shadow-sm">
           {canWrite && canConfirmPick ? (

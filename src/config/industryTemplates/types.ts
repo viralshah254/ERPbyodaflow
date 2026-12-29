@@ -61,7 +61,9 @@ export type FeatureFlagKey =
   /** "Alt qty" print column and report column: the quantity in the product's other unit (Top Food). */
   | "alternateUomQty"
   /** Email templates per document type, several To/CC addresses when sending (Top Food). */
-  | "emailTemplates";
+  | "emailTemplates"
+  /** Pick & pack: rejected scans stay listed in red above Confirm until cleared (Top Food). */
+  | "packWrongScanList";
 
 export type NavSectionKey =
   | "core"
