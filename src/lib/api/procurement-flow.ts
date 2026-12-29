@@ -84,7 +84,7 @@ export const purchaseOptions = (kind: "product" | "supplier", search: string) =>
   >("/api/procurement/options", { params: { kind, search } });
 export type CompanyEmail = {
   revision: number;
-  mode: "MANAGED" | "OWN_ACCOUNT" | "GOOGLE";
+  mode: "MANAGED" | "OWN_ACCOUNT" | "GOOGLE" | "PASSWORD";
   fromEmail: string;
   fromName: string;
   replyTo: string;
@@ -101,6 +101,21 @@ export type CompanyEmail = {
   googleReconnect?: boolean;
   /** Set only when Google gave access that ends on a date. */
   googleExpiresAt?: string;
+  /** This company may connect a mailbox with its email address and password. */
+  passwordAvailable?: boolean;
+  /** The mail server stopped accepting the saved password. */
+  passwordReconnect?: boolean;
+  smtpHost?: string;
+  smtpPort?: number;
+  /** Set when a copy of each email is filed in the mailbox's Sent folder. */
+  sentFolder?: string;
+};
+export type MailboxLookup = {
+  email: string;
+  provider: "google" | "microsoft" | "other";
+  smtpHost?: string;
+  smtpPort?: number;
+  imapHost?: string;
 };
 export type Delivery = {
   _id: string;

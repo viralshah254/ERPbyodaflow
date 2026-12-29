@@ -89,7 +89,8 @@ it("finishes the Google sign-in once and removes the code from the address bar",
     path.endsWith("/complete") ? google : { ...settings, googleAvailable: true },
   );
   render(<Page />);
-  await screen.findByText(/Connected as accounts@example.test/);
+  await screen.findByRole("heading", { name: "accounts@example.test" });
+  expect(screen.getByText("Connected")).toBeInTheDocument();
   expect(window.location.search).toBe("");
   expect(vi.mocked(apiRequest).mock.calls.filter(([p]) => p.endsWith("/complete"))).toEqual([
     ["/api/settings/company-email/google/complete", { method: "POST", body: { code: "c1", state: "s1" } }],
@@ -100,5 +101,52 @@ it("says sending has stopped when Google access has ended", async () => {
   vi.mocked(apiRequest).mockResolvedValue({ ...google, enabled: false, googleReconnect: true });
   render(<Page />);
   await screen.findByText(/Emails are not being sent/);
-  expect(screen.getByRole("button", { name: "Send me a test email" })).toBeDisabled();
+  expect(screen.queryByRole("button", { name: "Send me a test email" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Connect Google again" })).toBeEnabled();
+});
+
+const none = { ...settings, configured: false, verified: false, enabled: false, fromEmail: "", fromName: "", replyTo: "", passwordAvailable: true, googleAvailable: true };
+const typeAddress = async (address: string) => {
+  fireEvent.change(await screen.findByLabelText(/Which email address/), { target: { value: address } });
+  fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+};
+it("goes from an address to a connected mailbox with only the password to type", async () => {
+  const connected = { ...none, mode: "PASSWORD", enabled: true, verified: true, fromEmail: "accounts@bakers.example", fromName: "Bakers", replyTo: "accounts@bakers.example", sentFolder: "Sent" };
+  vi.mocked(apiRequest).mockImplementation(async (path: string) =>
+    path.endsWith("/lookup") ? { email: "accounts@bakers.example", provider: "other", smtpHost: "mail.bakers.example", smtpPort: 465 } : path.endsWith("/connect") ? connected : none,
+  );
+  render(<Page />);
+  await typeAddress("accounts@bakers.example");
+  await screen.findByText("Mail server found: mail.bakers.example");
+  const password = screen.getByLabelText("Mailbox password");
+  expect(password).toHaveAttribute("type", "password");
+  fireEvent.change(password, { target: { value: "pw" } });
+  fireEvent.click(screen.getByRole("button", { name: "Connect mailbox" }));
+  await screen.findByRole("heading", { name: "accounts@bakers.example" });
+  expect(screen.getByText(/kept in this mailbox's Sent folder/)).toBeInTheDocument();
+  expect(apiRequest).toHaveBeenCalledWith("/api/settings/company-email/mailbox/connect", {
+    method: "POST",
+    body: { email: "accounts@bakers.example", password: "pw", fromName: "", smtpHost: "mail.bakers.example", smtpPort: 465 },
+  });
+});
+it("offers Google sign-in instead of a password for a Google address", async () => {
+  vi.mocked(apiRequest).mockImplementation(async (path: string) => (path.endsWith("/lookup") ? { email: "a@gmail.com", provider: "google" } : none));
+  render(<Page />);
+  await typeAddress("a@gmail.com");
+  await screen.findByRole("button", { name: "Connect Google" });
+  expect(screen.queryByLabelText("Mailbox password")).toBeNull();
+});
+it("keeps the typed password on screen and shows why it was refused", async () => {
+  vi.mocked(apiRequest).mockImplementation(async (path: string) => {
+    if (path.endsWith("/lookup")) return { email: "a@bakers.example", provider: "other" };
+    if (path.endsWith("/connect")) throw new Error("The mail server did not accept this email address and password.");
+    return none;
+  });
+  render(<Page />);
+  await typeAddress("a@bakers.example");
+  fireEvent.change(await screen.findByLabelText("Outgoing (SMTP) server"), { target: { value: "mail.bakers.example" } });
+  fireEvent.change(screen.getByLabelText("Mailbox password"), { target: { value: "wrong" } });
+  fireEvent.click(screen.getByRole("button", { name: "Connect mailbox" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("did not accept");
+  expect(screen.getByLabelText("Mailbox password")).toHaveValue("wrong");
 });

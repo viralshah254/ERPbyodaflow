@@ -25,7 +25,7 @@ export const SETTINGS_HUB_GROUPS: SettingsHubGroup[] = [
     id: "organization",
     title: "Organization",
     links: [
-      { href: "/settings/company-email", label: "Company email", description: "Authenticate your SendGrid sender and track supplier PO delivery", icon: "Mail", requiresPermissions: ["admin.settings"] },
+      { href: "/settings/company-email", label: "Company email", description: "Choose the address your customer and supplier emails are sent from", icon: "Mail", requiresPermissions: ["admin.settings"] },
       { href: "/settings/fmcg-setup", label: "FMCG operational setup", description: "Opening date, costing, Kenya tax and reconciliation checks", icon: "ClipboardCheck", requiresPermissions: ["admin.settings", "finance.close.write"], requiresFmcg: true },
       { href: "/settings/org", label: "Organization profile", description: "Org name, address, contact details and identity", icon: "Building", requiresPermissions: ["settings.org.read"] },
       { href: "/settings/print-formats", label: "Print formats", description: "Columns and details on invoices, statements and other documents", icon: "Printer", requiresPermissions: ["settings.org.read"] },
