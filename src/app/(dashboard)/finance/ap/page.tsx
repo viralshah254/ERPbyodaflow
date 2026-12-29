@@ -89,6 +89,7 @@ export default function AccountsPayablePage() {
             { label: "General Payments", description: "Contractors, services, fuel and petty bills", href: "/ap/general-payments", icon: Icons.Wallet },
             { label: "Suppliers", description: "Manage supplier master data", href: "/ap/suppliers", icon: Icons.Users },
             { label: "Supplier statements", description: "Period statements with opening balance", href: "/ap/statements", icon: Icons.FileText },
+            { label: "AP Aging Report", description: "Unpaid supplier bills by days overdue", href: "/ap/aging", icon: Icons.BarChart3 },
           ].map((item) => (
             <Link key={item.href} href={item.href} className="group">
               <Card className="h-full transition-colors hover:border-primary/50 hover:bg-muted/40">

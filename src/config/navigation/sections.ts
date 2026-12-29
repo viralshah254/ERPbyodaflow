@@ -742,6 +742,7 @@ export const NAV_SECTIONS_CONFIG: NavSectionConfig[] = [
       { key: "treasury-payment-runs", label: "Payment runs", href: "/treasury/payment-runs", icon: "CreditCard", moduleKey: "finance", requiresPermissions: ["finance.ap.read"] },
       { key: "treasury-collections", label: "Collections", href: "/treasury/collections", icon: "Receipt", moduleKey: "finance", requiresPermissions: ["finance.ar.read"] },
       { key: "ar-aging", label: "AR Aging Report", href: "/ar/aging", icon: "BarChart2", moduleKey: "finance", requiresPermissions: ["finance.ar.read"] },
+      { key: "ap-aging", label: "AP Aging Report", href: "/ap/aging", icon: "BarChart2", moduleKey: "finance", requiresPermissions: ["finance.ap.read"] },
       { key: "treasury-ar-statements", label: "Customer statements", href: "/ar/statements", icon: "FileText", moduleKey: "finance", requiresPermissions: ["finance.ar.read"] },
       { key: "treasury-ap-statements", label: "Supplier statements", href: "/ap/statements", icon: "FileText", moduleKey: "finance", requiresPermissions: ["finance.ap.read"] },
       { key: "treasury-bank-accounts", label: "Bank accounts", href: "/treasury/bank-accounts", icon: "Landmark", moduleKey: "finance", requiresPermissions: ["finance.read"] },

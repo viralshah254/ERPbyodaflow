@@ -89,6 +89,7 @@ export const ROUTE_REGISTRY: RouteInfo[] = [
   { path: "/ap/suppliers", module: "finance", description: "AP Suppliers", inNav: true },
   { path: "/ap/suppliers/1", module: "finance", description: "Supplier 360 / ledger", inNav: false, dynamic: true },
   { path: "/ap/statements", module: "finance", description: "Supplier statements", inNav: true },
+  { path: "/ap/aging", module: "finance", description: "AP aging", inNav: true },
   { path: "/ap/bills", module: "finance", description: "AP Bills", inNav: true },
   { path: "/ap/payments", module: "finance", description: "AP Payments", inNav: true },
   { path: "/ap/payments/pay/allocate", module: "finance", description: "Allocate AP payout batch", inNav: false },

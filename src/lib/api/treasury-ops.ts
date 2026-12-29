@@ -197,7 +197,7 @@ export function exportPaymentRunApi(id: string, onError: (message: string) => vo
   void downloadFile(`/api/treasury/payment-runs/${encodeURIComponent(id)}/export`, `payment-run-${id}.csv`, onError);
 }
 
-export type ArAgingRow = {
+export type AgingRow = {
   partyId: string;
   partyName: string;
   current: number;
@@ -208,14 +208,19 @@ export type ArAgingRow = {
   total: number;
 };
 
-export type ArAgingData = {
-  items: ArAgingRow[];
-  totals: Omit<ArAgingRow, "partyId" | "partyName">;
+export type AgingData = {
+  items: AgingRow[];
+  totals: Omit<AgingRow, "partyId" | "partyName">;
 };
 
-export async function fetchArAgingApi(): Promise<ArAgingData> {
+export async function fetchArAgingApi(): Promise<AgingData> {
   requireLiveApi("AR aging");
-  return apiRequest<ArAgingData>("/api/ar/aging");
+  return apiRequest<AgingData>("/api/ar/aging");
+}
+
+export async function fetchApAgingApi(): Promise<AgingData> {
+  requireLiveApi("AP aging");
+  return apiRequest<AgingData>("/api/ap/aging");
 }
 
 export async function fetchCollectionsApi(): Promise<OverdueInvoiceRow[]> {
