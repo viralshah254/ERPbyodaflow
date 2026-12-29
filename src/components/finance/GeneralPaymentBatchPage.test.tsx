@@ -183,8 +183,23 @@ describe("general payments grid", () => {
     await waitFor(() => expect(screen.getByLabelText("Paid to 1")).toHaveValue("JAMES"));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByLabelText("Amount 1")).toHaveValue(500);
-    expect(screen.getByLabelText("Paid for")).toHaveValue("svc");
-    expect(screen.getByLabelText("Route")).toHaveValue("town");
-    expect(screen.queryByLabelText("Paid to 2")).toBeNull();
+    expect(screen.getAllByLabelText("Paid for")[0]).toHaveValue("svc");
+    expect(screen.getAllByLabelText("Route")[6]).toHaveValue("town");
+    // Every day of the list, each on its own date.
+    expect(screen.getAllByLabelText(/^Date \d/).map((input) => new Date((input as HTMLInputElement).value).getUTCDay())).toEqual([1, 2, 3, 4, 5, 6, 0]);
+  });
+
+  it("posts up to today and keeps later days waiting", async () => {
+    await open("petty");
+    fill(1, "A", "svc", "10");
+    fireEvent.click(screen.getByRole("button", { name: "Add line" }));
+    fill(2, "B", "svc", "20");
+    type("Date 2", "2099-01-05");
+    fireEvent.click(screen.getByRole("button", { name: "Post payments" }));
+    expect(await screen.findByText(/1 line is dated after today/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Post 1 up to today" }));
+    await waitFor(() => expect(screen.getByLabelText("Paid to 1")).toHaveValue("B"));
+    expect(vi.mocked(createGeneralPaymentApi).mock.calls.map(([body]) => body.payeeName)).toEqual(["A"]);
+    expect(push).not.toHaveBeenCalled();
   });
 });

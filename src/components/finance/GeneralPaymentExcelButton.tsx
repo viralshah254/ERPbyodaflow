@@ -81,7 +81,7 @@ export function GeneralPaymentExcelButton(props: {
   const [open, setOpen] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [date, setDate] = React.useState(props.day);
-  const [day, setDay] = React.useState<SheetDay>(() => weekdayOf(props.day));
+  const [day, setDay] = React.useState<SheetDay>("all");
   const [books, setBooks] = React.useState<Record<string, string>>({});
 
   React.useEffect(() => setSaved(readSaved(storageKey)), [storageKey]);
@@ -106,7 +106,7 @@ export function GeneralPaymentExcelButton(props: {
 
   const show = () => {
     setDate(props.day);
-    setDay(weekdayOf(props.day));
+    setDay("all");
     setOpen(true);
     if (saved.file && !Object.keys(books).length) void loadBooks(saved.file);
   };
@@ -123,16 +123,14 @@ export function GeneralPaymentExcelButton(props: {
       const known = await loadBooks(read);
       save({ ...saved, file: read, tab: "" });
       if (open) return;
-      // Fill straight away. Stop to ask only when an expense has no known account or the day has no lines.
+      // Fill the whole list straight away. Stop to ask only when an expense has no known account.
       const main = mainSheet(read)!;
-      const today = weekdayOf(props.day);
-      const todays = linesOn(main, today);
-      if (todays.length && todays.every((line) => suggestAccount(line.description, accounts, past, saved.choices, known))) {
-        await fill(main, today, props.day, known);
+      if (main.lines.every((line) => suggestAccount(line.description, accounts, past, saved.choices, known))) {
+        await fill(main, "all", props.day, known);
         return;
       }
       setDate(props.day);
-      setDay(today);
+      setDay("all");
       setOpen(true);
     } catch {
       toast.error("That file could not be read. Choose an Excel or CSV file.");
@@ -176,7 +174,7 @@ export function GeneralPaymentExcelButton(props: {
       if (!result.lines.length) return void toast.info(leftOut ?? "Nothing to add for that day.");
       props.onAdd(result.lines);
       setOpen(false);
-      toast.success(`${result.lines.length} payment${result.lines.length === 1 ? "" : "s"} filled from ${from.name}, ${on === "all" ? "whole week" : WEEKDAYS[on]}. Change what is different, then post.`, leftOut ? { description: leftOut } : undefined);
+      toast.success(`${result.lines.length} payment${result.lines.length === 1 ? "" : "s"} filled from ${from.name}, ${on === "all" ? "all days" : WEEKDAYS[on]}. Change what is different, then post.`, leftOut ? { description: leftOut } : undefined);
     } catch (error) {
       toast.error((error as Error).message || "Could not check what is already posted for that day.");
     } finally {
@@ -253,7 +251,7 @@ export function GeneralPaymentExcelButton(props: {
               <label className="space-y-1 text-xs text-muted-foreground">
                 Day in the list
                 <select className={selectClass} value={day} onChange={(event) => setDay(event.target.value === "all" ? "all" : Number(event.target.value))}>
-                  <option value="all">Whole week ({sheet?.lines.length} lines)</option>
+                  <option value="all">All days ({sheet?.lines.length} lines)</option>
                   {WEEK.map((item) => (
                     <option key={item} value={item}>
                       {WEEKDAYS[item]} ({linesOn(sheet, item).length} lines)

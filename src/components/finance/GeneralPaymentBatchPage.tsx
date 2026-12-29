@@ -123,6 +123,180 @@ function focusCell(container: HTMLElement | null, rowId: string, column: GridCol
   control?.scrollIntoView?.({ block: "nearest" });
 }
 
+type RowActions = {
+  updateRow: (id: string, patch: Partial<GeneralPaymentLine>) => void;
+  rememberAccount: (row: GeneralPaymentLine) => void;
+  moveFrom: (row: GeneralPaymentLine, direction: 1 | -1, column: GridColumn) => void;
+  removeRow: (row: GeneralPaymentLine) => void;
+};
+
+const PaymentRow = React.memo(function PaymentRow({
+  row,
+  n,
+  account,
+  routes,
+  routesFailed,
+  searchLedger,
+  searchRoutes,
+  actions,
+}: {
+  row: GeneralPaymentLine;
+  n: number;
+  account: AsyncSearchableSelectOption | null;
+  routes: Array<{ id: string; label: string; code: string }>;
+  routesFailed: boolean;
+  searchLedger: (query: string) => Promise<AsyncSearchableSelectOption[]>;
+  searchRoutes: (query: string) => Promise<AsyncSearchableSelectOption[]>;
+  actions: RowActions;
+}) {
+  const navKeys = (column: GridColumn, arrows = true) => (event: React.KeyboardEvent<HTMLElement>) => {
+    const down = event.key === "Enter" || (arrows && event.key === "ArrowDown");
+    if (!down && !(arrows && event.key === "ArrowUp")) return;
+    event.preventDefault();
+    actions.moveFrom(row, down ? 1 : -1, column);
+  };
+
+  return (
+    <React.Fragment>
+      <TableRow data-row-id={row.id} className={cn("[&_td]:px-1.5 [&_td]:py-0.5", row.error && "bg-destructive/5 hover:bg-destructive/10")}>
+        <TableCell className="tabular-nums text-muted-foreground">{n}</TableCell>
+        <TableCell data-col="date">
+          <Input
+            aria-label={`Date ${n}`}
+            type="date"
+            className={cellInput}
+            value={row.date}
+            onChange={(event) => actions.updateRow(row.id, { date: event.target.value })}
+            onKeyDown={navKeys("date")}
+          />
+        </TableCell>
+        <TableCell data-col="payee">
+          {/* ↑ / ↓ stay with the suggestions here; Enter moves lines. */}
+          <Input
+            aria-label={`Paid to ${n}`}
+            list={PAYEE_LIST_ID}
+            autoComplete="off"
+            maxLength={160}
+            className={cellInput}
+            placeholder="Person or business"
+            value={row.payeeName}
+            onChange={(event) => actions.updateRow(row.id, { payeeName: event.target.value })}
+            onBlur={() => actions.rememberAccount(row)}
+            onKeyDown={navKeys("payee", false)}
+          />
+        </TableCell>
+        <TableCell className="overflow-hidden" data-col="account" title={account?.label}>
+          <AsyncSearchableSelect
+            value={row.ledgerAccountId}
+            onValueChange={(ledgerAccountId) => actions.updateRow(row.id, { ledgerAccountId })}
+            loadOptions={searchLedger}
+            selectedOption={account}
+            placeholder="Fuel, repairs, service…"
+            searchPlaceholder="Search accounts, e.g. fuel, repairs"
+            emptyMessage="No matching account."
+            searchDebounceMs={0}
+            triggerClassName="h-7 min-h-7 gap-1 px-1.5 py-0 text-xs"
+            minDropdownWidth={400}
+            onArrowDownWhenClosed={() => actions.moveFrom(row, 1, "account")}
+          />
+        </TableCell>
+        <TableCell className="overflow-hidden" data-col="route" title={row.routeName || undefined}>
+          <AsyncSearchableSelect
+            value={row.routeId}
+            onValueChange={(routeId) => actions.updateRow(row.id, { routeId, routeName: routes.find((route) => route.id === routeId)?.label ?? "" })}
+            loadOptions={searchRoutes}
+            selectedOption={row.routeId ? { id: row.routeId, label: row.routeName || "Route" } : null}
+            reloadToken={routes.length}
+            allowClear
+            placeholder="Optional"
+            searchPlaceholder="Search routes"
+            emptyMessage={routesFailed ? "Routes could not be loaded. You can post without one." : "No matching route."}
+            searchDebounceMs={0}
+            triggerClassName="h-7 min-h-7 gap-1 px-1.5 py-0 text-xs"
+            minDropdownWidth={260}
+            onArrowDownWhenClosed={() => actions.moveFrom(row, 1, "route")}
+          />
+        </TableCell>
+        <TableCell data-col="method">
+          <select
+            aria-label={`Method ${n}`}
+            className="flex h-7 w-full rounded-sm border border-input bg-background px-1.5 text-xs"
+            value={row.method}
+            onChange={(event) => actions.updateRow(row.id, { method: event.target.value as GeneralPaymentMethod })}
+            onKeyDown={navKeys("method", false)}
+          >
+            {METHODS.map((method) => (
+              <option key={method.id} value={method.id}>
+                {method.label}
+              </option>
+            ))}
+          </select>
+        </TableCell>
+        <TableCell data-col="reference">
+          <Input
+            aria-label={`Reference ${n}`}
+            className={cellInput}
+            placeholder={referencePlaceholder(row.method)}
+            value={row.reference}
+            onChange={(event) => actions.updateRow(row.id, { reference: event.target.value })}
+            onKeyDown={navKeys("reference")}
+          />
+        </TableCell>
+        <TableCell data-col="description">
+          <Input
+            aria-label={`Description ${n}`}
+            className={cellInput}
+            placeholder="Description (optional)"
+            value={row.description}
+            onChange={(event) => actions.updateRow(row.id, { description: event.target.value })}
+            onKeyDown={navKeys("description")}
+          />
+        </TableCell>
+        <TableCell data-col="amount">
+          <Input
+            aria-label={`Amount ${n}`}
+            type="number"
+            min="0"
+            step="0.01"
+            inputMode="decimal"
+            className={cn(cellInput, "text-right tabular-nums")}
+            placeholder="Amount"
+            value={row.amount}
+            onChange={(event) => actions.updateRow(row.id, { amount: event.target.value })}
+            onKeyDown={navKeys("amount")}
+          />
+        </TableCell>
+        <TableCell className="text-right">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 px-1.5 text-xs"
+            aria-label={`Remove line ${n}`}
+            onClick={() => actions.removeRow(row)}
+          >
+            Remove
+          </Button>
+        </TableCell>
+      </TableRow>
+      {row.error ? (
+        <TableRow className="border-b bg-destructive/5 hover:bg-destructive/5">
+          <TableCell />
+          <TableCell colSpan={9} className="px-1.5 pb-1 pt-0 text-[11px] leading-tight text-destructive" role="alert">
+            {row.errorTitle ? <span className="font-medium">{row.errorTitle}. </span> : null}
+            {row.error}
+            {row.errorHref && row.errorLabel ? (
+              <a href={row.errorHref} target="_blank" rel="noopener noreferrer" className="ml-1.5 font-medium text-primary underline underline-offset-2">
+                {row.errorLabel}
+              </a>
+            ) : null}
+          </TableCell>
+        </TableRow>
+      ) : null}
+    </React.Fragment>
+  );
+});
+
 export function GeneralPaymentBatchPage() {
   const router = useRouter();
   const canWrite = useCanWriteFinance();
@@ -291,12 +465,23 @@ export function GeneralPaymentBatchPage() {
     setFocusTarget({ rowId: next.id, column });
   };
 
-  const navKeys = (row: GeneralPaymentLine, column: GridColumn, arrows = true) => (event: React.KeyboardEvent<HTMLElement>) => {
-    const down = event.key === "Enter" || (arrows && event.key === "ArrowDown");
-    if (!down && !(arrows && event.key === "ArrowUp")) return;
-    event.preventDefault();
-    moveFrom(row, down ? 1 : -1, column);
-  };
+  const removeRow = (row: GeneralPaymentLine) =>
+    setRows((current) => (current.length === 1 ? [blankLine({ method: row.method })] : current.filter((item) => item.id !== row.id)));
+
+  // Rows get handlers that never change, so typing in one line does not redraw a few hundred others.
+  const latest = React.useRef<RowActions>({ updateRow, rememberAccount, moveFrom, removeRow });
+  React.useLayoutEffect(() => {
+    latest.current = { updateRow, rememberAccount, moveFrom, removeRow };
+  });
+  const actions = React.useMemo<RowActions>(
+    () => ({
+      updateRow: (...args) => latest.current.updateRow(...args),
+      rememberAccount: (...args) => latest.current.rememberAccount(...args),
+      moveFrom: (...args) => latest.current.moveFrom(...args),
+      removeRow: (...args) => latest.current.removeRow(...args),
+    }),
+    [],
+  );
 
   const addLine = () => {
     const last = rows[rows.length - 1];
@@ -351,6 +536,10 @@ export function GeneralPaymentBatchPage() {
   const touched = rows.filter(lineTouched);
   const total = linesTotal(touched);
   const repeats = confirmOpen ? repeatedLines(rows) : [];
+  /** An uploaded week includes days still to come. Those can wait in the grid until their day. */
+  const today = todayNairobiYmd();
+  const due = touched.filter((row) => row.date <= today);
+  const later = touched.length - due.length;
 
   React.useEffect(() => {
     if (!posting) return;
@@ -374,13 +563,21 @@ export function GeneralPaymentBatchPage() {
     setConfirmOpen(true);
   };
 
-  const postAll = async () => {
+  const postLines = async (lines: GeneralPaymentLine[]) => {
     if (!bank || posting) return;
     setConfirmOpen(false);
-    setProgress({ done: 0, total: touched.length });
+    setProgress({ done: 0, total: lines.length });
     let ok = 0;
+    // Clearing a line renumbers the rest, so posted lines leave the grid ten at a time.
+    const posted = new Set<string>();
+    const clearPosted = () => {
+      if (!posted.size) return;
+      const done = new Set(posted);
+      posted.clear();
+      setRows((current) => current.filter((item) => !done.has(item.id)));
+    };
     // One at a time: payment numbers are allocated by the server in order.
-    for (const [index, row] of touched.entries()) {
+    for (const [index, row] of lines.entries()) {
       const reference = row.reference.trim();
       try {
         await createGeneralPaymentApi({
@@ -399,17 +596,24 @@ export function GeneralPaymentBatchPage() {
           mpesaTransactionNo: row.method === "MPESA" ? reference.toUpperCase() || undefined : undefined,
         });
         ok += 1;
-        setRows((current) => current.filter((item) => item.id !== row.id));
+        posted.add(row.id);
+        if (posted.size >= 10) clearPosted();
       } catch (error) {
         const failure = postFailure(error);
         updateRow(row.id, { error: failure.message, errorTitle: failure.title, errorHref: failure.href, errorLabel: failure.label });
       }
-      setProgress({ done: index + 1, total: touched.length });
+      setProgress({ done: index + 1, total: lines.length });
     }
+    clearPosted();
     setProgress(null);
-    const failed = touched.length - ok;
+    const failed = lines.length - ok;
     if (failed) {
       toast.error(`${ok} posted, ${failed} did not post. Fix the highlighted lines and post again.`);
+      return;
+    }
+    const waiting = touched.filter((row) => !lines.includes(row));
+    if (waiting.length) {
+      toast.success(`${ok} payment${ok === 1 ? "" : "s"} posted. ${waiting.length} for later days stay here until you post them.`);
       return;
     }
     // Keep the paid-from account for next time; the lines are done.
@@ -564,157 +768,24 @@ export function GeneralPaymentBatchPage() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {rows.map((row, index) => {
-                const n = index + 1;
-                return (
-                  <React.Fragment key={row.id}>
-                    <TableRow data-row-id={row.id} className={cn("[&_td]:px-1.5 [&_td]:py-0.5", row.error && "bg-destructive/5 hover:bg-destructive/10")}>
-                      <TableCell className="tabular-nums text-muted-foreground">{n}</TableCell>
-                      <TableCell data-col="date">
-                        <Input
-                          aria-label={`Date ${n}`}
-                          type="date"
-                          className={cellInput}
-                          value={row.date}
-                          onChange={(event) => updateRow(row.id, { date: event.target.value })}
-                          onKeyDown={navKeys(row, "date")}
-                        />
-                      </TableCell>
-                      <TableCell data-col="payee">
-                        {/* ↑ / ↓ stay with the suggestions here; Enter moves lines. */}
-                        <Input
-                          aria-label={`Paid to ${n}`}
-                          list={PAYEE_LIST_ID}
-                          autoComplete="off"
-                          maxLength={160}
-                          className={cellInput}
-                          placeholder="Person or business"
-                          value={row.payeeName}
-                          onChange={(event) => updateRow(row.id, { payeeName: event.target.value })}
-                          onBlur={() => rememberAccount(row)}
-                          onKeyDown={navKeys(row, "payee", false)}
-                        />
-                      </TableCell>
-                      <TableCell className="overflow-hidden" data-col="account" title={ledgerById.get(row.ledgerAccountId)?.label}>
-                        <AsyncSearchableSelect
-                          value={row.ledgerAccountId}
-                          onValueChange={(ledgerAccountId) => updateRow(row.id, { ledgerAccountId })}
-                          loadOptions={searchLedger}
-                          selectedOption={ledgerById.get(row.ledgerAccountId) ?? null}
-                          placeholder="Fuel, repairs, service…"
-                          searchPlaceholder="Search accounts, e.g. fuel, repairs"
-                          emptyMessage="No matching account."
-                          searchDebounceMs={0}
-                          triggerClassName="h-7 min-h-7 gap-1 px-1.5 py-0 text-xs"
-                          minDropdownWidth={400}
-                          onArrowDownWhenClosed={() => moveFrom(row, 1, "account")}
-                        />
-                      </TableCell>
-                      <TableCell className="overflow-hidden" data-col="route" title={row.routeName || undefined}>
-                        <AsyncSearchableSelect
-                          value={row.routeId}
-                          onValueChange={(routeId) => updateRow(row.id, { routeId, routeName: routes.find((route) => route.id === routeId)?.label ?? "" })}
-                          loadOptions={searchRoutes}
-                          selectedOption={row.routeId ? { id: row.routeId, label: row.routeName || "Route" } : null}
-                          reloadToken={routes.length}
-                          allowClear
-                          placeholder="Optional"
-                          searchPlaceholder="Search routes"
-                          emptyMessage={routesFailed ? "Routes could not be loaded. You can post without one." : "No matching route."}
-                          searchDebounceMs={0}
-                          triggerClassName="h-7 min-h-7 gap-1 px-1.5 py-0 text-xs"
-                          minDropdownWidth={260}
-                          onArrowDownWhenClosed={() => moveFrom(row, 1, "route")}
-                        />
-                      </TableCell>
-                      <TableCell data-col="method">
-                        <select
-                          aria-label={`Method ${n}`}
-                          className="flex h-7 w-full rounded-sm border border-input bg-background px-1.5 text-xs"
-                          value={row.method}
-                          onChange={(event) => updateRow(row.id, { method: event.target.value as GeneralPaymentMethod })}
-                          onKeyDown={navKeys(row, "method", false)}
-                        >
-                          {METHODS.map((method) => (
-                            <option key={method.id} value={method.id}>
-                              {method.label}
-                            </option>
-                          ))}
-                        </select>
-                      </TableCell>
-                      <TableCell data-col="reference">
-                        <Input
-                          aria-label={`Reference ${n}`}
-                          className={cellInput}
-                          placeholder={referencePlaceholder(row.method)}
-                          value={row.reference}
-                          onChange={(event) => updateRow(row.id, { reference: event.target.value })}
-                          onKeyDown={navKeys(row, "reference")}
-                        />
-                      </TableCell>
-                      <TableCell data-col="description">
-                        <Input
-                          aria-label={`Description ${n}`}
-                          className={cellInput}
-                          placeholder="Description (optional)"
-                          value={row.description}
-                          onChange={(event) => updateRow(row.id, { description: event.target.value })}
-                          onKeyDown={navKeys(row, "description")}
-                        />
-                      </TableCell>
-                      <TableCell data-col="amount">
-                        <Input
-                          aria-label={`Amount ${n}`}
-                          type="number"
-                          min="0"
-                          step="0.01"
-                          inputMode="decimal"
-                          className={cn(cellInput, "text-right tabular-nums")}
-                          placeholder="Amount"
-                          value={row.amount}
-                          onChange={(event) => updateRow(row.id, { amount: event.target.value })}
-                          onKeyDown={navKeys(row, "amount")}
-                        />
-                      </TableCell>
-                      <TableCell className="text-right">
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          className="h-7 px-1.5 text-xs"
-                          aria-label={`Remove line ${n}`}
-                          onClick={() =>
-                            setRows((current) =>
-                              current.length === 1 ? [blankLine({ method: row.method })] : current.filter((item) => item.id !== row.id),
-                            )
-                          }
-                        >
-                          Remove
-                        </Button>
-                      </TableCell>
-                    </TableRow>
-                    {row.error ? (
-                      <TableRow className="border-b bg-destructive/5 hover:bg-destructive/5">
-                        <TableCell />
-                        <TableCell colSpan={9} className="px-1.5 pb-1 pt-0 text-[11px] leading-tight text-destructive" role="alert">
-                          {row.errorTitle ? <span className="font-medium">{row.errorTitle}. </span> : null}
-                          {row.error}
-                          {row.errorHref && row.errorLabel ? (
-                            <a href={row.errorHref} target="_blank" rel="noopener noreferrer" className="ml-1.5 font-medium text-primary underline underline-offset-2">
-                              {row.errorLabel}
-                            </a>
-                          ) : null}
-                        </TableCell>
-                      </TableRow>
-                    ) : null}
-                  </React.Fragment>
-                );
-              })}
+              {rows.map((row, index) => (
+                <PaymentRow
+                  key={row.id}
+                  row={row}
+                  n={index + 1}
+                  account={ledgerById.get(row.ledgerAccountId) ?? null}
+                  routes={routes}
+                  routesFailed={routesFailed}
+                  searchLedger={searchLedger}
+                  searchRoutes={searchRoutes}
+                  actions={actions}
+                />
+              ))}
             </TableBody>
           </table>
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2 pr-16">
           <p className="mr-auto text-[11px] text-muted-foreground">
             ↓ or Enter moves to the next line in the same column (adds one at the end) · Tab moves across · Unposted lines are kept on this computer.
           </p>
@@ -743,6 +814,11 @@ export function GeneralPaymentBatchPage() {
               <dt className="text-muted-foreground">Total</dt>
               <dd className="font-semibold tabular-nums">{formatMoney(total, currency)}</dd>
             </dl>
+            {later ? (
+              <p role="alert" className="text-xs text-amber-700 dark:text-amber-400">
+                {later} line{later === 1 ? " is" : "s are"} dated after today ({formatMoney(linesTotal(touched.filter((row) => row.date > today)), currency)}).
+              </p>
+            ) : null}
             {repeats.length ? (
               <p role="alert" className="text-xs text-amber-700 dark:text-amber-400">
                 {repeats.map((item) => `Line ${item.line} looks the same as line ${item.sameAs}.`).join(" ")} Check it is not entered twice.
@@ -752,9 +828,14 @@ export function GeneralPaymentBatchPage() {
               <Button type="button" variant="ghost" size="sm" onClick={() => setConfirmOpen(false)}>
                 Cancel
               </Button>
-              <Button type="button" size="sm" onClick={() => void postAll()}>
-                Post
+              <Button type="button" size="sm" variant={later && due.length ? "outline" : "default"} onClick={() => void postLines(touched)}>
+                {later && due.length ? `Post all ${touched.length}` : "Post"}
               </Button>
+              {later && due.length ? (
+                <Button type="button" size="sm" onClick={() => void postLines(due)}>
+                  Post {due.length} up to today
+                </Button>
+              ) : null}
             </div>
           </Dialog.Content>
         </Dialog.Portal>
