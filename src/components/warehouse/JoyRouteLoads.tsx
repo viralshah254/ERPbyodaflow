@@ -309,6 +309,20 @@ function ordersOnNote(note: JoyLoadNote): LoadOrder[] {
 
 type LoadInvoiceResult = JoyLoadNote["results"][number];
 
+/** The order's delivery note was cancelled after its stock left: its goods are under Account for. */
+function CancelledDeliveryNote({ row }: { row?: LoadInvoiceResult }) {
+  const cancelled = row?.cancelledDeliveryNote;
+  if (!cancelled) return null;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      <Link className="text-muted-foreground line-through hover:underline" href={`/docs/delivery-note/${cancelled.id}`} target="_blank" rel="noopener noreferrer">
+        {cancelled.number ?? "Delivery note"}
+      </Link>
+      <span className="text-xs text-amber-700 dark:text-amber-400">Cancelled. Account for its stock.</span>
+    </span>
+  );
+}
+
 /** A customer who takes the delivery note first (Naivas) has it; the invoice waits for their goods received note. */
 function awaitingGoodsReceived(row?: LoadInvoiceResult): boolean {
   return Boolean(row?.deliveryNoteFirst && row.deliveryNoteId && row.stockIssued && !row.invoiceId);
@@ -1642,7 +1656,9 @@ function ConfirmedNoteCard({
   const stockShorts = (note.stock ?? []).filter((row) => row.shortQty > EPS);
   const routeStore = placeLabel(note.routeWarehouseName || note.fulfilmentWarehouseName);
   const fromStore = placeLabel(dispatchWarehouseName || "DISPATCH");
-  const canTransferNow = canTransfer && !started && stockShorts.length > 0;
+  const canTransferNow = canTransfer && !note.transferDone && !started && stockShorts.length > 0;
+  /** Documents wait for the transfer. */
+  const transferFirst = note.transferRequired === true;
   const transferSummary = `${stockShorts.length} product${stockShorts.length === 1 ? "" : "s"} move from ${fromStore} into ${routeStore}. Stock posts now so invoices and delivery notes can take it from the route.`;
   const showRowSelectors = canFinance && selectableIds.length > 0;
 
@@ -1854,7 +1870,7 @@ function ConfirmedNoteCard({
             </p>
           ) : canTransferNow ? (
             <p className="text-xs text-muted-foreground">
-              Moves the stock this pick list still needs from {fromStore} into {routeStore} in one click. No need to open Transfers.
+              Moves everything on this pick list from {fromStore} into {routeStore}, once. No need to open Transfers.
             </p>
           ) : null}
           <ConfirmDialog
@@ -1886,7 +1902,7 @@ function ConfirmedNoteCard({
             busy={busy === "leave-out"}
             transferBusy={busy === "transfer"}
             dispatchName={dispatchWarehouseName}
-            onTransfer={canTransfer && problem.kind === "stock" ? () => setConfirmTransfer(true) : undefined}
+            onTransfer={canTransfer && !note.transferDone && problem.kind === "stock" ? () => setConfirmTransfer(true) : undefined}
             onLeaveOut={canLoad && problem.kind === "stock" ? leaveOut : undefined}
           />
         ) : null}
@@ -1897,6 +1913,13 @@ function ConfirmedNoteCard({
               {orders.length - pending.length} of {orders.length} order{orders.length === 1 ? "" : "s"} done
             </span>
           </div>
+          {transferFirst ? (
+            <p role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/[0.06] px-3 py-2 text-sm text-amber-950 dark:text-amber-50">
+              {canTransfer
+                ? "Transfer the stock first. Delivery notes and invoices can be made after that."
+                : "Waiting for the stock transfer. Delivery notes and invoices can be made after that."}
+            </p>
+          ) : null}
           {canFinance && pending.length > 0 ? (
             <DocumentsChoice value={mode} onChange={chooseMode} disabled={busy != null} />
           ) : null}
@@ -1994,6 +2017,7 @@ function ConfirmedNoteCard({
                     </Link>
                   ) : null}
                   {row?.invoiceId ? <InvoiceCorrectionLinks note={note} orderId={order.id} newTab /> : null}
+                  <CancelledDeliveryNote row={row} />
                   {row?.deliveryNoteId ? (
                     <Link className="text-primary hover:underline" href={`/docs/delivery-note/${row.deliveryNoteId}`} target="_blank" rel="noopener noreferrer">
                       {row.deliveryNoteNumber ?? "Delivery note"}
@@ -2077,7 +2101,7 @@ function ConfirmedNoteCard({
                       {!packed(order.id) ? (
                         <span className="text-xs text-muted-foreground">—</span>
                       ) : waiting ? (
-                        <Button size="sm" variant="outline" className="h-8 px-2" disabled={busy != null} onClick={() => createDocuments(order)}>
+                        <Button size="sm" variant="outline" className="h-8 px-2" disabled={busy != null || transferFirst} onClick={() => createDocuments(order)}>
                           {busy === `doc:${order.id}` ? "Working…" : row?.deliveryNoteId && row.stockIssued ? "Invoice" : "Create"}
                         </Button>
                       ) : null}
@@ -2088,7 +2112,7 @@ function ConfirmedNoteCard({
                     <Button
                       size="sm"
                       variant="outline"
-                      disabled={busy != null}
+                      disabled={busy != null || transferFirst}
                       onClick={() => run(`dn:${order.id}`, async () => {
                         await createJoyDeliveryNotes(note.id, order.id, { date: documentDate });
                         toast.success(`Delivery note created for ${order.number}.`);
@@ -2134,7 +2158,7 @@ function ConfirmedNoteCard({
           {canFinance && (pending.length > 0 || signableOrders.length > 0) ? (
             <div className="flex flex-wrap items-center gap-3">
               {pending.length > 0 && selectedCount > 0 ? (
-                <Button disabled={busy != null} onClick={() => createDocuments()}>
+                <Button disabled={busy != null || transferFirst} onClick={() => createDocuments()}>
                   <ClipboardList className="mr-1.5 size-4" aria-hidden />
                   {busy === "all" ? "Working…" : allLabel}
                 </Button>
@@ -2394,6 +2418,7 @@ function DocumentsDoneCard({ note, canLoad, onChanged }: { note: JoyLoadNote; ca
                   </Link>
                 ) : null}
                 {row?.invoiceId ? <InvoiceCorrectionLinks note={note} orderId={order.id} /> : null}
+                <CancelledDeliveryNote row={row} />
                 {row?.deliveryNoteId ? (
                   <Link className="text-primary hover:underline" href={`/docs/delivery-note/${row.deliveryNoteId}`} target="_blank" rel="noopener noreferrer">
                     {row.deliveryNoteNumber}

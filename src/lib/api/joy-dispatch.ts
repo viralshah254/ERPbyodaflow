@@ -283,6 +283,8 @@ export type JoyLoadNote = {
     /** When the delivery note went out with the goods. Later edits from the goods received note count as extra. */
     deliveredAt?: string;
     deliveredByName?: string;
+    /** Its delivery note was cancelled after the stock left: the goods are extra stock on the route to account for. */
+    cancelledDeliveryNote?: { id: string; number?: string; at: string; byName?: string };
   }>;
   documentPlan?: JoyLoadDocumentPlan;
   mappingIssues?: Array<{
@@ -296,6 +298,10 @@ export type JoyLoadNote = {
   valuationIssues?: Array<{ productId: string; name: string; sku?: string }>;
   /** Pick-store stock against what the note still needs. Set until the stock is issued. */
   stock?: JoyLoadStockLine[];
+  /** Its stock has to be transferred before delivery notes and invoices can be made. */
+  transferRequired?: boolean;
+  /** Its one transfer is done: Transfer stock is no longer offered. */
+  transferDone?: boolean;
   lastError?: string;
   loadedAt?: string;
   invoicedAt?: string;

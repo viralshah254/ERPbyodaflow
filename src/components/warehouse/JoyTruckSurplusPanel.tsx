@@ -73,7 +73,9 @@ function CutSources({ note, productId }: { note: JoyLoadNote; productId: string 
   const dnOf = (salesOrderId: string) => note.results.find((row) => row.salesOrderId === salesOrderId);
   return (
     <ul className="space-y-1 text-xs text-muted-foreground">
-      {rows.map((row) => (
+      {rows.map((row) => {
+        const cancelled = dnOf(row.salesOrderId)?.cancelledDeliveryNote;
+        return (
         <li key={`${row.salesOrderId}-${row.lineId}`}>
           <span className="font-medium text-foreground">{row.customerName}</span>
           {row.shipTo ? <> · ship to {row.shipTo}</> : null}
@@ -82,14 +84,21 @@ function CutSources({ note, productId }: { note: JoyLoadNote; productId: string 
             {row.salesOrderNumber}
           </Link>
           {" · "}
-          {dnOf(row.salesOrderId)?.deliveryNoteId ? (
+          {cancelled ? (
+            <Link className="text-primary hover:underline" href={`/docs/delivery-note/${encodeURIComponent(cancelled.id)}`}>
+              {cancelled.number ?? "delivery note"}
+            </Link>
+          ) : dnOf(row.salesOrderId)?.deliveryNoteId ? (
             <Link className="text-primary hover:underline" href={`/docs/delivery-note/${encodeURIComponent(dnOf(row.salesOrderId)!.deliveryNoteId!)}`}>
               {dnOf(row.salesOrderId)?.deliveryNoteNumber ?? "delivery note"}
             </Link>
           ) : "delivery note"}
-          {` went out with ${qty(row.deliveredQty ?? 0)}, goods received note ${qty(row.invoiceQty)}: ${qty(row.truckCutQty ?? 0)} to account for`}
+          {cancelled
+            ? ` went out with ${qty(row.deliveredQty ?? 0)} and was cancelled: ${qty(row.truckCutQty ?? 0)} to account for`
+            : ` went out with ${qty(row.deliveredQty ?? 0)}, goods received note ${qty(row.invoiceQty)}: ${qty(row.truckCutQty ?? 0)} to account for`}
         </li>
-      ))}
+        );
+      })}
     </ul>
   );
 }

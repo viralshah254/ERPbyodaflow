@@ -671,15 +671,19 @@ export default function DocViewPage() {
     [type, document, linkedDeliveryNote, packagingBlocksConversion]
   );
 
+  const [joyLoadNote, setJoyLoadNote] = React.useState<{ id: string; number: string; status: string } | null>(null);
+  const routeOrderNotLoaded = type === "sales-order" && isRouteDispatchMode(document?.salesFlow?.mode) && !joyLoadNote;
   const effectiveConvertTargets = React.useMemo(() => {
     let targets = type === "purchase-request" ? [] : convertTargets;
     if (type === "sales-order") {
       if (fulfilmentInProgress || !canCreateDeliveryNote) {
         targets = targets.filter((t) => t !== "delivery-note");
       }
+      // A route order is loaded first: its delivery note and invoice come from the pick list.
+      if (routeOrderNotLoaded) targets = targets.filter((t) => t !== "delivery-note" && t !== "invoice");
     }
     return targets;
-  }, [type, fulfilmentInProgress, canCreateDeliveryNote, convertTargets]);
+  }, [type, fulfilmentInProgress, canCreateDeliveryNote, convertTargets, routeOrderNotLoaded]);
 
   const canAmendDispatch = React.useMemo(
     () =>
@@ -874,6 +878,19 @@ export default function DocViewPage() {
   }, [id, salesOrderStatus, document?.total]);
   const canCancel = availableActions.includes("cancel") && !fiscallySigned && !fiscalUnresolved;
   const canReverse = availableActions.includes("reverse");
+  const [cancelRouteNoteOpen, setCancelRouteNoteOpen] = React.useState(false);
+  const cancelThisDocument = async () => {
+    setActionLoading(true);
+    try {
+      await documentActionApi(type as DocTypeKey, id, "cancel");
+      await refreshDocument(true);
+      toast.success("Document cancelled.");
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setActionLoading(false);
+    }
+  };
   const reverseThisDocument = async () => {
     setActionLoading(true);
     try {
@@ -1607,7 +1624,6 @@ export default function DocViewPage() {
     };
   }, [odaflowApprovalOpen, needsRouteWarehouse]);
 
-  const [joyLoadNote, setJoyLoadNote] = React.useState<{ id: string; number: string; status: string } | null>(null);
   /** Naivas-type delivery note: its route state, from the box at the top. Edit asks what the change is first. */
   const [deliveryState, setDeliveryState] = React.useState<JoyDeliveryNoteDeliveryState | null>(null);
   const [editAskOpen, setEditAskOpen] = React.useState(false);
@@ -2420,6 +2436,14 @@ export default function DocViewPage() {
                 </Link>
               </Button>
             )}
+          {routeOrderNotLoaded && ["APPROVED", "PARTIALLY_FULFILLED"].includes(document?.status ?? "") ? (
+            <Button size="sm" asChild>
+              <Link href={`/warehouse/route-pick-lists?warehouse=${encodeURIComponent(document?.warehouseId ?? "")}`}>
+                <Icons.Truck className="mr-2 h-4 w-4" />
+                Load this route
+              </Link>
+            </Button>
+          ) : null}
           {canWrite && effectiveConvertTargets.length === 1 ? (
             <Button
               size="sm"
@@ -2534,18 +2558,7 @@ export default function DocViewPage() {
               variant="outline"
               size="sm"
               disabled={actionLoading}
-              onClick={async () => {
-                setActionLoading(true);
-                try {
-                  await documentActionApi(type as DocTypeKey, id, "cancel");
-                  await refreshDocument(true);
-                  toast.success("Document cancelled.");
-                } catch (e) {
-                  toast.error((e as Error).message);
-                } finally {
-                  setActionLoading(false);
-                }
-              }}
+              onClick={() => (type === "delivery-note" && joyLoadNote ? setCancelRouteNoteOpen(true) : void cancelThisDocument())}
             >
               <Icons.XCircle className="mr-2 h-4 w-4" />
               Cancel
@@ -4649,6 +4662,16 @@ export default function DocViewPage() {
         variant="destructive"
         onConfirm={() => void reverseThisDocument()}
       />
+      <ConfirmDialog
+        open={cancelRouteNoteOpen}
+        onOpenChange={setCancelRouteNoteOpen}
+        title={`Cancel ${document?.number ?? "this delivery note"}?`}
+        description={`It is on pick list ${joyLoadNote?.number ?? ""}. If its stock already left, the stock goes back to the route and shows under Account for on that pick list. This cannot be undone.`}
+        confirmLabel="Cancel delivery note"
+        cancelLabel="Keep delivery note"
+        variant="destructive"
+        onConfirm={() => void cancelThisDocument()}
+      />
       <OdaflowApprovalConfirmDialog
         open={odaflowApprovalOpen}
         onOpenChange={setOdaflowApprovalOpen}
@@ -4821,7 +4844,7 @@ function DynamicNextStepsPanel({
             : joyLoadNote.status === "OPEN"
               ? `On pick list ${joyLoadNote.number}. Transfer the stock to the route store, then create this order's invoice or delivery note from the route.`
               : joyLoadNote.status === "CONFIRMED"
-                ? `Pick list ${joyLoadNote.number} is confirmed. Create this order's invoice or delivery note from the route.`
+                ? `On pick list ${joyLoadNote.number}. Once its stock is transferred, create this order's invoice or delivery note from the route.`
                 : `On pick list ${joyLoadNote.number}. Finance assigns the short across the orders.`,
           href: routeLoadHref(joyLoadNote.id),
           actionLabel: `Open ${joyLoadNote.number}`,
@@ -4830,7 +4853,7 @@ function DynamicNextStepsPanel({
       } else if (isRouteDispatchMode(document?.salesFlow?.mode)) {
         steps.push({
           icon: <Icons.Truck className="h-4 w-4 text-blue-500" />,
-          text: "Approved. Load this route with the other orders for the same delivery warehouse.",
+          text: "Approved. Load this route first. The delivery note is made from the pick list after its stock is transferred.",
           href: `/warehouse/route-pick-lists?warehouse=${encodeURIComponent(document?.warehouseId ?? "")}`,
           actionLabel: "Load this route",
           variant: "default",
