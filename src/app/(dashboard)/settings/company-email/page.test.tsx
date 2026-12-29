@@ -101,7 +101,7 @@ it("says sending has stopped when Google access has ended", async () => {
   vi.mocked(apiRequest).mockResolvedValue({ ...google, enabled: false, googleReconnect: true });
   render(<Page />);
   await screen.findByText(/Emails are not being sent/);
-  expect(screen.queryByRole("button", { name: "Send me a test email" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Send test" })).toBeNull();
   expect(screen.getByRole("button", { name: "Connect Google again" })).toBeEnabled();
 });
 
@@ -149,4 +149,14 @@ it("keeps the typed password on screen and shows why it was refused", async () =
   fireEvent.click(screen.getByRole("button", { name: "Connect mailbox" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("did not accept");
   expect(screen.getByLabelText("Mailbox password")).toHaveValue("wrong");
+});
+it("sends the test email to the address that is typed", async () => {
+  vi.mocked(apiRequest).mockImplementation(async (path: string, options?: any) => (path.endsWith("/test") ? { sent: true, to: options.body.to } : google));
+  render(<Page />);
+  const send = await screen.findByRole("button", { name: "Send test" });
+  expect(send).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("Send a test email to"), { target: { value: " owner@inbox.example " } });
+  fireEvent.click(send);
+  expect(await screen.findByRole("status")).toHaveTextContent("Test email sent to owner@inbox.example");
+  expect(apiRequest).toHaveBeenCalledWith("/api/settings/company-email/mailbox/test", { method: "POST", body: { to: "owner@inbox.example" } });
 });

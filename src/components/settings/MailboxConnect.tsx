@@ -29,6 +29,7 @@ export function MailboxConnect({ data, onChange }: { data: CompanyEmail; onChang
   const [message, setMessage] = React.useState("");
   const [email, setEmail] = React.useState("");
   const [found, setFound] = React.useState<MailboxLookup | null>(null);
+  const [testTo, setTestTo] = React.useState("");
   const [changing, setChanging] = React.useState(false);
   const [confirmDisconnect, setConfirmDisconnect] = React.useState(false);
 
@@ -68,7 +69,7 @@ export function MailboxConnect({ data, onChange }: { data: CompanyEmail; onChang
     if (refused) return setError("Google was not connected. Choose Connect Google to try again.");
     void run("google", async () => {
       onChange(await post<CompanyEmail>("/google/complete", { code, state }));
-      setMessage("Mailbox connected. Send yourself a test email to check it.");
+      setMessage("Mailbox connected. Send a test email to check it.");
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -84,12 +85,12 @@ export function MailboxConnect({ data, onChange }: { data: CompanyEmail; onChang
     run("connect", async () => {
       onChange(await post<CompanyEmail>("/mailbox/connect", values));
       reset();
-      setMessage("Mailbox connected. Send yourself a test email to check it.");
+      setMessage("Mailbox connected. Send a test email to check it.");
     });
   const test = () =>
     run("test", async () => {
       try {
-        const { to } = await post<{ to: string }>("/mailbox/test");
+        const { to } = await post<{ to: string }>("/mailbox/test", { to: testTo.trim() });
         setMessage(`Test email sent to ${to}. Check that it arrived.`);
       } catch (e) {
         // The server may have found that the connection has ended.
@@ -160,13 +161,25 @@ export function MailboxConnect({ data, onChange }: { data: CompanyEmail; onChang
               </div>
             </div>
             {data.mode === "PASSWORD" && (stopped || changing) ? passwordForm(data.fromEmail) : null}
+            {!stopped ? (
+              <form
+                className="space-y-1.5"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void test();
+                }}
+              >
+                <Label htmlFor="mailbox-test-to">Send a test email to</Label>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <Input id="mailbox-test-to" type="email" inputMode="email" required maxLength={254} placeholder="An inbox you can open" value={testTo} disabled={busy === "test"} onChange={(e) => setTestTo(e.target.value)} />
+                  <Button type="submit" className="shrink-0" disabled={Boolean(busy) || !testTo.trim()}>
+                    {busy === "test" ? <Spinner /> : <Send className="mr-2 h-4 w-4" aria-hidden />}
+                    {busy === "test" ? "Sending…" : "Send test"}
+                  </Button>
+                </div>
+              </form>
+            ) : null}
             <div className="flex flex-wrap gap-2">
-              {!stopped ? (
-                <Button type="button" disabled={Boolean(busy)} onClick={() => void test()}>
-                  {busy === "test" ? <Spinner /> : <Send className="mr-2 h-4 w-4" aria-hidden />}
-                  {busy === "test" ? "Sending…" : "Send me a test email"}
-                </Button>
-              ) : null}
               {data.mode === "GOOGLE" ? googleButton("Connect Google again", stopped ? "default" : "outline") : null}
               {data.mode === "PASSWORD" && !stopped ? (
                 <Button type="button" variant="outline" disabled={Boolean(busy)} onClick={() => setChanging((on) => !on)}>
