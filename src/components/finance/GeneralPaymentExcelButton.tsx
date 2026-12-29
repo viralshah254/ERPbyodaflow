@@ -7,8 +7,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { AsyncSearchableSelect, type AsyncSearchableSelectOption } from "@/components/ui/async-searchable-select";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { fetchGeneralPaymentsApi, suggestExpenseAccountsApi, type GeneralPaymentMethod, type GeneralPaymentRow } from "@/lib/api/payments";
-import { WEEKDAYS, addDays, weekdayOf, type GeneralPaymentLine } from "@/lib/finance/general-payment-batch";
+import { suggestExpenseAccountsApi, type GeneralPaymentMethod, type GeneralPaymentRow } from "@/lib/api/payments";
+import { WEEKDAYS, weekdayOf, type GeneralPaymentLine } from "@/lib/finance/general-payment-batch";
 import {
   linesFromSheet,
   linesOn,
@@ -17,12 +17,12 @@ import {
   sheetKey,
   suggestAccount,
   suggestRoute,
-  weekStart,
   type ExpenseChoices,
   type ExpenseFile,
   type ExpenseSheet,
   type SheetDay,
 } from "@/lib/finance/general-payment-excel";
+import { formatNairobiDate } from "@/lib/format/nairobi-datetime";
 import { formatMoney } from "@/lib/money";
 
 /** `tab` is one the user chose; blank uses the main one. */
@@ -70,7 +70,6 @@ export function GeneralPaymentExcelButton(props: {
   routes: Array<{ id: string; label: string; code: string }>;
   searchRoutes: (query: string) => Promise<AsyncSearchableSelectOption[]>;
   past: GeneralPaymentRow[];
-  rows: GeneralPaymentLine[];
   onAdd: (lines: GeneralPaymentLine[]) => void;
 }) {
   const { accounts, routes, past } = props;
@@ -122,16 +121,8 @@ export function GeneralPaymentExcelButton(props: {
       }
       const known = await loadBooks(read);
       save({ ...saved, file: read, tab: "" });
-      if (open) return;
-      // Fill the whole list straight away. Stop to ask only when an expense has no known account.
-      const main = mainSheet(read)!;
-      if (main.lines.every((line) => suggestAccount(line.description, accounts, past, saved.choices, known))) {
-        await fill(main, "all", props.day, known);
-        return;
-      }
-      setDate(props.day);
-      setDay("all");
-      setOpen(true);
+      // The file already holds every expense: bring in all of it, with nothing to choose first.
+      fill(mainSheet(read)!, "all", props.day, known);
     } catch {
       toast.error("That file could not be read. Choose an Excel or CSV file.");
     } finally {
@@ -154,37 +145,29 @@ export function GeneralPaymentExcelButton(props: {
   const sheetRoutes = distinct(lines.map((line) => line.route));
   const missing = expenses.filter((item) => !accountFor(item.label)).length;
 
-  const fill = async (from: ExpenseSheet, on: SheetDay, paidOn: string, known: Record<string, string>) => {
-    setBusy(true);
-    try {
-      const first = on === "all" ? weekStart(paidOn) : paidOn;
-      const posted = await fetchGeneralPaymentsApi({ dateFrom: first, dateTo: on === "all" ? addDays(first, 6) : paidOn, limit: 500 });
-      const result = linesFromSheet({
-        lines: linesOn(from, on),
-        date: paidOn,
-        day: on,
-        method: props.method,
-        accountFor: (description) => suggestAccount(description, accounts, past, saved.choices, known),
-        // The day in the list names the route, even when it is paid on another date.
-        routeFor: (name, weekday) => suggestRoute(name, on === "all" ? weekday : on, routes, saved.choices),
-        rows: props.rows,
-        posted,
-      });
-      const leftOut = result.alreadyThere ? `${result.alreadyThere} already entered left out.` : undefined;
-      if (!result.lines.length) return void toast.info(leftOut ?? "Nothing to add for that day.");
-      props.onAdd(result.lines);
-      setOpen(false);
-      toast.success(`${result.lines.length} payment${result.lines.length === 1 ? "" : "s"} filled from ${from.name}, ${on === "all" ? "all days" : WEEKDAYS[on]}. Change what is different, then post.`, leftOut ? { description: leftOut } : undefined);
-    } catch (error) {
-      toast.error((error as Error).message || "Could not check what is already posted for that day.");
-    } finally {
-      setBusy(false);
-    }
+  const fill = (from: ExpenseSheet, on: SheetDay, paidOn: string, known: Record<string, string>) => {
+    const filled = linesFromSheet({
+      lines: linesOn(from, on),
+      date: paidOn,
+      day: on,
+      method: props.method,
+      accountFor: (description) => suggestAccount(description, accounts, past, saved.choices, known),
+      // The day in the list names the route, even when it is paid on another date.
+      routeFor: (name, weekday) => suggestRoute(name, on === "all" ? weekday : on, routes, saved.choices),
+    });
+    props.onAdd(filled);
+    setOpen(false);
+    const dates = filled.map((line) => line.date).sort();
+    const span = dates[0] === dates[dates.length - 1] ? formatNairobiDate(dates[0]) : `${formatNairobiDate(dates[0])} to ${formatNairobiDate(dates[dates.length - 1])}`;
+    const gaps = filled.filter((line) => line.error).length;
+    toast.success(`All ${filled.length} payments from ${from.name} are in, ${span}.`, {
+      description: `${gaps ? `${gaps} marked line${gaps === 1 ? " needs" : "s need"} an account or amount. ` : ""}For another week, change the date and upload again.`,
+    });
   };
 
   const add = () => {
     if (!date) return void toast.error("Choose the date of these payments.");
-    if (sheet) void fill(sheet, day, date, books);
+    if (sheet) fill(sheet, day, date, books);
   };
 
   return (
@@ -344,8 +327,8 @@ export function GeneralPaymentExcelButton(props: {
             <p className="text-xs tabular-nums">
               {lines.length} line{lines.length === 1 ? "" : "s"} · <span className="font-semibold">{formatMoney(total, props.currency)}</span>
             </p>
-            <Button type="button" size="sm" disabled={!lines.length || busy} onClick={add}>
-              {busy ? "Adding…" : `Add ${lines.length} line${lines.length === 1 ? "" : "s"}`}
+            <Button type="button" size="sm" disabled={!lines.length} onClick={add}>
+              {`Add ${lines.length} line${lines.length === 1 ? "" : "s"}`}
             </Button>
           </div>
           <div ref={setPortalHost} />

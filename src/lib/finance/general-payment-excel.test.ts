@@ -55,12 +55,12 @@ it("finds the weekday route by name or code and carries a choice to other weekda
   expect([find("CARREFOUR", 2, chosen), find("CARREFOUR", 5, chosen), find("TOWN", 1, chosen)]).toEqual(["c2", "", ""]);
 });
 
-it("adds the lines once", () => {
-  const base = { lines: [{ day: 1, route: "TOWN", payee: "KIBET", description: "PARKING", amount: "1000" }], date: "2026-12-28", day: 1, method: "CASH" as const, accountFor: () => "park", routeFor: () => ({ id: "tm", name: "TOWN MONDAY" }), posted: [] };
-  const first = linesFromSheet({ ...base, rows: [] });
-  expect(first.lines).toMatchObject([{ date: "2026-12-28", payeeName: "KIBET", ledgerAccountId: "park", routeId: "tm", amount: "1000", method: "CASH" }]);
-  expect(linesFromSheet({ ...base, rows: first.lines })).toEqual({ lines: [], alreadyThere: 1 });
-  // The whole list: every line on its own weekday of that week, Sunday last.
-  const week = [1, 3, 0].map((day) => ({ ...base.lines[0]!, day }));
-  expect(linesFromSheet({ ...base, lines: week, date: "2026-12-30", day: "all", rows: [] }).lines.map((row) => row.date)).toEqual(["2026-12-28", "2026-12-30", "2027-01-03"]);
+it("brings in every line, dates each to its own day and marks what is missing", () => {
+  const line = { day: 1, route: "TOWN", payee: "KIBET", description: "PARKING", amount: "1000" };
+  const base = { date: "2026-12-30", method: "CASH" as const, accountFor: (text: string) => (text === "PARKING" ? "park" : ""), routeFor: () => ({ id: "tm", name: "TOWN MONDAY" }) };
+  const rows = linesFromSheet({ ...base, day: "all", lines: [line, line, { ...line, day: 3, description: "NEW THING" }, { ...line, day: 0, amount: "" }] });
+  expect(rows.map((row) => row.date)).toEqual(["2026-12-28", "2026-12-28", "2026-12-30", "2027-01-03"]);
+  expect(rows[0]).toMatchObject({ payeeName: "KIBET", ledgerAccountId: "park", routeId: "tm", amount: "1000", method: "CASH", fromExcel: true });
+  expect(rows.map((row) => row.error)).toEqual([undefined, undefined, "Choose what the payment is for.", "Enter the amount."]);
+  expect(linesFromSheet({ ...base, day: 1, lines: [line] })[0]!.date).toBe("2026-12-30");
 });

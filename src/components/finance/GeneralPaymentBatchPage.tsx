@@ -20,6 +20,7 @@ import { fetchRouteOptions } from "@/lib/api/lookups";
 import { GeneralPaymentExcelButton } from "./GeneralPaymentExcelButton";
 import { fetchBankAccountsApi } from "@/lib/api/treasury-ops";
 import {
+  alreadyPosted,
   blankLine,
   dayToRepeat,
   draftFromOldBatch,
@@ -324,6 +325,12 @@ export function GeneralPaymentBatchPage() {
   const columns = useResizableColumns<ColumnKey>("erp.collect-receipts.columns.general", DEFAULT_COLUMN_WIDTHS);
   const posting = progress != null;
 
+  const loadPast = React.useCallback(() => {
+    fetchGeneralPaymentsApi({ limit: PAST_LIMIT })
+      .then(setPast)
+      .catch(() => undefined);
+  }, []);
+
   const loadSetup = React.useCallback(async () => {
     const [ledger, banks] = await Promise.all([fetchFinanceAccountsApi(), fetchBankAccountsApi()]);
     setAccounts(ledger);
@@ -335,9 +342,7 @@ export function GeneralPaymentBatchPage() {
       .catch((e) => toast.error((e as Error).message || "Failed to load accounts."))
       .finally(() => setSetupLoaded(true));
     // Past payments make suggestions and the day to repeat; entry works without them.
-    fetchGeneralPaymentsApi({ limit: PAST_LIMIT })
-      .then(setPast)
-      .catch(() => setPast([]));
+    loadPast();
     fetchRouteOptions()
       .then(setRoutes)
       .catch(() => setRoutesFailed(true));
@@ -345,7 +350,7 @@ export function GeneralPaymentBatchPage() {
     const onFocus = () => void loadSetup().catch(() => undefined);
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [loadSetup]);
+  }, [loadPast, loadSetup]);
 
   React.useEffect(() => {
     let draft = parseDraft(readJson(draftKey));
@@ -536,6 +541,7 @@ export function GeneralPaymentBatchPage() {
   const touched = rows.filter(lineTouched);
   const total = linesTotal(touched);
   const repeats = confirmOpen ? repeatedLines(rows) : [];
+  const postedBefore = confirmOpen ? alreadyPosted(touched, past) : 0;
   /** An uploaded week includes days still to come. Those can wait in the grid until their day. */
   const today = todayNairobiYmd();
   const due = touched.filter((row) => row.date <= today);
@@ -608,6 +614,8 @@ export function GeneralPaymentBatchPage() {
     }
     clearPosted();
     setProgress(null);
+    // So lines brought in again are recognised as already posted.
+    if (ok) loadPast();
     const failed = lines.length - ok;
     if (failed) {
       toast.error(`${ok} posted, ${failed} did not post. Fix the highlighted lines and post again.`);
@@ -727,8 +735,8 @@ export function GeneralPaymentBatchPage() {
             routes={routes}
             searchRoutes={searchRoutes}
             past={past}
-            rows={rows}
-            onAdd={(lines) => setRows((current) => [...current.filter(lineTouched), ...lines])}
+            // A new upload replaces the last one; lines typed by hand stay.
+            onAdd={(lines) => setRows((current) => [...current.filter((row) => lineTouched(row) && !row.fromExcel), ...lines])}
           />
           <span className="text-[11px] text-muted-foreground">
             {repeatFrom ? "Fills the lines below. Nothing posts until you press Post payments." : "First time? Upload your Excel list and the lines fill in. After that, bring back an earlier day."}
@@ -824,7 +832,13 @@ export function GeneralPaymentBatchPage() {
             ) : null}
             {repeats.length ? (
               <p role="alert" className="text-xs text-amber-700 dark:text-amber-400">
-                {repeats.map((item) => `Line ${item.line} looks the same as line ${item.sameAs}.`).join(" ")} Check it is not entered twice.
+                {repeats.slice(0, 3).map((item) => `Line ${item.line} looks the same as line ${item.sameAs}.`).join(" ")}
+                {repeats.length > 3 ? ` ${repeats.length - 3} more repeat too.` : ""} Check it is not entered twice.
+              </p>
+            ) : null}
+            {postedBefore ? (
+              <p role="alert" className="text-xs font-medium text-destructive">
+                {postedBefore} line{postedBefore === 1 ? " looks" : "s look"} already posted for the same day. Posting again records the money twice.
               </p>
             ) : null}
             <div className="flex flex-wrap justify-end gap-2">

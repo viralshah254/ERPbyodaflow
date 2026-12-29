@@ -155,6 +155,11 @@ describe("general payments grid", () => {
     const file = Object.assign(new File([bytes], "expenses.xls"), { arrayBuffer: async () => bytes });
     await open("petty");
     fireEvent.change(screen.getByLabelText("Excel expense list"), { target: { files: [file] } });
+    // Everything comes in at once, with the unknown account marked.
+    expect(await screen.findByLabelText("Description 2")).toHaveValue("FUEL");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("alert")).toHaveTextContent("Choose what the payment is for.");
+    fireEvent.click(screen.getByRole("button", { name: "Use last Excel" }));
     expect(await screen.findByText("1 to choose")).toBeInTheDocument();
     const dialog = within(screen.getByRole("dialog"));
     expect(dialog.getAllByLabelText("Paid for")[1]).toHaveValue("fuel");
@@ -163,6 +168,9 @@ describe("general payments grid", () => {
     fireEvent.click(dialog.getByRole("button", { name: "Add 2 lines" }));
     expect(await screen.findByLabelText("Description 2")).toHaveValue("FUEL");
     expect(screen.getByLabelText("Paid to 2")).toHaveValue("KIBET");
+    // It replaced the first upload.
+    expect(screen.queryByLabelText("Paid to 3")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(createGeneralPaymentApi).not.toHaveBeenCalled();
     const kept = JSON.parse(window.localStorage.getItem("erp.gp.excel.o1")!);
     expect(kept).toMatchObject({ file: { fileName: "expenses.xls" }, choices: { accounts: { labour: "svc" } } });
@@ -187,6 +195,15 @@ describe("general payments grid", () => {
     expect(screen.getAllByLabelText("Route")[6]).toHaveValue("town");
     // Every day of the list, each on its own date.
     expect(screen.getAllByLabelText(/^Date \d/).map((input) => new Date((input as HTMLInputElement).value).getUTCDay())).toEqual([1, 2, 3, 4, 5, 6, 0]);
+  });
+
+  it("warns before posting a payment that is already posted that day", async () => {
+    const day = new Date(Date.now() + 3 * 3600_000).toISOString().slice(0, 10);
+    vi.mocked(fetchGeneralPaymentsApi).mockResolvedValue([{ id: "1", number: "GP-1", date: day, status: "POSTED", payeeName: "A", ledgerAccountId: "svc", memo: "", amount: 9, currency: "KES" }]);
+    await open("petty");
+    fill(1, "A", "svc", "10");
+    fireEvent.click(screen.getByRole("button", { name: "Post payments" }));
+    expect(await screen.findByText(/1 line looks already posted/)).toBeInTheDocument();
   });
 
   it("posts up to today and keeps later days waiting", async () => {

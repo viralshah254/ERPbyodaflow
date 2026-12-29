@@ -16,6 +16,8 @@ export type GeneralPaymentLine = {
   reference: string;
   description: string;
   amount: string;
+  /** Came from an uploaded list, so a newer upload replaces it. */
+  fromExcel?: boolean;
   error?: string;
   errorTitle?: string;
   /** Where the failure can be fixed, when a screen exists for it. */
@@ -122,6 +124,7 @@ export function parseDraft(value: unknown): GeneralPaymentDraft | null {
       reference: text(row?.reference),
       description: text(row?.description),
       amount: text(row?.amount),
+      ...(row?.fromExcel === true ? { fromExcel: true } : {}),
     }),
   );
   return { bankAccountId: text(draft.bankAccountId), rows };
@@ -244,4 +247,14 @@ export function mainPaidFrom(payments: Array<Pick<GeneralPaymentRow, "bankAccoun
   const counts = new Map<string, number>();
   for (const row of payments) if (row.bankAccountId && row.status !== "CANCELLED") counts.set(row.bankAccountId, (counts.get(row.bankAccountId) ?? 0) + 1);
   return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
+}
+
+/** How many of these lines match a payment already posted for the same day. The amount may differ. */
+export function alreadyPosted(lines: GeneralPaymentLine[], posted: GeneralPaymentRow[]): number {
+  const byDay = new Map<string, Set<string>>();
+  return lines.filter((line) => {
+    const have = byDay.get(line.date) ?? enteredFor(line.date, [], posted);
+    byDay.set(line.date, have);
+    return have.has(purposeKey(line.payeeName, line.ledgerAccountId, line.routeId, line.description));
+  }).length;
 }

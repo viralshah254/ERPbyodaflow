@@ -1,5 +1,5 @@
 import type { GeneralPaymentMethod, GeneralPaymentRow } from "@/lib/api/payments";
-import { DAY_WORD, WEEKDAYS, addDays, blankLine, enteredFor, purposeKey, weekdayOf, type GeneralPaymentLine } from "./general-payment-batch";
+import { DAY_WORD, WEEKDAYS, addDays, blankLine, lineProblem, weekdayOf, type GeneralPaymentLine } from "./general-payment-batch";
 
 /** One payment read from the user's own expense list (Day, Route, Salesman, Description, Credit). */
 export type ExpenseSheetLine = { day: number | null; route: string; payee: string; description: string; amount: string };
@@ -181,7 +181,7 @@ export function suggestRoute(name: string, day: number, routes: RouteOption[], c
   return (short && findRoute(short, day, routes, false)) || (town !== key && findRoute(town, day, routes, false)) || none;
 }
 
-/** Sheet lines as unposted grid lines. Payments already in the grid or posted for that date are left out. */
+/** Every line of the list as an unposted grid line. Nothing is left out; a missing account or amount is marked. */
 export function linesFromSheet(input: {
   lines: ExpenseSheetLine[];
   date: string;
@@ -189,26 +189,22 @@ export function linesFromSheet(input: {
   method: GeneralPaymentMethod;
   accountFor: (description: string) => string;
   routeFor: (route: string, weekday: number) => RouteChoice;
-  rows: GeneralPaymentLine[];
-  posted: GeneralPaymentRow[];
-}): { lines: GeneralPaymentLine[]; alreadyThere: number } {
-  const entered = new Map<string, Set<string>>();
-  const lines: GeneralPaymentLine[] = [];
-  let alreadyThere = 0;
-  for (const line of input.lines) {
-    const ledgerAccountId = input.accountFor(line.description);
+}): GeneralPaymentLine[] {
+  return input.lines.map((line) => {
     const date = lineDate(line, input.day, input.date);
     const route = input.routeFor(line.route, weekdayOf(date));
-    const have = entered.get(date) ?? enteredFor(date, input.rows, input.posted);
-    entered.set(date, have);
-    if (have.has(purposeKey(line.payee, ledgerAccountId, route.id, line.description))) {
-      alreadyThere += 1;
-      continue;
-    }
-    lines.push(
-      blankLine({ date, payeeName: line.payee, ledgerAccountId, routeId: route.id, routeName: route.name, method: input.method, description: line.description, amount: line.amount }),
-    );
-  }
-  return { lines, alreadyThere };
+    const row = blankLine({
+      date,
+      payeeName: line.payee,
+      ledgerAccountId: input.accountFor(line.description),
+      routeId: route.id,
+      routeName: route.name,
+      method: input.method,
+      description: line.description,
+      amount: line.amount,
+      fromExcel: true,
+    });
+    const problem = lineProblem(row);
+    return problem && input.method !== "CHEQUE" ? { ...row, error: problem } : row;
+  });
 }
-
