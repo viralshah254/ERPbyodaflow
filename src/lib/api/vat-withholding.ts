@@ -62,3 +62,80 @@ export function importVatWithholdingApi(file: File): Promise<VatWithholdingImpor
   body.append("file", file);
   return uploadFormData<VatWithholdingImportResult>("/api/tax/vat-withholding/import", body);
 }
+
+/** One KRA certificate as read from the sheet. */
+export type WithholdingRow = {
+  certificateNo: string;
+  withholderPin: string;
+  withholderName: string;
+  invoiceNo: string;
+  /** YYYY-MM-DD */
+  certificateDate: string;
+  amount: number;
+};
+export type WithholdingInvoice = { id: string; number: string; date: string; total: number; open: number; expected: number };
+export type WithholdingMatch = {
+  certificateNo: string;
+  partyId?: string;
+  invoice?: WithholdingInvoice;
+  matchedBy?: "NUMBER" | "AMOUNT";
+  posted: boolean;
+};
+export type WithholdingMatchResult = {
+  matches: WithholdingMatch[];
+  samePin: Record<string, string[]>;
+  customers: Array<{ id: string; name: string; code?: string }>;
+  earlierCredits: Array<{ month: string; customers: number; amount: number }>;
+  postingDate: string;
+};
+export type WithholdingCredit = {
+  id: string;
+  number: string;
+  date: string;
+  postedAt: string;
+  customerId: string;
+  customerName: string;
+  customerCode?: string;
+  certificates: number;
+  amount: number;
+  onAccount: number;
+  status: "POSTED" | "REVERSED";
+  fileName?: string;
+};
+
+/** Finds the customer and invoice for each certificate. Saves nothing. */
+export function matchWithholdingApi(rows: Array<WithholdingRow & { partyId?: string }>, takenInvoiceIds: string[] = []): Promise<WithholdingMatchResult> {
+  return apiRequest<WithholdingMatchResult>("/api/tax/vat-withholding/match", { method: "POST", body: { rows, takenInvoiceIds } });
+}
+
+export async function fetchWithholdingAccountApi(): Promise<{ id?: string; code: string; name: string }> {
+  return (await apiRequest<{ account: { id?: string; code: string; name: string } }>("/api/tax/vat-withholding/account")).account;
+}
+
+export function postWithholdingApi(body: {
+  partyId: string;
+  postingDate: string;
+  accountId?: string;
+  fileName?: string;
+  rows: Array<WithholdingRow & { documentId?: string }>;
+}): Promise<{ posted: number; amount: number; applied: number; skipped: string[] }> {
+  return apiRequest("/api/tax/vat-withholding/credits", { method: "POST", body });
+}
+
+export function fetchWithholdingCreditsApi(params: { limit: number; offset: number; search?: string }): Promise<{ items: WithholdingCredit[]; hasMore: boolean }> {
+  const query = new URLSearchParams({ limit: String(params.limit), offset: String(params.offset) });
+  if (params.search) query.set("search", params.search);
+  return apiRequest("/api/tax/vat-withholding/credits", { params: query });
+}
+
+export function reverseWithholdingApi(id: string): Promise<{ ok: true }> {
+  return apiRequest(`/api/tax/vat-withholding/credits/${encodeURIComponent(id)}/reverse`, { method: "POST", body: {} });
+}
+
+/** Open invoices of one customer, for choosing the one a certificate belongs to. */
+export async function searchWithholdingInvoicesApi(partyId: string, search: string): Promise<WithholdingInvoice[]> {
+  const params = new URLSearchParams({ partyId, limit: "50", offset: "0" });
+  if (search.trim()) params.set("search", search.trim());
+  const payload = await apiRequest<{ items: Array<{ id: string; number?: string; date?: string; total: number; outstanding: number }> }>("/api/ar/open-invoices", { params });
+  return (payload.items ?? []).map((item) => ({ id: item.id, number: item.number ?? "—", date: String(item.date ?? "").slice(0, 10), total: item.total, open: item.outstanding, expected: 0 }));
+}

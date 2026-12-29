@@ -239,7 +239,7 @@ export function applySidebarLayout(
 }
 
 /** Money-moving screens that read as one group: receipts in, supplier payments out, general payments out. */
-const FINANCE_PAYMENT_KEYS = ["ar-payments", "ap-payments", "ap-general-payments"];
+const FINANCE_PAYMENT_KEYS = ["ar-payments", "ar-withholding", "ap-payments", "ap-general-payments"];
 
 /**
  * Keeps `keys` next to each other in that order, even when a saved layout predates one of them

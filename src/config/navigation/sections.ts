@@ -595,6 +595,7 @@ export const NAV_SECTIONS_CONFIG: NavSectionConfig[] = [
       { key: "ap-statements", label: "Supplier statements", href: "/ap/statements", icon: "FileText", moduleKey: "finance", requiresPermissions: ["finance.ap.read"] },
       { key: "ap-bills", label: "AP Bills", href: "/ap/bills", icon: "Receipt", moduleKey: "finance", requiresPermissions: ["finance.ap.read"] },
       { key: "ar-payments", label: "AR Payments", href: "/ar/payments", icon: "CreditCard", moduleKey: "finance", requiresPermissions: ["finance.ar.read"] },
+      { key: "ar-withholding", label: "KRA Withholding", href: "/ar/withholding", icon: "Percent", moduleKey: "finance", requiresPermissions: ["finance.ar.read"] },
       { key: "ap-payments", label: "AP Payments", href: "/ap/payments", icon: "CreditCard", moduleKey: "finance", requiresPermissions: ["finance.ap.read"] },
       { key: "ap-general-payments", label: "General Payments", href: "/ap/general-payments", icon: "Wallet", moduleKey: "finance", requiresPermissions: ["finance.ap.read"] },
       { key: "ap-three-way-match", label: "3-way match", href: "/ap/three-way-match", icon: "GitCompare", moduleKey: "finance", requiresPermissions: ["finance.ap.read"] },

@@ -315,6 +315,18 @@
     "hints": []
   },
   {
+    "route": "/ar/withholding",
+    "title": "KRA withholding",
+    "description": "Upload KRA VAT withholding certificates, choose the customer and invoice for each, and post them to customer accounts.",
+    "sections": [],
+    "fields": [
+      "Customer",
+      "Our invoice",
+      "Posting date"
+    ],
+    "hints": []
+  },
+  {
     "route": "/ar/payments",
     "title": "AR Payments",
     "description": "Receive payments and allocate to invoices",

@@ -102,6 +102,7 @@ export const ROUTE_REGISTRY: RouteInfo[] = [
   { path: "/ar/statements", module: "finance", description: "Customer statements", inNav: true },
   { path: "/ar/aging", module: "finance", description: "AR aging", inNav: true },
   { path: "/ar/payments", module: "finance", description: "AR Payments", inNav: true },
+  { path: "/ar/withholding", module: "finance", description: "KRA withholding certificates", inNav: true },
   { path: "/ar/receipts", module: "finance", description: "Collect receipts AR", inNav: true },
   { path: "/ar/receipts/allocate", module: "finance", description: "Allocate AR receipt batch", inNav: false },
 

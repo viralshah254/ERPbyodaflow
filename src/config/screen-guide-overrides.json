@@ -65,6 +65,24 @@
       { "selector": "[data-tutorial-hint=general-payment-post]", "hint": "Post payments asks you to confirm, then records each line as its own general payment. The tour does not press it." }
     ]
   },
+  "/ar/withholding": {
+    "title": "KRA withholding",
+    "summary": "Record the VAT customers kept back and paid to KRA, so their invoices go down by that amount. Nothing is posted until you press Post withholding.",
+    "tasks": [
+      "Press Upload Excel and choose the sheet of certificates from iTax. Customers are found by KRA PIN and invoice number.",
+      "Open Choose customer and pick the customer on each line. When several customers share one PIN, the ones with that PIN come first.",
+      "Check the lines under Same amount, check. Their invoice was found by the amount only. A line with no invoice stays on the customer's account.",
+      "Check the posting date and the account, press Post withholding, then confirm.",
+      "Posted lists every posting. Undo puts the invoices back and frees the certificates."
+    ],
+    "hints": [
+      { "selector": "[data-tutorial-hint=withholding-upload]", "hint": "Choose the Excel sheet with the certificates from iTax. Uploading only fills the screen." },
+      { "selector": "[data-tutorial-hint=withholding-settings]", "hint": "The posting date and the ledger account that holds the VAT withheld by customers, until you claim it from KRA." },
+      { "selector": "[data-tutorial-hint=withholding-filters]", "hint": "Show only the lines that need you, such as those without a customer." },
+      { "selector": "[data-tutorial-hint=withholding-lines]", "hint": "Change the customer or the invoice on any line. Changing the customer looks for the invoice again." },
+      { "selector": "[data-tutorial-hint=withholding-post]", "hint": "Asks you to confirm, then credits each customer. The tour does not press it." }
+    ]
+  },
   "/inventory/stock-corrections": {
     "title": "Stock correction",
     "summary": "Record breakage, spoilage, loss or a count difference in one store when what is on the shelf no longer matches the system.",

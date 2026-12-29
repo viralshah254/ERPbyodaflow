@@ -1366,6 +1366,15 @@ export const ITEM_GUIDES: Partial<
       "AR Payments lists receipts and payments applied to receivables. Create a receipt to record customer payment.",
     guideSteps: ["Create a receipt and select customer and invoices.", "Post to update AR and bank."],
   },
+  "ar-withholding": {
+    guideSummary:
+      "KRA Withholding records the VAT your customers kept back and paid to KRA. Posting it takes that amount off their invoices, so the balance matches the cash they still owe.",
+    guideSteps: [
+      "Press Upload Excel and choose the certificates sheet from iTax.",
+      "Check the customer and invoice on each line. Choose the customer where it is missing.",
+      "Press Post withholding. Posted lists what was posted, and can undo it.",
+    ],
+  },
   "finance-ap": {
     guideSummary:
       "Accounts Payable shows supplier balances and open bills. Pay bills via payment runs and track ageing.",
