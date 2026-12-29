@@ -65,6 +65,18 @@
       { "selector": "[data-tutorial-hint=general-payment-post]", "hint": "Post payments asks you to confirm, then records each line as its own general payment. The tour does not press it." }
     ]
   },
+  "/ar/automatic-emails": {
+    "title": "Automatic emails",
+    "summary": "Email customers their statements on a schedule, and their invoices as soon as KRA has signed them. Nobody is picked until you tick them.",
+    "tasks": [
+      "Connect your company mailbox in Settings, Company email. These emails go from your own address.",
+      "Choose Statements or Signed invoices, then tick the customers. Only customers with an email address are listed.",
+      "Press Settings to choose the dates and time, the CC, and the subject and message. The standard text is used until you change it.",
+      "Press the settings button on a customer's row to give them their own schedule or CC.",
+      "Turn sending on. Sent emails shows each one. Not sent and Check need a look: read the reason, then press Send again."
+    ],
+    "hints": []
+  },
   "/ar/withholding": {
     "title": "KRA withholding",
     "summary": "Record the VAT customers kept back and paid to KRA, so their invoices go down by that amount. Nothing is posted until you press Post withholding.",

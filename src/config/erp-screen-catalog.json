@@ -315,6 +315,19 @@
     "hints": []
   },
   {
+    "route": "/ar/automatic-emails",
+    "title": "Automatic emails",
+    "description": "Statements on a schedule and invoices once KRA has signed them, sent to the customers you pick.",
+    "sections": [],
+    "fields": [
+      "Starting on",
+      "Time",
+      "Subject",
+      "Message"
+    ],
+    "hints": []
+  },
+  {
     "route": "/ar/withholding",
     "title": "KRA withholding",
     "description": "Upload KRA VAT withholding certificates, choose the customer and invoice for each, and post them to customer accounts.",

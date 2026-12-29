@@ -13,6 +13,7 @@ import type { PartyLookupOption } from "@/lib/api/parties";
 import type { PartyStatementKind } from "@/lib/api/party-statements";
 import { PartyStatementPanel } from "@/components/finance/PartyStatementPanel";
 import * as Icons from "lucide-react";
+import { useOrgContextStore } from "@/stores/orgContextStore";
 
 export function PartyStatementView(props: {
   kind: PartyStatementKind;
@@ -33,6 +34,7 @@ export function PartyStatementView(props: {
     if (props.partyId) setPartyId(props.partyId);
   }, [props.partyId]);
 
+  const automaticEmails = useOrgContextStore((s) => s.featureFlags.automaticEmails === true);
   const title = props.kind === "customer" ? "Customer statements" : "Supplier statements";
   const entity = props.kind === "customer" ? "customer" : "supplier";
   const listHref = props.kind === "customer" ? "/ar/customers" : "/ap/suppliers";
@@ -47,6 +49,14 @@ export function PartyStatementView(props: {
         showCommandHint
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            {props.kind === "customer" && automaticEmails ? (
+              <Button variant="outline" asChild>
+                <Link href="/ar/automatic-emails">
+                  <Icons.MailCheck className="mr-2 h-4 w-4" />
+                  Automatic emails
+                </Link>
+              </Button>
+            ) : null}
             {partyId ? (
               <Button variant="outline" asChild>
                 <Link

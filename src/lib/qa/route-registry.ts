@@ -100,6 +100,7 @@ export const ROUTE_REGISTRY: RouteInfo[] = [
   { path: "/sales/customers", module: "sales", description: "Customers list + create", inNav: true },
   { path: "/ar/customers", module: "finance", description: "Customer credit", inNav: true },
   { path: "/ar/statements", module: "finance", description: "Customer statements", inNav: true },
+  { path: "/ar/automatic-emails", module: "finance", description: "Automatic customer emails", inNav: true },
   { path: "/ar/aging", module: "finance", description: "AR aging", inNav: true },
   { path: "/ar/payments", module: "finance", description: "AR Payments", inNav: true },
   { path: "/ar/withholding", module: "finance", description: "KRA withholding certificates", inNav: true },

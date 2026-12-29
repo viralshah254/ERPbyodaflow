@@ -589,6 +589,7 @@ export const NAV_SECTIONS_CONFIG: NavSectionConfig[] = [
       { key: "finance-ar", label: "Accounts Receivable (AR)", href: "/finance/ar", icon: "ArrowDownCircle", moduleKey: "finance", requiresPermissions: ["finance.ar.read"] },
       { key: "ar-customers", label: "Customer credit", href: "/ar/customers", icon: "CreditCard", moduleKey: "finance", requiresPermissions: ["finance.ar.read"] },
       { key: "ar-statements", label: "Customer statements", href: "/ar/statements", icon: "FileText", moduleKey: "finance", requiresPermissions: ["finance.ar.read"] },
+      { key: "ar-automatic-emails", label: "Automatic emails", href: "/ar/automatic-emails", icon: "MailCheck", moduleKey: "finance", requiresFlags: ["automaticEmails"], requiresPermissions: ["finance.ar.read"] },
       { key: "ar-receipts", label: "Collect receipts AR", href: "/ar/receipts", icon: "Receipt", moduleKey: "finance", requiresPermissions: ["finance.ar.read"] },
       { key: "finance-ap", label: "Accounts Payable (AP)", href: "/finance/ap", icon: "ArrowUpCircle", moduleKey: "finance", requiresPermissions: ["finance.ap.read"] },
       { key: "ap-suppliers", label: "AP Suppliers", href: "/ap/suppliers", icon: "Building2", moduleKey: "finance", requiresPermissions: ["finance.ap.read"] },

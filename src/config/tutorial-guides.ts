@@ -1366,6 +1366,15 @@ export const ITEM_GUIDES: Partial<
       "AR Payments lists receipts and payments applied to receivables. Create a receipt to record customer payment.",
     guideSteps: ["Create a receipt and select customer and invoices.", "Post to update AR and bank."],
   },
+  "ar-automatic-emails": {
+    guideSummary:
+      "Automatic emails sends customer statements on a schedule, and invoices as soon as KRA has signed them. Only the customers you pick get them.",
+    guideSteps: [
+      "Open Statements or Signed invoices and tick the customers.",
+      "Press Settings to choose the dates, CC, subject and message.",
+      "Turn sending on. Sent emails shows what went out and what needs a look.",
+    ],
+  },
   "ar-withholding": {
     guideSummary:
       "KRA Withholding records the VAT your customers kept back and paid to KRA. Posting it takes that amount off their invoices, so the balance matches the cash they still owe.",

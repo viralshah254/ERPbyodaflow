@@ -30,6 +30,7 @@ const KEYWORD_HINTS: Record<string, string[]> = {
   "/treasury/payment-runs": ["pay run", "ap"],
   "/treasury/collections": ["ar", "receipts"],
   "/ar/receipts": ["cheque", "check", "cashbook", "collection", "deposit", "payment"],
+  "/ar/automatic-emails": ["email", "schedule", "statement", "send invoices", "mail", "automatic"],
   "/ar/withholding": ["kra", "withholding", "wht", "vat", "itax", "certificate", "2%"],
   "/ap/general-payments": ["petty cash", "expense", "expenses", "service", "contractor", "fuel", "repairs", "voucher", "money out"],
   "/finance/bank-recon": ["reconcile", "statement"],

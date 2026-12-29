@@ -63,7 +63,9 @@ export type FeatureFlagKey =
   /** Email templates per document type, several To/CC addresses when sending (Top Food). */
   | "emailTemplates"
   /** Pick & pack: rejected scans stay listed in red above Confirm until cleared (Top Food). */
-  | "packWrongScanList";
+  | "packWrongScanList"
+  /** Statements on a schedule and signed invoices, emailed to picked customers from the company mailbox. */
+  | "automaticEmails";
 
 export type NavSectionKey =
   | "core"
