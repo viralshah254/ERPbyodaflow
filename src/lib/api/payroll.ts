@@ -70,6 +70,7 @@ type BackendPayRunLine = {
 type BackendPayRun = {
   id: string;
   payrollOrigin?: "ERP"; createdBy?: string; approvedBy?: string; disbursementStatus?: "READY";
+  hrSignature?: string; hrSignedAt?: string;
   hrSource?: unknown;
   branchId?: string;
   number: string;
@@ -172,6 +173,7 @@ function mapPayRun(item: BackendPayRun): PayRun {
     id: item.id,
     number: item.number,
     payrollOrigin: item.payrollOrigin, createdBy: item.createdBy, approvedBy: item.approvedBy, disbursementStatus: item.disbursementStatus,
+    hrSignature: item.hrSignature, hrSignedAt: item.hrSignedAt,
     month: monthFromDate(item.periodStart),
     branch: item.branchId,
     currency: item.currency ?? "KES",

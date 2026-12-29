@@ -164,6 +164,9 @@ export default function PayRunDetailPage() {
     );
   }
 
+  // Runs from HR need HR's signature before approval and posting (the API enforces both).
+  const needsHrSignature = run.payrollOrigin !== "ERP" && !run.hrSignature?.trim();
+
   return (
     <PageShell>
       <PageHeader
@@ -180,12 +183,12 @@ export default function PayRunDetailPage() {
           <div className="flex gap-2">
             <ExplainThis prompt="Explain pay run approval and bank file generation." label="Explain" />
             {(run.status === "DRAFT" || run.status === "SUBMITTED") && permissions.includes("finance.approve") && user?.userId !== run.createdBy && (
-              <Button size="sm" disabled={approving} onClick={handleApprove}>
+              <Button size="sm" disabled={approving || needsHrSignature} title={needsHrSignature ? "HR must sign this pay run first" : undefined} onClick={handleApprove}>
                 Approve
               </Button>
             )}
             {run.payrollOrigin === "ERP" && run.status === "APPROVED" && run.disbursementStatus !== "READY" && permissions.includes("finance.write") && <Button size="sm" onClick={async () => { try { await releaseErpPayrollApi(id); await refreshRun(); toast.success("Payroll sent to disbursement. Bank settlement is tracked separately."); } catch (error) { toast.error(error instanceof Error ? error.message : "Submission failed"); } }}>Send to disburse</Button>}
-            <Button variant="outline" size="sm" onClick={handlePostJournal} disabled={run.status !== "APPROVED" || run.payrollOrigin === "ERP" && run.disbursementStatus !== "READY" || !permissions.includes("finance.post_journal")}>
+            <Button variant="outline" size="sm" onClick={handlePostJournal} disabled={run.status !== "APPROVED" || needsHrSignature || run.payrollOrigin === "ERP" && run.disbursementStatus !== "READY" || !permissions.includes("finance.post_journal")}>
               <Icons.FileEdit className="mr-2 h-4 w-4" />
               Post payroll journal
             </Button>
@@ -226,7 +229,9 @@ export default function PayRunDetailPage() {
             <p><span className="text-muted-foreground">Total gross:</span> {formatMoney(run.totalGross, run.currency)}</p>
             <p><span className="text-muted-foreground">Total deductions:</span> {formatMoney(run.totalDeductions ?? run.totalGross - run.totalNet, run.currency)}</p>
             <p><span className="text-muted-foreground">Total net:</span> {formatMoney(run.totalNet, run.currency)}</p>
-            {run.payrollOrigin === "ERP" ? <p className="text-sm text-muted-foreground">{run.disbursementStatus === "READY" ? "Sent to disbursement. This does not confirm bank settlement." : "ERP-only payroll uses independent ERP approval; no HR signature is required."}</p> : <form
+            {run.payrollOrigin === "ERP" ? <p className="text-sm text-muted-foreground">{run.disbursementStatus === "READY" ? "Sent to disbursement. This does not confirm bank settlement." : "ERP-only payroll uses independent ERP approval; no HR signature is required."}</p> : !needsHrSignature ? (
+              <p><span className="text-muted-foreground">HR signature:</span> Signed by {run.hrSignature}{run.hrSignedAt ? ` on ${new Date(run.hrSignedAt).toLocaleString("en-KE", { dateStyle: "medium", timeStyle: "short" })}` : ""}</p>
+            ) : <form
               className="flex flex-wrap items-end gap-3 pt-2"
               onSubmit={async (event) => {
                 event.preventDefault();
@@ -239,6 +244,7 @@ export default function PayRunDetailPage() {
                     deductions,
                   });
                   setSignature("");
+                  await refreshRun();
                   toast.success("HR signature recorded against the run totals.");
                 } catch (error) {
                   toast.error(error instanceof Error ? error.message : "Could not record the HR signature.");
@@ -250,6 +256,11 @@ export default function PayRunDetailPage() {
                 <Input id="hr-signature" value={signature} onChange={(event) => setSignature(event.target.value)} required />
               </div>
               <Button type="submit" variant="outline">Sign pay run</Button>
+              <p className="basis-full text-xs text-muted-foreground">
+                {run.status === "APPROVED"
+                  ? "Approved without an HR signature. HR must sign before the journal can be posted."
+                  : "HR must check the totals and sign before this pay run can be approved."}
+              </p>
             </form>}
           </CardContent>
         </Card>

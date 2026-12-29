@@ -115,6 +115,9 @@ export interface PayRun {
   payrollOrigin?: "ERP";
   createdBy?: string;
   disbursementStatus?: "READY";
+  /** HR sign-off on the run totals. Runs from HR need it before approval. */
+  hrSignature?: string;
+  hrSignedAt?: string;
   approvedBy?: string;
   number: string;
   month: string;
