@@ -1368,9 +1368,9 @@ export const ITEM_GUIDES: Partial<
   },
   "ar-automatic-emails": {
     guideSummary:
-      "Automatic emails sends customer statements on a schedule, and invoices as soon as KRA has signed them. Only the customers you pick get them.",
+      "Automatic emails sends customer statements on a schedule, invoices as soon as KRA has signed them, and the signed credit notes once a month. Statements and invoices go only to customers you pick. Credit notes go to every customer with a KRA PIN and an email address, unless you untick them.",
     guideSteps: [
-      "Open Statements or Signed invoices and tick the customers.",
+      "Open Statements or Signed invoices and tick the customers. Under Credit notes, untick the ones who should not get them.",
       "Press Settings to choose the dates, CC, subject and message.",
       "Turn sending on. Sent emails shows what went out and what needs a look.",
     ],

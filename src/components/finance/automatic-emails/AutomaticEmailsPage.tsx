@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { AlertTriangle, CalendarClock, FileCheck2, Loader2, Mail, Pencil, Type, Users } from "lucide-react";
+import { AlertTriangle, CalendarClock, FileCheck2, FileMinus2, Loader2, Mail, Pencil, Type, Users } from "lucide-react";
 import { toast } from "sonner";
 import { PageHeader } from "@/components/layout/page-header";
 import { LIST_PAGE_BODY_PAGINATED_CLASS, LIST_PAGE_SHELL_CLASS, PageShell } from "@/components/layout/page-shell";
@@ -10,17 +10,19 @@ import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Switch } from "@/components/ui/switch";
 import { continueAutoEmails, fetchAutoEmails, setAutoEmailEnabled, type AutoEmailKind, type AutoEmailView } from "@/lib/api/automatic-emails";
-import { cadenceLabel, nextSendTimes, sendClock, sendMoment } from "@/lib/finance/statement-cadence";
+import { cadenceLabel, dayOfMonthLabel, nextSendTimes, sendClock, sendMoment } from "@/lib/finance/statement-cadence";
 import { useCanWriteFinance } from "@/lib/rbac/use-write-guard";
 import { cn } from "@/lib/utils";
 import { useOrgContextStore } from "@/stores/orgContextStore";
 import { CustomerList } from "./CustomerList";
 import { HistoryList } from "./HistoryList";
+import { KINDS, sectionOf } from "./kinds";
 import { SettingsSheet } from "./SettingsSheet";
 
-const TABS: Array<{ kind: AutoEmailKind; label: string; Icon: typeof Mail }> = [
-  { kind: "STATEMENT", label: "Statements", Icon: CalendarClock },
-  { kind: "INVOICE", label: "Signed invoices", Icon: FileCheck2 },
+const TABS: Array<{ kind: AutoEmailKind; Icon: typeof Mail }> = [
+  { kind: "STATEMENT", Icon: CalendarClock },
+  { kind: "INVOICE", Icon: FileCheck2 },
+  { kind: "CREDIT_NOTE", Icon: FileMinus2 },
 ];
 const n = (value: number) => value.toLocaleString("en-KE");
 const customers = (count: number) => `${n(count)} customer${count === 1 ? "" : "s"}`;
@@ -75,7 +77,9 @@ export function AutomaticEmailsPage({ kind, onKindChange }: { kind: AutoEmailKin
   }, [enabledForOrg, refresh]);
 
   const statement = kind === "STATEMENT";
-  const section = view && (statement ? view.statements : view.invoices);
+  const notes = kind === "CREDIT_NOTE";
+  const { many } = KINDS[kind];
+  const section = view && sectionOf(view, kind);
   const turn = async (enabled: boolean) => {
     setSwitching(true);
     try {
@@ -87,14 +91,18 @@ export function AutomaticEmailsPage({ kind, onKindChange }: { kind: AutoEmailKin
       setSwitching(false);
     }
   };
-  const canTurnOn = Boolean(view?.mailbox.ready && section?.picked);
+  const canTurnOn = Boolean(view?.mailbox.ready && (notes || section?.picked));
   const first = view ? nextSendTimes(view.statements.cadence, 1)[0] : undefined;
 
   const summary = () => {
     if (!view || !section) return "";
+    if (notes && view.mailbox.ready && !section.waiting) {
+      const who = section.picked ? customers(section.picked) : "nobody yet: no customer with a KRA PIN has an email address";
+      return section.enabled ? `Next: ${sendMoment(view.creditNotes.nextAt)}, to ${who}.` : `Turn it on to send each customer their month's credit notes. Ready for ${who}.`;
+    }
     if (!section.enabled) return !view.mailbox.ready ? "Connect your company mailbox to start." : section.picked ? `Ready for ${customers(section.picked)}. Turn it on to start.` : "Pick the customers below, then turn it on.";
     if (section.waiting) return `${n(section.waiting)} waiting to go${view.waitingFor === "DAY" ? ". Today's limit is reached; the rest go as it frees up" : ""}.`;
-    if (!statement) return `Invoices go to ${customers(section.picked)} as soon as KRA signs them.`;
+    if (kind === "INVOICE") return `Invoices go to ${customers(section.picked)} as soon as KRA signs them.`;
     return view.statements.next ? `Next: ${sendMoment(view.statements.next.at)}, to ${customers(view.statements.next.count)}.` : "Nobody is picked.";
   };
 
@@ -102,7 +110,7 @@ export function AutomaticEmailsPage({ kind, onKindChange }: { kind: AutoEmailKin
     <PageShell className={LIST_PAGE_SHELL_CLASS}>
       <PageHeader
         title="Automatic emails"
-        description="Statements on a schedule and invoices once KRA has signed them, sent to the customers you pick."
+        description="Statements on a schedule, invoices once KRA has signed them, and the month's signed credit notes."
         breadcrumbs={[{ label: "Finance", href: "/finance" }, { label: "Automatic emails" }]}
         sticky
       />
@@ -113,8 +121,8 @@ export function AutomaticEmailsPage({ kind, onKindChange }: { kind: AutoEmailKin
         {view && section ? (
           <>
             <div role="tablist" aria-label="Kind of email" className="flex shrink-0 gap-1 border-b">
-              {TABS.map(({ kind: id, label, Icon }) => {
-                const on = (id === "STATEMENT" ? view.statements : view.invoices).enabled;
+              {TABS.map(({ kind: id, Icon }) => {
+                const on = sectionOf(view, id).enabled;
                 return (
                   <button
                     key={id}
@@ -125,7 +133,7 @@ export function AutomaticEmailsPage({ kind, onKindChange }: { kind: AutoEmailKin
                     className={cn("-mb-px flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium", kind === id ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}
                   >
                     <Icon className="h-4 w-4" aria-hidden />
-                    {label}
+                    {KINDS[id].label}
                     <span className={cn("rounded-full px-1.5 py-0.5 text-[10px]", on ? "bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300" : "bg-muted text-muted-foreground")}>{on ? "On" : "Off"}</span>
                   </button>
                 );
@@ -151,7 +159,7 @@ export function AutomaticEmailsPage({ kind, onKindChange }: { kind: AutoEmailKin
 
             <section className="shrink-0 overflow-hidden rounded-xl border bg-card shadow-sm">
               <div className="flex flex-wrap items-center gap-4 px-4 py-4">
-                <Switch aria-label={statement ? "Send statements" : "Send signed invoices"} checked={section.enabled} disabled={!canEdit || switching || (!section.enabled && !canTurnOn)} onCheckedChange={(on) => (on ? setConfirmOn(true) : void turn(false))} />
+                <Switch aria-label={`Send ${many}`} checked={section.enabled} disabled={!canEdit || switching || (!section.enabled && !canTurnOn)} onCheckedChange={(on) => (on ? setConfirmOn(true) : void turn(false))} />
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold">{section.enabled ? "Sending is on" : "Sending is off"}{switching ? <Loader2 className="ml-2 inline h-3.5 w-3.5 animate-spin" aria-hidden /> : null}</p>
                   <p className="text-sm text-muted-foreground">{summary()}</p>
@@ -166,6 +174,8 @@ export function AutomaticEmailsPage({ kind, onKindChange }: { kind: AutoEmailKin
               <div className="grid border-t bg-muted/20 sm:grid-cols-2 sm:divide-x lg:grid-cols-4">
                 {statement ? (
                   <Fact Icon={CalendarClock} label="When">{cadenceLabel(view.statements.cadence)}, {sendClock(`2027-01-01T${view.statements.cadence.time}:00+03:00`)}</Fact>
+                ) : notes ? (
+                  <Fact Icon={CalendarClock} label="When">{dayOfMonthLabel(view.creditNotes.day)}, {sendClock(`2027-01-01T${view.creditNotes.time}:00+03:00`)}</Fact>
                 ) : (
                   <Fact Icon={CalendarClock} label="When">Right after signing</Fact>
                 )}
@@ -194,11 +204,13 @@ export function AutomaticEmailsPage({ kind, onKindChange }: { kind: AutoEmailKin
             <ConfirmDialog
               open={confirmOn}
               onOpenChange={setConfirmOn}
-              title={statement ? "Turn on statements?" : "Turn on signed invoices?"}
+              title={`Turn on ${many}?`}
               description={
                 statement
                   ? `${customers(section.picked)} will get statements from ${view.mailbox.email}. The first go out on ${view.statements.next ? sendMoment(view.statements.next.at) : first ? sendMoment(first) : "the next date"}.`
-                  : `${customers(section.picked)} will get each invoice from ${view.mailbox.email} as soon as it is signed. Invoices signed before now are not sent.`
+                  : notes
+                    ? `Every customer with a KRA PIN and an email address (${n(section.picked)} now) will get their signed credit notes from ${view.mailbox.email} once a month. The first go out on ${sendMoment(view.creditNotes.nextAt)}.`
+                    : `${customers(section.picked)} will get each invoice from ${view.mailbox.email} as soon as it is signed. Invoices signed before now are not sent.`
               }
               confirmLabel="Turn on"
               onConfirm={() => void turn(true)}

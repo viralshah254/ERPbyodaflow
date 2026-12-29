@@ -3,14 +3,15 @@
 import * as React from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { AutomaticEmailsPage } from "@/components/finance/automatic-emails/AutomaticEmailsPage";
+import { kindForTab, KINDS } from "@/components/finance/automatic-emails/kinds";
 
 function AutomaticEmails() {
   const router = useRouter();
-  const kind = useSearchParams().get("tab") === "invoices" ? "INVOICE" : "STATEMENT";
+  const kind = kindForTab(useSearchParams().get("tab"));
   return (
     <AutomaticEmailsPage
       kind={kind}
-      onKindChange={(next) => router.replace(`/ar/automatic-emails?tab=${next === "INVOICE" ? "invoices" : "statements"}`, { scroll: false })}
+      onKindChange={(next) => router.replace(`/ar/automatic-emails?tab=${KINDS[next].tab}`, { scroll: false })}
     />
   );
 }

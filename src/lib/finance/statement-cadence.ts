@@ -49,3 +49,13 @@ export const sendDay = (value: Date | string) => part(value, { weekday: "short",
 /** "8:00 am" */
 export const sendClock = (value: Date | string) => part(value, { hour: "numeric", minute: "2-digit", hour12: true });
 export const sendMoment = (value: Date | string) => `${sendDay(value)}, ${sendClock(value)}`;
+
+/** The last day of the month, whichever it is. */
+export const LAST_DAY = 31;
+/** The monthly credit note email as a schedule. */
+export const monthlyCadence = (day: number, time: string): StatementCadence => ({ unit: "MONTH", every: 1, startDate: `2026-01-${pad(day)}`, time });
+export function dayOfMonthLabel(day: number): string {
+  if (day === LAST_DAY) return "Last day of the month";
+  const ending = day > 3 && day < 21 ? "th" : ["th", "st", "nd", "rd"][day % 10] ?? "th";
+  return `${day}${ending} of the month`;
+}

@@ -122,7 +122,7 @@ describe("automatic email search", () => {
         .filter((item) => scoreNavItem(item, query.split(" ")) > 0 && isStrongPageMatch(item, query))
         .map((item) => item.href.split("tab=")[1]);
     for (const query of ["email", "emails", "email setup", "set up email", "email configuration", "automatic emails", "send emails to customers"]) {
-      expect(best(query), query).toEqual(["statements", "invoices"]);
+      expect(best(query), query).toEqual(["statements", "invoices", "credit-notes"]);
     }
     for (const query of ["statement email", "send statements", "schedule statements", "customer statement"]) {
       expect(best(query), query).toEqual(["statements"]);
@@ -130,7 +130,10 @@ describe("automatic email search", () => {
     for (const query of ["invoice email", "send invoice", "sending invoices", "signed invoices", "email signed invoice"]) {
       expect(best(query), query).toEqual(["invoices"]);
     }
-    for (const query of ["settings", "customers", "send", "create invoice"]) expect(best(query), query).toEqual([]);
+    for (const query of ["credit note emails", "send credit notes", "monthly credit notes"]) {
+      expect(best(query), query).toEqual(["credit-notes"]);
+    }
+    for (const query of ["settings", "customers", "send", "create invoice", "create credit note"]) expect(best(query), query).toEqual([]);
   });
 
   it("finds Company email for mailbox and email setup", async () => {

@@ -41,7 +41,7 @@ export function CustomerSheet({ kind, customer, companyCadence, onSaved, onClose
           {own ? <CadenceFields value={cadence} onChange={setCadence} idPrefix="customer" /> : null}
         </Section>
       ) : null}
-      <Section title="CC" hint="Copied on this customer's statements and invoices, as well as your company CC.">
+      <Section title="CC" hint="Copied on all of this customer's automatic emails, as well as your company CC.">
         <Input aria-label="CC" value={cc} onChange={(e) => setCc(e.target.value)} placeholder="manager@customer.com" />
       </Section>
     </SheetFrame>

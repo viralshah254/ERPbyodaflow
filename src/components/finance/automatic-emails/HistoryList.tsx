@@ -41,7 +41,7 @@ export function HistoryList({ kind, canEdit, initialFilter, onChanged }: { kind:
       <div className="flex flex-wrap items-center gap-3 border-b px-3 py-3">
         <div className="relative min-w-[14rem] flex-1">
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden />
-          <Input className="pl-8" aria-label="Search emails" placeholder={statement ? "Search by customer" : "Search by customer or invoice number"} value={list.typed} onChange={(e) => list.setTyped(e.target.value)} />
+          <Input className="pl-8" aria-label="Search emails" placeholder={kind === "INVOICE" ? "Search by customer or invoice number" : "Search by customer"} value={list.typed} onChange={(e) => list.setTyped(e.target.value)} />
         </div>
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Show">
           {FILTERS.map(([id, label]) => (
@@ -57,10 +57,10 @@ export function HistoryList({ kind, canEdit, initialFilter, onChanged }: { kind:
           <thead className="border-b bg-muted/40">
             <tr>
               <th className={TH}>Customer</th>
-              <th className={TH}>{statement ? "Statement" : "Invoice"}</th>
+              <th className={TH}>{statement ? "Statement" : kind === "INVOICE" ? "Invoice" : "Credit notes"}</th>
               <th className={TH}>Sent to</th>
               <th className={TH}>Status</th>
-              <th className={TH}>{statement ? "Date" : "Signed"}</th>
+              <th className={TH}>{kind === "INVOICE" ? "Signed" : "Date"}</th>
               <th />
             </tr>
           </thead>
@@ -69,7 +69,12 @@ export function HistoryList({ kind, canEdit, initialFilter, onChanged }: { kind:
               <tr key={row.id} className="align-top hover:bg-muted/40">
                 <td className="px-3 py-2 font-medium">{row.customer}</td>
                 <td className="whitespace-nowrap px-3 py-2">
-                  {row.documentId ? <Link className="text-primary hover:underline" href={`/docs/invoice/${encodeURIComponent(row.documentId)}`}>{row.documentNumber}</Link> : `${sendDay(row.from!)} to ${sendDay(row.to!)}`}
+                  {row.documentId ? <Link className="text-primary hover:underline" href={`/docs/invoice/${encodeURIComponent(row.documentId)}`}>{row.documentNumber}</Link> : row.count ? (
+                    <>
+                      {row.count.toLocaleString("en-KE")} credit note{row.count === 1 ? "" : "s"}
+                      <span className="block text-xs text-muted-foreground">Signed {sendDay(row.from!)} to {sendDay(row.to!)}{(row.parts ?? 1) > 1 ? ` · part ${row.part} of ${row.parts}` : ""}</span>
+                    </>
+                  ) : `${sendDay(row.from!)} to ${sendDay(row.to!)}`}
                 </td>
                 <td className="max-w-[16rem] px-3 py-2">
                   <span className="block truncate text-muted-foreground" title={row.toEmails.join(", ")}>{row.toEmails.join(", ")}</span>

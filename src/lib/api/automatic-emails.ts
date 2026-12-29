@@ -3,7 +3,7 @@ import { apiRequest } from "./client";
 
 const BASE = "/api/ar/automatic-emails";
 
-export type AutoEmailKind = "STATEMENT" | "INVOICE";
+export type AutoEmailKind = "STATEMENT" | "INVOICE" | "CREDIT_NOTE";
 export type AutoEmailStatus = "QUEUED" | "SENDING" | "SENT" | "FAILED" | "UNKNOWN" | "SKIPPED";
 export type StatementCoverage = "PERIOD" | "DAYS_30" | "DAYS_90";
 export type AutoEmailText = { subject: string; message: string };
@@ -25,10 +25,21 @@ export type StatementSection = AutoEmailSection & {
   next: { at: string; count: number } | null;
 };
 
+/** Once a month, to every customer with a KRA PIN and an email address except those turned off. */
+export type CreditNoteSection = AutoEmailSection & {
+  /** 1 to 28, or 31 for the last day of the month. */
+  day: number;
+  time: string;
+  nextAt: string;
+  /** Of the customers with a KRA PIN. */
+  customers: { withEmail: number; withoutEmail: number };
+};
+
 export type AutoEmailView = {
   revision: number;
   statements: StatementSection;
   invoices: AutoEmailSection;
+  creditNotes: CreditNoteSection;
   dailyLimit: number | null;
   safeDailyLimit: number;
   mailbox: { ready: boolean; connected: boolean; email: string };
@@ -59,6 +70,10 @@ export type AutoEmailRow = {
   to: string | null;
   documentId: string | null;
   documentNumber: string | null;
+  /** Credit notes in the email. */
+  count: number | null;
+  part: number | null;
+  parts: number | null;
   status: AutoEmailStatus;
   sentAt: string | null;
   toEmails: string[];
@@ -74,6 +89,8 @@ export type AutoEmailSettingsInput = {
   dailyLimit: string;
   cadence?: StatementCadence;
   coverage?: StatementCoverage;
+  day?: number;
+  time?: string;
 };
 
 type ListQuery = { kind: AutoEmailKind; search: string; page: number; pageSize: number };

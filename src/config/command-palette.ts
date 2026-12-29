@@ -132,6 +132,15 @@ export const AUTOMATIC_EMAIL_COMMANDS: (CommandItemNav & { _breadcrumb: string }
     icon: "FileCheck2",
     _breadcrumb: "Pick customers, CC, subject and message",
   },
+  {
+    id: "nav-credit-note-emails",
+    label: "Credit note emails (setup)",
+    group: "nav",
+    href: "/ar/automatic-emails?tab=credit-notes",
+    aliases: ["send sending email emailing emails mail automatic automatically month monthly end schedule kra signed customers credit notes set up setup configure configuration settings cc subject message text"],
+    icon: "FileMinus2",
+    _breadcrumb: "Day and time, customers, CC, subject and message",
+  },
 ];
 
 /** Actions that open a dialog instead of a page. */

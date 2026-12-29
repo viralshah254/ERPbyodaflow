@@ -33,6 +33,7 @@ beforeEach(() => {
     revision: 3, dailyLimit: null, safeDailyLimit: 400, sentToday: 12, waitingFor: null, hold: null,
     statements: { ...section, cadence: { unit: "DAY", every: 28, startDate: "2027-01-04", time: "08:00" }, coverage: "PERIOD", next: null },
     invoices: { ...section },
+    creditNotes: { ...section, day: 31, time: "20:00", nextAt: "2026-12-31T17:00:00Z", customers: { withEmail: 2, withoutEmail: 413 } },
     mailbox: { ready: true, connected: true, email: "us@bakers.ke" },
     customers: { withEmail: 2, withoutEmail: 5 },
   };
@@ -125,6 +126,23 @@ describe("Automatic emails", () => {
     expect(calls("POST")).toEqual([]);
     fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Send again" }));
     await waitFor(() => expect(calls("POST")).toEqual([["/history/x", { action: "resend" }]]));
+  });
+
+  it("credit notes are on for everyone with a PIN, with a day and time to choose and customers to turn off", async () => {
+    search = "tab=credit-notes";
+    view.creditNotes = { ...view.creditNotes, enabled: true, picked: 2 };
+    customers.forEach((c) => (c.picked = true));
+    render(<AutomaticEmailsRoute />);
+    await screen.findByText("Next: Thu 31 Dec 2026, 8:00 pm, to 2 customers.");
+    expect(screen.getByText(/413 customers with a KRA PIN have no email address/)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Pick Shop One" }));
+    await waitFor(() => expect(calls("POST")).toEqual([["/customers", { kind: "CREDIT_NOTE", picked: false, partyIds: ["one"] }]]));
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    const sheet = within(await screen.findByRole("dialog"));
+    fireEvent.change(sheet.getByLabelText("Day"), { target: { value: "1" } });
+    fireEvent.change(sheet.getByLabelText("Time"), { target: { value: "09:30" } });
+    fireEvent.click(sheet.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(calls("PUT")[0]?.[1]).toMatchObject({ kind: "CREDIT_NOTE", day: 1, time: "09:30" }));
   });
 
   it("points to the mailbox when it is not connected", async () => {

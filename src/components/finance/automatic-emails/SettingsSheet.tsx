@@ -10,7 +10,9 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/
 import { Textarea } from "@/components/ui/textarea";
 import { saveAutoEmailSettings, type AutoEmailKind, type AutoEmailText, type AutoEmailView, type StatementCoverage } from "@/lib/api/automatic-emails";
 import { cn } from "@/lib/utils";
+import { dayOfMonthLabel, LAST_DAY, monthlyCadence, nextSendTimes, sendMoment } from "@/lib/finance/statement-cadence";
 import { CadenceFields } from "./CadenceFields";
+import { KINDS, sectionOf } from "./kinds";
 
 const COVERAGE: Array<{ id: StatementCoverage; label: string }> = [
   { id: "PERIOD", label: "Since the last statement" },
@@ -55,7 +57,11 @@ export function SheetFrame({ title, description, saving, onSave, onClose, childr
 
 export function SettingsSheet({ kind, view, onSaved, onClose }: { kind: AutoEmailKind; view: AutoEmailView; onSaved: (view: AutoEmailView) => void; onClose: () => void }) {
   const statement = kind === "STATEMENT";
-  const section = statement ? view.statements : view.invoices;
+  const notes = kind === "CREDIT_NOTE";
+  const section = sectionOf(view, kind);
+  const [day, setDay] = React.useState(view.creditNotes.day);
+  const [time, setTime] = React.useState(view.creditNotes.time);
+  const [nextNotes] = nextSendTimes(monthlyCadence(day, time), 1);
   const [cadence, setCadence] = React.useState(view.statements.cadence);
   const [coverage, setCoverage] = React.useState(view.statements.coverage);
   const [cc, setCc] = React.useState(section.cc.join(", "));
@@ -82,7 +88,7 @@ export function SettingsSheet({ kind, view, onSaved, onClose }: { kind: AutoEmai
   const save = async () => {
     setSaving(true);
     try {
-      onSaved(await saveAutoEmailSettings({ kind, revision: view.revision, cc, text, dailyLimit, ...(statement ? { cadence, coverage } : {}) }));
+      onSaved(await saveAutoEmailSettings({ kind, revision: view.revision, cc, text, dailyLimit, ...(statement ? { cadence, coverage } : notes ? { day, time } : {}) }));
       toast.success("Settings saved");
       onClose();
     } catch (e) {
@@ -93,8 +99,8 @@ export function SettingsSheet({ kind, view, onSaved, onClose }: { kind: AutoEmai
 
   return (
     <SheetFrame
-      title={statement ? "Statement settings" : "Signed invoice settings"}
-      description={statement ? "Used for every picked customer without a schedule of their own." : "Used for every picked customer."}
+      title={statement ? "Statement settings" : notes ? "Credit note settings" : "Signed invoice settings"}
+      description={statement ? "Used for every picked customer without a schedule of their own." : notes ? "Used for every customer with a KRA PIN who is ticked." : "Used for every picked customer."}
       saving={saving}
       onSave={() => void save()}
       onClose={onClose}
@@ -120,7 +126,24 @@ export function SettingsSheet({ kind, view, onSaved, onClose }: { kind: AutoEmai
           </Section>
         </>
       ) : null}
-      <Section title="CC" hint={`Copied on every ${statement ? "statement" : "invoice"}. Separate addresses with commas.`}>
+      {notes ? (
+        <Section title="When to send" hint="Each email has the credit notes signed since the one before. Any signed after the sending time go next month.">
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <Label htmlFor="notes-day">Day</Label>
+              <select id="notes-day" className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm" value={day} onChange={(e) => setDay(Number(e.target.value))}>
+                {[LAST_DAY, ...Array.from({ length: 28 }, (_, i) => i + 1)].map((value) => <option key={value} value={value}>{dayOfMonthLabel(value)}</option>)}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="notes-time">Time</Label>
+              <Input id="notes-time" type="time" required value={time} onChange={(e) => setTime(e.target.value.slice(0, 5))} />
+            </div>
+          </div>
+          {nextNotes ? <p className="text-xs text-muted-foreground">Next: <span className="text-foreground">{sendMoment(nextNotes)}</span></p> : null}
+        </Section>
+      ) : null}
+      <Section title="CC" hint={`Copied on every ${KINDS[kind].one}. Separate addresses with commas.`}>
         <Input aria-label="CC" value={cc} onChange={(e) => setCc(e.target.value)} placeholder="accounts@yourcompany.com" />
       </Section>
       <Section title="Email text" hint="The PDF is attached. Click a detail to add it where your cursor is.">
@@ -146,7 +169,7 @@ export function SettingsSheet({ kind, view, onSaved, onClose }: { kind: AutoEmai
           </Button>
         )}
       </Section>
-      <Section title="Daily limit" hint="Addresses emailed in any 24 hours, statements and invoices together. The rest wait and go on by themselves.">
+      <Section title="Daily limit" hint="Addresses emailed in any 24 hours, all automatic emails together. The rest wait and go on by themselves.">
         <Input aria-label="Daily limit" type="number" min={10} max={2000} className="w-32 tabular-nums" value={dailyLimit} placeholder={String(view.safeDailyLimit)} onChange={(e) => setDailyLimit(e.target.value)} />
       </Section>
     </SheetFrame>
