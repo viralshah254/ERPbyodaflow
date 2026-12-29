@@ -26,6 +26,8 @@ import { formatMoney } from "@/lib/money";
 import { cn } from "@/lib/utils";
 import { useCanWriteFinance } from "@/lib/rbac/use-write-guard";
 import { cashBookSetupIssues, withReturnTo } from "@/lib/finance/general-payment-notice";
+import { DateRangeFilter } from "@/components/ui/date-range-filter";
+import { ListTotalsBar } from "@/components/ui/list-totals-bar";
 
 function printReceipt(row: Pick<GeneralPaymentRow, "id" | "number">) {
   void downloadApPaymentReceiptPdfApi(row.id, `${row.number}.pdf`, (message) => toast.error(message));
@@ -234,17 +236,16 @@ export default function GeneralPaymentsPage() {
           onSearchChange={setSearchInput}
           actions={
             <>
-              <label className="flex h-8 items-center gap-1 text-xs text-muted-foreground">
-                <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">From</span>
-                <Input type="date" aria-label="From date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} className="h-8 w-[8.5rem] px-2 text-xs" />
-              </label>
-              <label className="flex h-8 items-center gap-1 text-xs text-muted-foreground">
-                <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">to</span>
-                <Input type="date" aria-label="To date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} className="h-8 w-[8.5rem] px-2 text-xs" />
-              </label>
+              <DateRangeFilter label="Paid" from={dateFrom} to={dateTo} onChange={(range) => { setDateFrom(range.from); setDateTo(range.to); }} />
             </>
           }
           onExport={() => void exportCsv()}
+        />
+        <ListTotalsBar
+          path="/api/ap/general-payments"
+          label="Paid"
+          params={{ search: search, dateFrom, dateTo }}
+          onPickMonth={(range) => { setDateFrom(range.from); setDateTo(range.to); }}
         />
         {loading ? (
           <SkeletonDataTable rows={pageSize} columnWidths={["w-20", "w-20", "w-36", "w-48", "w-24", "w-28", "w-24", "w-24", "w-24", "w-16"]} />

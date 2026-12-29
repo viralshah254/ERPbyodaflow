@@ -42,6 +42,7 @@ import { formatMoney } from "@/lib/money";
 import { toast } from "sonner";
 import * as Icons from "lucide-react";
 import { useCanWriteFranchise } from "@/lib/rbac/use-write-guard";
+import { DateRangePresets } from "@/components/ui/date-range-filter";
 
 export default function FranchiseCommissionPage() {
   const canWrite = useCanWriteFranchise();
@@ -262,6 +263,7 @@ export default function FranchiseCommissionPage() {
                     onChange={(e) => setPeriodEnd(e.target.value)}
                   />
                 </div>
+                <DateRangePresets from={periodStart} to={periodEnd} onChange={(range) => { setPeriodStart(range.from); setPeriodEnd(range.to); }} />
                 <div className="flex gap-2 pt-2">
                   <Button onClick={handleCalculateRun} disabled={creating}>
                     {creating ? "Calculating…" : "Calculate from retail sales"}
@@ -381,6 +383,7 @@ export default function FranchiseCommissionPage() {
                       className="w-36"
                     />
                   </div>
+                  <DateRangePresets from={summaryFrom} to={summaryTo} onChange={(range) => { setSummaryFrom(range.from); setSummaryTo(range.to); }} />
                   <div className="grid gap-1">
                     <Label htmlFor="summaryStatus">Status</Label>
                     <Select

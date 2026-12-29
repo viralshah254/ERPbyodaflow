@@ -20,9 +20,11 @@ export async function fetchCashflowApi(filters?: {
   to?: string;
 }): Promise<CashflowForecastRow[]> {
   requireLiveApi("Treasury cashflow");
-  const data = await apiRequest<BackendCashflowResponse>("/api/treasury/cashflow");
+  const data = await apiRequest<BackendCashflowResponse>("/api/treasury/cashflow", {
+    params: { ...(filters?.from ? { from: filters.from } : {}), ...(filters?.to ? { to: filters.to } : {}) },
+  });
   let runningBalance = 0;
-  const rows = data.items.map((item, index) => {
+  return data.items.map((item, index) => {
     runningBalance += item.net;
     return {
       id: `cashflow-${index + 1}`,
@@ -40,11 +42,4 @@ export async function fetchCashflowApi(filters?: {
       currency: filters?.currency ?? "KES",
     } satisfies CashflowForecastRow;
   });
-  if (filters?.from) {
-    return rows.filter((row) => row.date >= filters.from! && (!filters?.to || row.date <= filters.to!));
-  }
-  if (filters?.to) {
-    return rows.filter((row) => row.date <= filters.to!);
-  }
-  return rows;
 }

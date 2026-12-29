@@ -30,6 +30,8 @@ import { toast } from "sonner";
 import * as Icons from "lucide-react";
 import { DualCurrencyAmount } from "@/components/ui/dual-currency-amount";
 import { useCanWritePurchasing } from "@/lib/rbac/use-write-guard";
+import { DateRangeFilter } from "@/components/ui/date-range-filter";
+import { ListTotalsBar } from "@/components/ui/list-totals-bar";
 
 const SEARCH_DEBOUNCE_MS = 400;
 const PAGE_SIZE_OPTIONS = [10, 25, 50] as const;
@@ -50,6 +52,8 @@ export default function PurchaseRequestsPage() {
   const [search, setSearch] = React.useState("");
   const [debouncedSearch, setDebouncedSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState("");
+  const [dateFrom, setDateFrom] = React.useState("");
+  const [dateTo, setDateTo] = React.useState("");
   const [pageSize, setPageSize] = React.useState<number>(25);
   const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
   const [rows, setRows] = React.useState<PurchasingDocRow[]>([]);
@@ -82,6 +86,8 @@ export default function PurchaseRequestsPage() {
           cursor: String(offset),
           status: statusFilter || undefined,
           search: debouncedSearch.trim() || undefined,
+          dateFrom: dateFrom || undefined,
+          dateTo: dateTo || undefined,
         });
         setRows(page.items);
         setPageOffset(page.offset);
@@ -97,7 +103,7 @@ export default function PurchaseRequestsPage() {
         setFetching(false);
       }
     },
-    [debouncedSearch, statusFilter, pageSize],
+    [debouncedSearch, statusFilter, dateFrom, dateTo, pageSize],
   );
 
   React.useEffect(() => {
@@ -188,6 +194,8 @@ export default function PurchaseRequestsPage() {
   );
 
   const handleClearFilters = () => {
+    setDateFrom("");
+    setDateTo("");
     setStatusFilter("");
     setSearch("");
   };
@@ -273,6 +281,7 @@ export default function PurchaseRequestsPage() {
           onSelectView={handleSelectView}
           onSaveCurrentView={handleSaveView}
           onDeleteView={handleDeleteView}
+          actions={<DateRangeFilter label="Request date" from={dateFrom} to={dateTo} onChange={(range) => { setDateFrom(range.from); setDateTo(range.to); }} />}
           bulkActions={
             selectedIds.length > 0 ? (
               <div className="flex flex-wrap items-center gap-2">
@@ -295,6 +304,11 @@ export default function PurchaseRequestsPage() {
               </div>
             ) : undefined
           }
+        />
+        <ListTotalsBar
+          path="/api/purchasing/requests"
+          params={{ search: debouncedSearch, status: statusFilter, dateFrom, dateTo }}
+          onPickMonth={(range) => { setDateFrom(range.from); setDateTo(range.to); }}
         />
         {initialLoading ? (
           <div className={LIST_TABLE_WORKLIST_CLASS}>

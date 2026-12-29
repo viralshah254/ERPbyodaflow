@@ -21,6 +21,7 @@ import { formatMoney } from "@/lib/money";
 import { ExplainThis } from "@/components/copilot/ExplainThis";
 import { toast } from "sonner";
 import * as Icons from "lucide-react";
+import { DateRangePresets } from "@/components/ui/date-range-filter";
 
 /** Today's date in Kenya, as yyyy-mm-dd. */
 function nairobiToday() {
@@ -102,6 +103,7 @@ export default function VatSummaryReportPage() {
         <form onSubmit={apply} className="mb-5 flex flex-wrap items-end gap-3">
           <div className="space-y-1"><Label htmlFor="vat-from">From</Label><Input id="vat-from" type="date" value={draft.dateFrom} max={draft.dateTo || undefined} onChange={(e) => setDraft((r) => ({ ...r, dateFrom: e.target.value }))} /></div>
           <div className="space-y-1"><Label htmlFor="vat-to">To</Label><Input id="vat-to" type="date" value={draft.dateTo} min={draft.dateFrom || undefined} onChange={(e) => setDraft((r) => ({ ...r, dateTo: e.target.value }))} /></div>
+          <DateRangePresets from={draft.dateFrom} to={draft.dateTo} disabled={loading} onChange={({ from, to }) => { setDraft({ dateFrom: from, dateTo: to }); setRange({ dateFrom: from, dateTo: to }); }} />
           <Button type="submit" size="sm" disabled={Boolean(draftError) || loading || !draftChanged}>
             {loading ? <Icons.Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Icons.Filter className="mr-2 h-4 w-4" />}
             {loading ? "Loading…" : "Apply"}

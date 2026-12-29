@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/select";
 import type { AnalyticsGlobalFilters } from "@/lib/analytics/types";
 import { cn } from "@/lib/utils";
+import { DateRangePresets } from "@/components/ui/date-range-filter";
 
 export type { AnalyticsGlobalFilters as GlobalFilters };
 
@@ -57,6 +58,7 @@ export function GlobalFilterBar({
           className="w-36"
         />
       </div>
+      <DateRangePresets from={from} to={to} onChange={(range) => onChange({ ...filters, dateFrom: range.from, dateTo: range.to })} />
       <div className="space-y-1.5">
         <Label className="text-xs">Branch</Label>
         <Select

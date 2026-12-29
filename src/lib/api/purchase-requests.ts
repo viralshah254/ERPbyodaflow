@@ -35,6 +35,9 @@ function mapPurchaseRequestRow(item: BackendPurchaseRequest): PurchasingDocRow {
 }
 
 export type FetchPurchaseRequestsPageOpts = {
+  /** Document date range, whole days (YYYY-MM-DD). */
+  dateFrom?: string;
+  dateTo?: string;
   limit?: number;
   cursor?: string;
   status?: string;
@@ -61,6 +64,8 @@ export async function fetchPurchaseRequestsPageApi(
   }
   if (opts?.status?.trim()) params.set("status", opts.status.trim());
   if (opts?.search?.trim()) params.set("search", opts.search.trim());
+  if (opts?.dateFrom) params.set("dateFrom", opts.dateFrom);
+  if (opts?.dateTo) params.set("dateTo", opts.dateTo);
 
   const payload = await apiRequest<BackendPurchaseRequestsPage>("/api/purchasing/requests", {
     params,

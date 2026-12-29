@@ -19,6 +19,7 @@ import { formatActivityExact, formatActivityWhen } from "@/lib/format/nairobi-da
 import { formatMoney } from "@/lib/money";
 import { toast } from "sonner";
 import * as Icons from "lucide-react";
+import { quickRange } from "@/lib/date-ranges";
 
 const PAGE_SIZE_OPTIONS = [15, 30, 60];
 
@@ -33,6 +34,7 @@ function presets(now = new Date()) {
   const yearStart = `${now.getUTCFullYear()}-01-01`;
   return [
     { id: "month", label: "This month", from: monthStart(now), to: today },
+    { id: "last-month", label: "Last month", ...quickRange("last-month", now) },
     { id: "90", label: "Last 90 days", from: last90.toISOString().slice(0, 10), to: today },
     { id: "year", label: "This year", from: yearStart, to: today },
     { id: "all", label: "All time", ...allTimeStatementDates(now) },

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
+import { quickRange } from "@/lib/date-ranges";
 
 /* ------------------------------------------------------------------ */
 /* Date range: quick presets plus a custom range                       */
@@ -27,8 +28,9 @@ const PRESETS: Preset[] = [
   { id: "all", label: "All time", range: () => ({ from: "", to: "" }) },
   { id: "today", label: "Today", range: () => { const t = isoDay(new Date()); return { from: t, to: t }; } },
   { id: "7d", label: "Last 7 days", range: () => { const d = new Date(); d.setDate(d.getDate() - 6); return { from: isoDay(d), to: isoDay(new Date()) }; } },
-  { id: "month", label: "This month", range: () => { const d = new Date(); return { from: isoDay(new Date(d.getFullYear(), d.getMonth(), 1)), to: isoDay(d) }; } },
-  { id: "last-month", label: "Last month", range: () => { const d = new Date(); return { from: isoDay(new Date(d.getFullYear(), d.getMonth() - 1, 1)), to: isoDay(new Date(d.getFullYear(), d.getMonth(), 0)) }; } },
+  { id: "month", label: "This month", range: () => quickRange("this-month") },
+  { id: "last-month", label: "Last month", range: () => quickRange("last-month") },
+  { id: "90d", label: "90 days", range: () => quickRange("90-days") },
 ];
 
 function fmtDay(value: string): string {

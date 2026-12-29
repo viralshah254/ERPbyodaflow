@@ -15,6 +15,7 @@ import {
   type RouteStockReportQuery,
 } from "@/lib/api/joy-dispatch";
 import { todayNairobiYmd } from "@/lib/format/nairobi-datetime";
+import { DateRangePresets } from "@/components/ui/date-range-filter";
 
 const SELECT = "h-9 min-w-[10rem] rounded-md border bg-background px-2 text-sm";
 const qty = (n: number) => (Math.abs(n) < 0.00005 ? "" : String(Math.round(n * 10000) / 10000));
@@ -231,6 +232,7 @@ export function RouteStockReport() {
               To
               <Input type="date" aria-label="To date" className="h-9 w-[9.5rem]" value={query.to} min={query.from || undefined} onChange={(e) => update({ to: e.target.value })} />
             </label>
+            <DateRangePresets from={query.from ?? ""} to={query.to ?? ""} onChange={(range) => update({ from: range.from, to: range.to })} />
             <select aria-label="Route" className={SELECT} value={query.route} onChange={(e) => update({ route: e.target.value })}>
               <option value="">All routes</option>
               {(data?.facets.routes ?? []).map((name) => <option key={name} value={name}>{name}</option>)}

@@ -27,6 +27,8 @@ import { fetchDocumentListPageApi } from "@/lib/api/documents";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import * as Icons from "lucide-react";
+import { DateRangeFilter } from "@/components/ui/date-range-filter";
+import { ListTotalsBar } from "@/components/ui/list-totals-bar";
 
 const SEARCH_DEBOUNCE_MS = 400;
 const DEFAULT_PAGE_SIZE = 25;
@@ -69,6 +71,8 @@ export default function JournalEntriesPage() {
   const [search, setSearch] = React.useState("");
   const [debouncedSearch, setDebouncedSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState("");
+  const [dateFrom, setDateFrom] = React.useState("");
+  const [dateTo, setDateTo] = React.useState("");
   const [initialLoading, setInitialLoading] = React.useState(true);
   const [fetching, setFetching] = React.useState(false);
   const [rows, setRows] = React.useState<JournalEntry[]>([]);
@@ -101,6 +105,8 @@ export default function JournalEntriesPage() {
           cursor: String(offset),
           status: statusFilter || undefined,
           search: debouncedSearch.trim() || undefined,
+          dateFrom: dateFrom || undefined,
+          dateTo: dateTo || undefined,
         });
         setRows(page.items.map(mapJournalRow));
         setPageOffset(page.offset);
@@ -114,7 +120,7 @@ export default function JournalEntriesPage() {
         setFetching(false);
       }
     },
-    [debouncedSearch, statusFilter, pageSize],
+    [debouncedSearch, statusFilter, dateFrom, dateTo, pageSize],
   );
 
   React.useEffect(() => {
@@ -257,6 +263,8 @@ export default function JournalEntriesPage() {
             },
           ]}
           actions={
+            <>
+              <DateRangeFilter label="Journal date" from={dateFrom} to={dateTo} onChange={(range) => { setDateFrom(range.from); setDateTo(range.to); }} />
             <Button
               variant="outline"
               size="sm"
@@ -271,6 +279,7 @@ export default function JournalEntriesPage() {
               />
               Refresh
             </Button>
+            </>
           }
           onExport={() =>
             downloadCsv(
@@ -286,6 +295,11 @@ export default function JournalEntriesPage() {
               })),
             )
           }
+        />
+        <ListTotalsBar
+          path="/api/documents/journal"
+          params={{ search: debouncedSearch, status: statusFilter, dateFrom, dateTo }}
+          onPickMonth={(range) => { setDateFrom(range.from); setDateTo(range.to); }}
         />
         {initialLoading ? (
           <SkeletonDataTable

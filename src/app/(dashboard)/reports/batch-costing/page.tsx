@@ -56,6 +56,7 @@ import {
 import { isApiConfigured } from "@/lib/api/client";
 import { toast } from "sonner";
 import * as Icons from "lucide-react";
+import { DateRangePresets } from "@/components/ui/date-range-filter";
 
 function fmt(n: number | null | undefined, decimals = 2): string {
   if (n == null) return "—";
@@ -244,6 +245,7 @@ export default function BatchCostingReportPage() {
                   onChange={(e) => setDateTo(e.target.value)}
                 />
               </div>
+              <DateRangePresets from={dateFrom} to={dateTo} onChange={(range) => { setDateFrom(range.from); setDateTo(range.to); }} />
               <div className="space-y-1.5 w-32">
                 <Label htmlFor="margin">
                   Margin %

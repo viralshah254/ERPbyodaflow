@@ -36,6 +36,8 @@ import { supplierAllocationsHref } from "@/lib/finance/allocation-links";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import * as Icons from "lucide-react";
+import { DateRangeFilter } from "@/components/ui/date-range-filter";
+import { ListTotalsBar } from "@/components/ui/list-totals-bar";
 
 const SEARCH_DEBOUNCE_MS = 400;
 const PAGE_SIZE_OPTIONS = [25, 50, 100] as const;
@@ -278,29 +280,16 @@ export default function APPaymentsPage() {
           onSearchChange={setSearchInput}
           actions={
             <>
-              <label className="flex h-8 items-center gap-1 text-xs text-muted-foreground">
-                <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">From</span>
-                <Input
-                  type="date"
-                  aria-label="Paid from"
-                  value={dateFrom}
-                  onChange={(e) => setDateFrom(e.target.value)}
-                  className="h-8 w-[8.5rem] px-2 text-xs"
-                />
-              </label>
-              <label className="flex h-8 items-center gap-1 text-xs text-muted-foreground">
-                <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">to</span>
-                <Input
-                  type="date"
-                  aria-label="Paid to"
-                  value={dateTo}
-                  onChange={(e) => setDateTo(e.target.value)}
-                  className="h-8 w-[8.5rem] px-2 text-xs"
-                />
-              </label>
+              <DateRangeFilter label="Paid" from={dateFrom} to={dateTo} onChange={(range) => { setDateFrom(range.from); setDateTo(range.to); }} />
             </>
           }
           onExport={handleExport}
+        />
+        <ListTotalsBar
+          path="/api/ap/payments"
+          label="Paid"
+          params={{ search: debouncedSearch, dateFrom, dateTo }}
+          onPickMonth={(range) => { setDateFrom(range.from); setDateTo(range.to); }}
         />
         {initialLoading ? (
           <SkeletonDataTable

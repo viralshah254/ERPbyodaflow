@@ -32,6 +32,8 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import * as Icons from "lucide-react";
 import { useCanWritePurchasing, useHasPermission } from "@/lib/rbac/use-write-guard";
+import { DateRangeFilter } from "@/components/ui/date-range-filter";
+import { ListTotalsBar } from "@/components/ui/list-totals-bar";
 
 const SEARCH_DEBOUNCE_MS = 400;
 const PAGE_SIZE_OPTIONS = [10, 25, 50] as const;
@@ -53,6 +55,8 @@ export default function PurchaseReturnsPage() {
   const [searchInput, setSearchInput] = React.useState("");
   const [debouncedSearch, setDebouncedSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState("");
+  const [dateFrom, setDateFrom] = React.useState("");
+  const [dateTo, setDateTo] = React.useState("");
   const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
   const [approving, setApproving] = React.useState(false);
   const [detailOpen, setDetailOpen] = React.useState(false);
@@ -84,6 +88,8 @@ export default function PurchaseReturnsPage() {
           cursor: String(offset),
           status: statusFilter || undefined,
           search: debouncedSearch || undefined,
+          dateFrom: dateFrom || undefined,
+          dateTo: dateTo || undefined,
         });
         setRows(page.items);
         setPageOffset(page.offset);
@@ -97,7 +103,7 @@ export default function PurchaseReturnsPage() {
         setFetching(false);
       }
     },
-    [debouncedSearch, statusFilter, pageSize],
+    [debouncedSearch, statusFilter, dateFrom, dateTo, pageSize],
   );
 
   React.useEffect(() => {
@@ -195,6 +201,8 @@ export default function PurchaseReturnsPage() {
   );
 
   const handleClearFilters = () => {
+    setDateFrom("");
+    setDateTo("");
     setStatusFilter("");
     setSearchInput("");
     setDebouncedSearch("");
@@ -320,6 +328,7 @@ export default function PurchaseReturnsPage() {
               onSelectView={handleSelectView}
               onSaveCurrentView={handleSaveView}
               onDeleteView={handleDeleteView}
+              actions={<DateRangeFilter label="Return date" from={dateFrom} to={dateTo} onChange={(range) => { setDateFrom(range.from); setDateTo(range.to); }} />}
               onExport={handleExport}
               bulkActions={
                 selectedIds.length > 0 ? (
@@ -339,6 +348,12 @@ export default function PurchaseReturnsPage() {
             />
           </div>
 
+          <ListTotalsBar
+            className="mx-4 mb-3"
+            path="/api/purchasing/purchase-returns"
+            params={{ search: debouncedSearch, status: statusFilter, dateFrom, dateTo }}
+            onPickMonth={(range) => { setDateFrom(range.from); setDateTo(range.to); }}
+          />
           {initialLoading ? (
             <div className="p-4">
               <SkeletonDataTable

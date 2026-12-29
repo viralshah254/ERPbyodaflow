@@ -57,6 +57,7 @@ import { useOrgContextStore } from "@/stores/orgContextStore";
 import { useUIStore } from "@/stores/ui-store";
 import { formatMoney } from "@/lib/money";
 import * as Icons from "lucide-react";
+import { DateRangePresets } from "@/components/ui/date-range-filter";
 
 // ——— Exception row type ———
 
@@ -530,6 +531,7 @@ export default function ControlTowerPage() {
                   className="h-8 w-36 text-sm"
                 />
               </div>
+              <DateRangePresets from={dateFrom} to={dateTo} onChange={(range) => { setDateFrom(range.from); setDateTo(range.to); }} />
               <p className="text-xs text-muted-foreground">
                 Sales and finance use this range; current lot and close controls remain live.
               </p>
@@ -566,6 +568,7 @@ export default function ControlTowerPage() {
                   className="h-8 w-36 text-sm"
                 />
               </div>
+              <DateRangePresets from={dateFrom} to={dateTo} onChange={(range) => { setDateFrom(range.from); setDateTo(range.to); }} />
               <div className="ml-auto flex items-center gap-2">
                 <Button
                   size="sm"

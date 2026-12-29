@@ -56,6 +56,8 @@ import { CustomerLink } from "@/components/customers/CustomerLink";
 import { formatActivityExact, formatDocumentCreatedLabel } from "@/lib/format/nairobi-datetime";
 import { useNavCounts } from "@/lib/use-nav-counts";
 import { DocumentHubUploadButton } from "@/components/documents/DocumentHubUploadButton";
+import { DateRangeFilter } from "@/components/ui/date-range-filter";
+import { ListTotalsBar } from "@/components/ui/list-totals-bar";
 
 const CUSTOMER_DOC_TYPES = new Set([
   "quote",
@@ -297,6 +299,9 @@ export default function DocTypeListPage() {
   const [search, setSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState(statusFromUrl);
   const [balanceFilter, setBalanceFilter] = React.useState("");
+  const [createdFrom, setCreatedFrom] = React.useState("");
+  const [createdTo, setCreatedTo] = React.useState("");
+  const [totalsKey, setTotalsKey] = React.useState(0);
   const showBalanceFilter = type === "invoice" || type === "bill";
   const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
   const [currentViewId, setCurrentViewId] = React.useState<string | null>(null);
@@ -351,6 +356,8 @@ export default function DocTypeListPage() {
           search: debouncedSearch.trim() || undefined,
           ids: loadDocumentIds.length ? loadDocumentIds : undefined,
           balance: showBalanceFilter && balanceFilter ? balanceFilter : undefined,
+          createdFrom: createdFrom || undefined,
+          createdTo: createdTo || undefined,
         });
         setRows(page.items);
         setPageOffset(page.offset);
@@ -370,7 +377,7 @@ export default function DocTypeListPage() {
         setFetching(false);
       }
     },
-    [type, statusFilter, debouncedSearch, loadDocumentIds, balanceFilter, showBalanceFilter],
+    [type, statusFilter, debouncedSearch, loadDocumentIds, balanceFilter, showBalanceFilter, createdFrom, createdTo],
   );
 
   React.useEffect(() => {
@@ -378,6 +385,7 @@ export default function DocTypeListPage() {
   }, [loadPage]);
 
   const handleRefresh = React.useCallback(() => {
+    setTotalsKey((key) => key + 1);
     void loadPage(pageOffset);
   }, [loadPage, pageOffset]);
 
@@ -434,6 +442,8 @@ export default function DocTypeListPage() {
     setStatusFilter("");
     setBalanceFilter("");
     setSearch("");
+    setCreatedFrom("");
+    setCreatedTo("");
   };
 
   const handleSaveCurrentView = () => {
@@ -473,6 +483,8 @@ export default function DocTypeListPage() {
         {
           search: search.trim() || undefined,
           status: statusFilter || undefined,
+          createdFrom: createdFrom || undefined,
+          createdTo: createdTo || undefined,
         },
       );
       return;
@@ -531,6 +543,7 @@ export default function DocTypeListPage() {
         approveIds,
       );
       const { succeeded, failed } = partitionBulkDocResults(results);
+      setTotalsKey((key) => key + 1);
       await loadPage(pageOffset);
       if (succeeded.length) {
         toast.success(
@@ -578,6 +591,7 @@ export default function DocTypeListPage() {
         postIds,
       );
       const { succeeded, failed } = partitionBulkDocResults(results);
+      setTotalsKey((key) => key + 1);
       await loadPage(pageOffset);
       if (succeeded.length) {
         toast.success(
@@ -826,6 +840,8 @@ export default function DocTypeListPage() {
           onDeleteView={handleDeleteView}
           onExport={handleExport}
           actions={
+            <>
+            <DateRangeFilter label="Created" from={createdFrom} to={createdTo} onChange={(range) => { setCreatedFrom(range.from); setCreatedTo(range.to); }} />
             <Button
               variant="outline"
               size="sm"
@@ -840,6 +856,7 @@ export default function DocTypeListPage() {
               />
               Refresh
             </Button>
+            </>
           }
           bulkActions={
             selectedIds.length > 0 ? (
@@ -867,6 +884,21 @@ export default function DocTypeListPage() {
               </div>
             ) : undefined
           }
+        />
+        <ListTotalsBar
+          path={`/api/documents/${type}`}
+          enabled={!LIST_PANEL_TYPES.has(type)}
+          refreshKey={totalsKey}
+          params={{
+            totalsBy: "created",
+            search: debouncedSearch,
+            status: statusFilter,
+            ids: loadDocumentIds.join(","),
+            balance: showBalanceFilter ? balanceFilter : "",
+            createdFrom,
+            createdTo,
+          }}
+          onPickMonth={(range) => { setCreatedFrom(range.from); setCreatedTo(range.to); }}
         />
         {initialLoading ? (
           <SkeletonDataTable

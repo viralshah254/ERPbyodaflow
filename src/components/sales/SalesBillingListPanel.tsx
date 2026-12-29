@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { DataTable, type DataTableSortState } from "@/components/ui/data-table";
 import { DataTableToolbar } from "@/components/ui/data-table-toolbar";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { SkeletonDataTable } from "@/components/ui/skeleton";
 import { StatusBadge } from "@/components/ui/status-badge";
 import { LIST_TABLE_STATIC_CLASS } from "@/components/layout/page-shell";
@@ -38,6 +37,8 @@ import { readListFilters, writeListFilters } from "@/lib/list-filters";
 import { COMPLAINT_CREDIT_REASONS } from "@/lib/api/returns-policy";
 import { fetchPartySitesApi } from "@/lib/api/party-sites";
 import { AsyncSearchableSelect, type AsyncSearchableSelectOption } from "@/components/ui/async-searchable-select";
+import { DateRangeFilter } from "@/components/ui/date-range-filter";
+import { ListTotalsBar } from "@/components/ui/list-totals-bar";
 
 const PAGE_SIZE = 25;
 
@@ -438,7 +439,9 @@ export function SalesBillingListPanel({
     };
   }, [routeColumns, orgId]);
 
+  const [totalsKey, setTotalsKey] = React.useState(0);
   const handleRefresh = React.useCallback(() => {
+    setTotalsKey((key) => key + 1);
     void loadPage("replace");
   }, [loadPage]);
 
@@ -908,26 +911,7 @@ export function SalesBillingListPanel({
                 />
               </div>
             ) : null}
-            <label className="flex h-8 items-center gap-1 text-xs text-muted-foreground">
-              <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">From</span>
-              <Input
-                type="date"
-                aria-label="Created from"
-                value={createdFrom}
-                onChange={(e) => setCreatedFrom(e.target.value)}
-                className="h-8 w-[8.5rem] px-2 text-xs"
-              />
-            </label>
-            <label className="flex h-8 items-center gap-1 text-xs text-muted-foreground">
-              <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">to</span>
-              <Input
-                type="date"
-                aria-label="Created to"
-                value={createdTo}
-                onChange={(e) => setCreatedTo(e.target.value)}
-                className="h-8 w-[8.5rem] px-2 text-xs"
-              />
-            </label>
+            <DateRangeFilter label="Created" from={createdFrom} to={createdTo} onChange={(range) => { setCreatedFrom(range.from); setCreatedTo(range.to); }} />
             <BillingColumnMenu columns={columnChoices} hidden={hiddenColumns} onToggle={toggleColumn} />
             <Button variant="outline" size="sm" className="h-8" onClick={handleRefresh} disabled={loading}>
               <Icons.RefreshCw className={cn("mr-1.5 h-3.5 w-3.5", loading && "animate-spin")} />
@@ -978,6 +962,28 @@ export function SalesBillingListPanel({
             },
           );
         }}
+      />
+      <ListTotalsBar
+        path={`/api/documents/${type}`}
+        enabled={filtersReady}
+        refreshKey={totalsKey}
+        params={{
+          totalsBy: "created",
+          search: debouncedSearch,
+          status: statusFilter,
+          ids: documentIds.join(","),
+          createdFrom,
+          createdTo,
+          routeId: routeColumns ? routeFilter : "",
+          warehouseId: routeColumns ? warehouseFilter : "",
+          salesRepId: routeColumns ? salesRepId : "",
+          salesRep: routeColumns ? salesRepName : "",
+          source: isDelivery ? "" : sourceFilter,
+          creditKind: returnedNotes ? creditKind : "",
+          returnReason: returnedNotes ? returnReasonFilter : "",
+          shipToSiteId: branchFilter ? shipToSiteId : "",
+        }}
+        onPickMonth={(range) => { setCreatedFrom(range.from); setCreatedTo(range.to); }}
       />
       <div className={LIST_TABLE_STATIC_CLASS}>
         {loading && rows.length === 0 ? (

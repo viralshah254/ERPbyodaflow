@@ -14,6 +14,7 @@ import { fetchFmcgAnalyticsApi, type FmcgAnalytics } from "@/lib/api/fmcg-analyt
 import { formatMoney } from "@/lib/money";
 import { useBaseCurrency } from "@/lib/org/useBaseCurrency";
 import { todayNairobiYmd } from "@/lib/format/nairobi-datetime";
+import { DateRangePresets } from "@/components/ui/date-range-filter";
 
 const METHOD_LABEL: Record<string, string> = { CASH: "Cash", MPESA: "M-Pesa", BANK_TRANSFER: "Bank", CHEQUE: "Cheque" };
 
@@ -64,9 +65,10 @@ export default function FmcgAnalyticsPage() {
         breadcrumbs={[{ label: "Analytics", href: "/analytics" }, { label: "FMCG performance" }]}
         sticky
         actions={
-          <div className="flex items-end gap-2">
+          <div className="flex flex-wrap items-end gap-2">
             <div className="space-y-1"><Label htmlFor="from" className="text-xs">From</Label><Input id="from" type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} className="h-9" /></div>
             <div className="space-y-1"><Label htmlFor="to" className="text-xs">To</Label><Input id="to" type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} className="h-9" /></div>
+            <DateRangePresets from={from} to={to} onChange={(range) => { setFrom(range.from); setTo(range.to); }} />
             <Button size="sm" variant="outline" onClick={load} disabled={loading}>{loading ? "Loading…" : "Refresh"}</Button>
           </div>
         }

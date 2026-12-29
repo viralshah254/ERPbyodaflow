@@ -27,6 +27,7 @@ import type { TripRow } from "@/lib/mock/distribution/trips";
 import { formatMoney } from "@/lib/money";
 import { useCanWriteDistribution } from "@/lib/rbac/use-write-guard";
 import { toast } from "sonner";
+import { DateRangePresets } from "@/components/ui/date-range-filter";
 
 export default function LogisticsFuelAuditPage() {
   const canWrite = useCanWriteDistribution();
@@ -239,6 +240,7 @@ export default function LogisticsFuelAuditPage() {
               <Label htmlFor="to">Recorded to</Label>
               <Input id="to" type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
             </div>
+            <DateRangePresets className="self-end" allowAll from={dateFrom} to={dateTo} onChange={(range) => { setDateFrom(range.from); setDateTo(range.to); }} />
           </CardContent>
           <CardContent className="pt-0">
             <Button type="button" onClick={() => void reload()} disabled={loading}>

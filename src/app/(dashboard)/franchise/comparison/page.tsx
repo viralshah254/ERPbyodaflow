@@ -28,8 +28,9 @@ import {
 } from "@/lib/api/cool-catch";
 import { formatMoney } from "@/lib/money";
 import { RefreshCw } from "lucide-react";
+import { quickRange } from "@/lib/date-ranges";
 
-type DatePreset = "today" | "7d" | "30d" | "mtd" | "custom";
+type DatePreset = "today" | "7d" | "30d" | "mtd" | "last-month" | "90d" | "custom";
 
 function toIsoDate(d: Date): string {
   return d.toISOString().slice(0, 10);
@@ -49,10 +50,9 @@ function rangeForPreset(preset: DatePreset): { from: string; to: string } {
     from.setDate(from.getDate() - 29);
     return { from: toIsoDate(from), to };
   }
-  if (preset === "mtd") {
-    const from = new Date(now.getFullYear(), now.getMonth(), 1);
-    return { from: toIsoDate(from), to };
-  }
+  if (preset === "mtd") return quickRange("this-month");
+  if (preset === "last-month") return quickRange("last-month");
+  if (preset === "90d") return quickRange("90-days");
   return { from: to, to };
 }
 
@@ -296,7 +296,9 @@ export default function FranchisePerformanceHubPage() {
                   <SelectItem value="today">Today</SelectItem>
                   <SelectItem value="7d">Last 7 days</SelectItem>
                   <SelectItem value="30d">Last 30 days</SelectItem>
-                  <SelectItem value="mtd">Month to date</SelectItem>
+                  <SelectItem value="mtd">This month</SelectItem>
+                  <SelectItem value="last-month">Last month</SelectItem>
+                  <SelectItem value="90d">Last 90 days</SelectItem>
                   <SelectItem value="custom">Custom</SelectItem>
                 </SelectContent>
               </Select>

@@ -40,6 +40,8 @@ import { DualCurrencyAmount } from "@/components/ui/dual-currency-amount";
 import { useBaseCurrency } from "@/lib/org/useBaseCurrency";
 import { useCanWritePurchasing } from "@/lib/rbac/use-write-guard";
 import { formatDocumentCreatedLabel } from "@/lib/format/nairobi-datetime";
+import { DateRangeFilter } from "@/components/ui/date-range-filter";
+import { ListTotalsBar } from "@/components/ui/list-totals-bar";
 
 const SEARCH_DEBOUNCE_MS = 400;
 const PAGE_SIZE_OPTIONS = [10, 25, 50] as const;
@@ -63,6 +65,8 @@ export default function PurchaseOrdersPage() {
   const [search, setSearch] = React.useState("");
   const [debouncedSearch, setDebouncedSearch] = React.useState("");
   const [statusFilter, setStatusFilter] = React.useState("OPEN");
+  const [dateFrom, setDateFrom] = React.useState("");
+  const [dateTo, setDateTo] = React.useState("");
   const [pageSize, setPageSize] = React.useState<number>(25);
   const [selectedIds, setSelectedIds] = React.useState<string[]>([]);
   const [currentViewId, setCurrentViewId] = React.useState<string | null>(null);
@@ -97,6 +101,8 @@ export default function PurchaseOrdersPage() {
           cursor: String(offset),
           status: statusFilter || undefined,
           search: debouncedSearch.trim() || undefined,
+          dateFrom: dateFrom || undefined,
+          dateTo: dateTo || undefined,
         });
         setRows(page.items);
         setPageOffset(page.offset);
@@ -113,7 +119,7 @@ export default function PurchaseOrdersPage() {
         setFetching(false);
       }
     },
-    [debouncedSearch, statusFilter, pageSize],
+    [debouncedSearch, statusFilter, dateFrom, dateTo, pageSize],
   );
 
   React.useEffect(() => {
@@ -225,6 +231,8 @@ export default function PurchaseOrdersPage() {
   );
 
   const handleClearFilters = () => {
+    setDateFrom("");
+    setDateTo("");
     setStatusFilter("");
     setSearch("");
   };
@@ -332,10 +340,16 @@ export default function PurchaseOrdersPage() {
           onSelectView={handleSelectView}
           onSaveCurrentView={handleSaveView}
           onDeleteView={handleDeleteView}
+          actions={<DateRangeFilter label="Order date" from={dateFrom} to={dateTo} onChange={(range) => { setDateFrom(range.from); setDateTo(range.to); }} />}
           onExport={() => {
             const fileName = `purchase-orders-${new Date().toISOString().slice(0, 10)}.csv`;
             if (isApiConfigured()) {
-              exportDocumentListApi("purchase-order", fileName, (msg) => toast.error(msg));
+              exportDocumentListApi("purchase-order", fileName, (msg) => toast.error(msg), {
+                search: debouncedSearch.trim() || undefined,
+                status: statusFilter || undefined,
+                dateFrom: dateFrom || undefined,
+                dateTo: dateTo || undefined,
+              });
               return;
             }
             exportPurchaseOrdersCsv(rows);
@@ -385,6 +399,11 @@ export default function PurchaseOrdersPage() {
               </div>
             ) : undefined
           }
+        />
+        <ListTotalsBar
+          path="/api/purchasing/orders"
+          params={{ search: debouncedSearch, status: statusFilter, dateFrom, dateTo }}
+          onPickMonth={(range) => { setDateFrom(range.from); setDateTo(range.to); }}
         />
         {initialLoading ? (
           <div className={LIST_TABLE_WORKLIST_CLASS}>

@@ -56,6 +56,7 @@ import { toast } from "sonner";
 import * as Icons from "lucide-react";
 import { manufacturingAreaLabel } from "@/lib/terminology";
 import { useTerminology } from "@/stores/orgContextStore";
+import { DateRangePresets } from "@/components/ui/date-range-filter";
 
 const SEARCH_DEBOUNCE_MS = 400;
 const PAGE_SIZE = 25;
@@ -638,6 +639,7 @@ export default function ManufacturingYieldPage() {
         <Label className="text-xs text-muted-foreground">To</Label>
         <Input type="date" className="h-9 w-36" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
       </div>
+      <DateRangePresets from={dateFrom} to={dateTo} onChange={(range) => { setDateFrom(range.from); setDateTo(range.to); }} />
     </div>
   );
 

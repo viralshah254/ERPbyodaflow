@@ -80,6 +80,7 @@ import { useCanWriteFranchise } from "@/lib/rbac/use-write-guard";
 import { RowActions } from "@/components/ui/row-actions";
 import { Textarea } from "@/components/ui/textarea";
 import { SheetFooter } from "@/components/ui/sheet";
+import { quickRange } from "@/lib/date-ranges";
 
 // ─── KPI Cards ───────────────────────────────────────────────────────────────
 
@@ -652,7 +653,7 @@ function CheckCircle2Icon({ className }: { className?: string }) {
 
 // ─── Receipts tab ─────────────────────────────────────────────────────────────
 
-type DatePreset = "today" | "week" | "month" | "custom";
+type DatePreset = "today" | "week" | "month" | "last-month" | "90d" | "custom";
 
 function ReceiptsTab({ outletOrgId }: { outletOrgId: string }) {
   const [preset, setPreset] = React.useState<DatePreset>("month");
@@ -674,10 +675,9 @@ function ReceiptsTab({ outletOrgId }: { outletOrgId: string }) {
       const d = new Date(today); d.setDate(today.getDate() - 6);
       return { from: fmt(d), to: fmt(today) };
     }
-    if (preset === "month") {
-      const d = new Date(today); d.setDate(today.getDate() - 29);
-      return { from: fmt(d), to: fmt(today) };
-    }
+    if (preset === "month") return quickRange("this-month");
+    if (preset === "last-month") return quickRange("last-month");
+    if (preset === "90d") return quickRange("90-days");
     return { from: customFrom, to: customTo };
   }, [preset, customFrom, customTo]);
 
@@ -730,6 +730,8 @@ function ReceiptsTab({ outletOrgId }: { outletOrgId: string }) {
     { key: "today", label: "Today" },
     { key: "week", label: "This week" },
     { key: "month", label: "This month" },
+    { key: "last-month", label: "Last month" },
+    { key: "90d", label: "90 days" },
     { key: "custom", label: "Custom" },
   ];
 

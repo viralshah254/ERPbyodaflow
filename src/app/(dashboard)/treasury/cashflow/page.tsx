@@ -27,11 +27,13 @@ import { fetchCashflowApi } from "@/lib/api/treasury";
 import { formatMoney } from "@/lib/money";
 import { ExplainThis } from "@/components/copilot/ExplainThis";
 import { toast } from "sonner";
+import { DateRangePresets } from "@/components/ui/date-range-filter";
+import { quickRange } from "@/lib/date-ranges";
 
 export default function CashflowPage() {
   const [currencyFilter, setCurrencyFilter] = React.useState("KES");
-  const [from, setFrom] = React.useState("2025-01-01");
-  const [to, setTo] = React.useState("2025-02-28");
+  const [from, setFrom] = React.useState(() => quickRange("this-month").from);
+  const [to, setTo] = React.useState(() => quickRange("this-month").to);
   const [rows, setRows] = React.useState<CashflowForecastRow[]>([]);
   const [loading, setLoading] = React.useState(true);
 
@@ -91,6 +93,7 @@ export default function CashflowPage() {
             <Label className="text-xs">To</Label>
             <Input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="w-36" />
           </div>
+          <DateRangePresets className="self-end" from={from} to={to} onChange={(range) => { setFrom(range.from); setTo(range.to); }} />
         </div>
         <Card>
           <CardHeader>

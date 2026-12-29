@@ -48,6 +48,9 @@ function mapPurchaseOrderRow(item: BackendPurchaseOrder): PurchasingDocRow {
 }
 
 export type FetchPurchaseOrdersPageOpts = {
+  /** Document date range, whole days (YYYY-MM-DD). */
+  dateFrom?: string;
+  dateTo?: string;
   limit?: number;
   cursor?: string;
   status?: string;
@@ -82,6 +85,8 @@ export async function fetchPurchaseOrdersPageApi(
   }
   if (opts?.status?.trim()) params.set("status", opts.status.trim());
   if (opts?.search?.trim()) params.set("search", opts.search.trim());
+  if (opts?.dateFrom) params.set("dateFrom", opts.dateFrom);
+  if (opts?.dateTo) params.set("dateTo", opts.dateTo);
   const cursor = opts?.cursor != null ? String(opts.cursor) : "";
   if (cursor === "" || cursor === "0") params.set("includeSummary", "1");
 

@@ -1,5 +1,6 @@
 "use client";
 
+import { quickRanges } from "@/lib/date-ranges";
 import * as React from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -59,6 +60,7 @@ function datePresets(today: string) {
     { label: "Yesterday", from: shiftYmd(today, -1), to: shiftYmd(today, -1) },
     { label: "Last 7 days", from: shiftYmd(today, -6), to: today },
     { label: "Last 30 days", from: shiftYmd(today, -29), to: today },
+    ...quickRanges(),
     { label: "Any date", from: "", to: "" },
   ];
 }

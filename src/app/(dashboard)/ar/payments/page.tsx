@@ -44,6 +44,8 @@ import { DocumentHubUploadButton } from "@/components/documents/DocumentHubUploa
 import { isFmcgTemplateId } from "@/lib/fmcg/sfa-customer";
 import { useOrgContextStore } from "@/stores/orgContextStore";
 import { useHasPermission } from "@/lib/rbac/use-write-guard";
+import { DateRangeFilter } from "@/components/ui/date-range-filter";
+import { ListTotalsBar } from "@/components/ui/list-totals-bar";
 
 const SEARCH_DEBOUNCE_MS = 400;
 const PAGE_SIZE_OPTIONS = [25, 50, 100] as const;
@@ -407,29 +409,16 @@ export default function ARPaymentsPage() {
           onSearchChange={setSearchInput}
           actions={
             <>
-              <label className="flex h-8 items-center gap-1 text-xs text-muted-foreground">
-                <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">From</span>
-                <Input
-                  type="date"
-                  aria-label="Received from"
-                  value={dateFrom}
-                  onChange={(e) => setDateFrom(e.target.value)}
-                  className="h-8 w-[8.5rem] px-2 text-xs"
-                />
-              </label>
-              <label className="flex h-8 items-center gap-1 text-xs text-muted-foreground">
-                <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">to</span>
-                <Input
-                  type="date"
-                  aria-label="Received to"
-                  value={dateTo}
-                  onChange={(e) => setDateTo(e.target.value)}
-                  className="h-8 w-[8.5rem] px-2 text-xs"
-                />
-              </label>
+              <DateRangeFilter label="Received" from={dateFrom} to={dateTo} onChange={(range) => { setDateFrom(range.from); setDateTo(range.to); }} />
             </>
           }
           onExport={handleExport}
+        />
+        <ListTotalsBar
+          path="/api/ar/payments"
+          label="Received"
+          params={{ search: debouncedSearch, dateFrom, dateTo }}
+          onPickMonth={(range) => { setDateFrom(range.from); setDateTo(range.to); }}
         />
         {initialLoading ? (
           <SkeletonDataTable

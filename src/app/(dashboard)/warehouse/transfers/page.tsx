@@ -20,6 +20,7 @@ import { formatActivityStamp, formatActivityWhen } from "@/lib/format/nairobi-da
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import * as Icons from "lucide-react";
+import { DateRangePresets } from "@/components/ui/date-range-filter";
 
 type Direction = "" | "out" | "in";
 
@@ -363,6 +364,7 @@ export default function WarehouseTransfersPage() {
                   onChange={(event) => updateFilters({ dateTo: event.target.value })} />
               </div>
             </div>
+            <DateRangePresets from={active.dateFrom} to={active.dateTo} onChange={(range) => updateFilters({ dateFrom: range.from, dateTo: range.to })} />
             {hasFilters ? (
               <Button variant="ghost" size="sm" className="h-9" onClick={() => { setSearch(""); updateFilters(EMPTY_FILTERS); }}>
                 Clear

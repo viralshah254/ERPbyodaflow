@@ -34,6 +34,8 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import * as Icons from "lucide-react";
 import { DocumentHubUploadButton } from "@/components/documents/DocumentHubUploadButton";
+import { DateRangeFilter } from "@/components/ui/date-range-filter";
+import { ListTotalsBar } from "@/components/ui/list-totals-bar";
 
 const SEARCH_DEBOUNCE_MS = 400;
 const PAGE_SIZE_OPTIONS = [10, 25, 50] as const;
@@ -542,26 +544,7 @@ export default function APBillsPage() {
               onDeleteView={handleDeleteView}
               actions={
                 <>
-                  <label className="flex h-8 items-center gap-1 text-xs text-muted-foreground">
-                    <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">From</span>
-                    <Input
-                      type="date"
-                      aria-label="Bill date from"
-                      value={dateFrom}
-                      onChange={(e) => setDateFrom(e.target.value)}
-                      className="h-8 w-[8.5rem] px-2 text-xs"
-                    />
-                  </label>
-                  <label className="flex h-8 items-center gap-1 text-xs text-muted-foreground">
-                    <span className="sr-only sm:not-sr-only sm:whitespace-nowrap">to</span>
-                    <Input
-                      type="date"
-                      aria-label="Bill date to"
-                      value={dateTo}
-                      onChange={(e) => setDateTo(e.target.value)}
-                      className="h-8 w-[8.5rem] px-2 text-xs"
-                    />
-                  </label>
+                  <DateRangeFilter label="Bill date" from={dateFrom} to={dateTo} onChange={(range) => { setDateFrom(range.from); setDateTo(range.to); }} />
                 </>
               }
               onExport={() => {
@@ -641,6 +624,13 @@ export default function APBillsPage() {
             />
           </div>
 
+          <ListTotalsBar
+            className="mx-4 mb-3"
+            path={tab === "open" ? "/api/ap/bills" : "/api/documents/bill"}
+            label={tab === "open" ? "Billed" : "Total"}
+            params={{ search: debouncedSearch, status: statusFilter, dateFrom, dateTo }}
+            onPickMonth={(range) => { setDateFrom(range.from); setDateTo(range.to); }}
+          />
           {initialLoading ? (
             <div className="p-4">
               <SkeletonDataTable rows={pageSize} columnWidths={skeletonWidths} />

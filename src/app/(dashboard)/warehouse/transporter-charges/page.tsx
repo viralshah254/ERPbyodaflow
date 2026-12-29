@@ -33,6 +33,7 @@ import { formatNairobiDate } from "@/lib/format/nairobi-datetime";
 import { formatMoney } from "@/lib/money";
 import { useHasPermission } from "@/lib/rbac/use-write-guard";
 import { cn } from "@/lib/utils";
+import { DateRangePresets } from "@/components/ui/date-range-filter";
 
 const STATUS_TABS: Array<{ id: TransporterChargeStatus; label: string }> = [
   { id: "OPEN", label: "To match" },
@@ -457,6 +458,7 @@ export default function TransporterChargesPage() {
                     className="w-full lg:w-40"
                   />
                 </div>
+                <DateRangePresets from={from} to={to} onChange={(range) => { setFrom(range.from); setTo(range.to); setOffset(0); }} allowAll />
               </div>
             </div>
 

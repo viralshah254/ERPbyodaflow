@@ -26,6 +26,7 @@ import { downloadPartyStatementData } from "@/lib/api/party-statements";
 import { formatMoney } from "@/lib/money";
 import { toast } from "sonner";
 import * as Icons from "lucide-react";
+import { DateRangePresets } from "@/components/ui/date-range-filter";
 
 export function statementDocHref(
   kind: PartyStatementKind,
@@ -186,6 +187,7 @@ export function PartyStatementPanel(props: {
               {loading ? <Icons.Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Icons.FileText className="mr-2 h-4 w-4" />}
               Generate
             </Button>
+            <DateRangePresets from={from} to={to} disabled={loading || !props.partyId} onChange={(range) => { setFrom(range.from); setTo(range.to); void load(range); }} />
             <Button type="button" variant="outline" onClick={applyAllTime}>
               All time
             </Button>

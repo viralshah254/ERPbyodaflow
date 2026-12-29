@@ -71,6 +71,7 @@ import { useOperatingProfile } from "@/lib/fmcg/operating-profile";
 import { useAuthStore } from "@/stores/auth-store";
 import { bankAllocationAction, allocationBalance } from "@/lib/finance/bank-allocation-workflow";
 import { useBaseCurrency } from "@/lib/org/useBaseCurrency";
+import { DateRangePresets } from "@/components/ui/date-range-filter";
 
 function statementEquation(lines: BankStatementLine[]) {
   if (!lines.length) return null;
@@ -663,6 +664,7 @@ export default function BankReconPage() {
                   aria-label="Statement to date"
                 />
               </div>
+              <DateRangePresets className="self-end" from={dateFrom} to={dateTo} onChange={(range) => { setDateFrom(range.from); setDateTo(range.to); clearAccountLists(); }} />
             </div>
             <Badge variant={session?.status === "RECONCILED" ? "default" : "secondary"} className="w-fit tracking-wide">
               {session?.status ?? "OPEN"}
