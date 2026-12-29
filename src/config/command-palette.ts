@@ -19,6 +19,8 @@ export interface CommandItemBase {
 export interface CommandItemNav extends CommandItemBase {
   group: "nav";
   href: string;
+  /** Other words people use for this page. Two or more of them together make it a best match. */
+  aliases?: string[];
 }
 
 export interface CommandItemCreate extends CommandItemBase {
@@ -107,6 +109,28 @@ export const COMMAND_NAV_FALLBACK_ITEMS: CommandItemNav[] = [
     href: "/change-password",
     keywords: ["password", "sign-in", "signin", "login"],
     icon: "KeyRound",
+  },
+];
+
+/** Each kind of automatic email, opened on its own tab. Shown only where the Automatic emails page is. */
+export const AUTOMATIC_EMAIL_COMMANDS: (CommandItemNav & { _breadcrumb: string })[] = [
+  {
+    id: "nav-statement-emails",
+    label: "Customer statement emails (setup)",
+    group: "nav",
+    href: "/ar/automatic-emails?tab=statements",
+    aliases: ["send sending email emailing emails mail automatic automatically schedule scheduler customers statements set up setup configure configuration settings cc subject message text"],
+    icon: "CalendarClock",
+    _breadcrumb: "Pick customers, schedule, CC, subject and message",
+  },
+  {
+    id: "nav-invoice-emails",
+    label: "Signed invoice emails (setup)",
+    group: "nav",
+    href: "/ar/automatic-emails?tab=invoices",
+    aliases: ["send sending email emailing emails mail automatic automatically kra customers invoices set up setup configure configuration settings cc subject message text"],
+    icon: "FileCheck2",
+    _breadcrumb: "Pick customers, CC, subject and message",
   },
 ];
 

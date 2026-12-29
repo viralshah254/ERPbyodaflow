@@ -259,9 +259,9 @@ function searchTokens(tokens: string[]): string[] {
 }
 
 /** Score a nav item for relevance against query tokens (higher = better match). */
-export function scoreNavItem(item: { label: string; keywords?: string[] }, tokens: string[]): number {
+export function scoreNavItem(item: { label: string; keywords?: string[]; aliases?: string[] }, tokens: string[]): number {
   const label = normalizeSearchText(item.label);
-  const keywords = normalizeSearchText((item.keywords ?? []).join(" "));
+  const keywords = normalizeSearchText([...(item.keywords ?? []), ...(item.aliases ?? [])].join(" "));
   const words = searchTokens(tokens);
   if (!words.length) return -1;
 
@@ -290,4 +290,12 @@ export function isStrongTitleMatch(title: string, query: string): boolean {
   const labelWords = label.split(" ");
   const words = q.split(" ").filter((word) => !FILLER_TOKENS.has(word));
   return words.length > 0 && words.every((word) => labelWords.some((lw) => lw.startsWith(word)));
+}
+
+/** A page the query names, by its title or by two or more of its other words ("send invoices"). */
+export function isStrongPageMatch(item: { label: string; aliases?: string[] }, query: string): boolean {
+  if (isStrongTitleMatch(item.label, query)) return true;
+  if (!item.aliases?.length) return false;
+  const words = normalizeSearchText(query).split(" ").filter((word) => word && !FILLER_TOKENS.has(word));
+  return words.length > 1 && isStrongTitleMatch(`${item.label} ${item.aliases.join(" ")}`, query);
 }

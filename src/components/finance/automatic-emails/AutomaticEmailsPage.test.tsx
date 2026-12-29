@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import * as React from "react";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({ request: vi.fn() }));
@@ -10,7 +10,15 @@ vi.mock("@/lib/rbac/use-write-guard", () => ({ useCanWriteFinance: () => true })
 vi.mock("@/components/layout/page-header", () => ({ PageHeader: ({ title }: { title: string }) => <h1>{title}</h1> }));
 vi.mock("@/components/layout/page-shell", () => ({ PageShell: ({ children }: { children: React.ReactNode }) => <div>{children}</div>, LIST_PAGE_SHELL_CLASS: "", LIST_PAGE_BODY_PAGINATED_CLASS: "" }));
 
-import { AutomaticEmailsPage } from "./AutomaticEmailsPage";
+let search = "";
+const listeners = new Set<() => void>();
+const go = (href: string) => { search = href.split("?")[1] ?? ""; listeners.forEach((l) => l()); };
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: go }),
+  useSearchParams: () => new URLSearchParams(React.useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => search)),
+}));
+
+import AutomaticEmailsRoute from "@/app/(dashboard)/ar/automatic-emails/page";
 
 const text = { subject: "Standard {{companyName}}", message: "Dear {{customerName}}" };
 const section = { enabled: false, cc: [], text, standardText: text, placeholders: [{ key: "customerName", label: "Customer name" }], picked: 0, waiting: 0, attention: 0 };
@@ -20,6 +28,7 @@ let history: any[];
 const calls = (method: string) => api.request.mock.calls.filter(([, options]) => (options?.method ?? "GET") === method).map(([path, options]) => [path.replace("/api/ar/automatic-emails", ""), options?.body]);
 
 beforeEach(() => {
+  search = "";
   view = {
     revision: 3, dailyLimit: null, safeDailyLimit: 400, sentToday: 12, waitingFor: null, hold: null,
     statements: { ...section, cadence: { unit: "DAY", every: 28, startDate: "2027-01-04", time: "08:00" }, coverage: "PERIOD", next: null },
@@ -44,8 +53,19 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("Automatic emails", () => {
+  it("opens the tab search asks for, also when the page is already open", async () => {
+    search = "tab=invoices";
+    render(<AutomaticEmailsRoute />);
+    const selected = (name: RegExp) => screen.getByRole("tab", { name }).getAttribute("aria-selected");
+    await screen.findByRole("switch", { name: "Send signed invoices" });
+    expect(selected(/Signed invoices/)).toBe("true");
+    act(() => go("/ar/automatic-emails?tab=statements"));
+    await screen.findByRole("switch", { name: "Send statements" });
+    expect(selected(/Statements/)).toBe("true");
+  });
+
   it("starts with nobody picked, and cannot be turned on until someone is", async () => {
-    render(<AutomaticEmailsPage />);
+    render(<AutomaticEmailsRoute />);
     const one = await screen.findByRole("checkbox", { name: "Pick Shop One" });
     expect(one.getAttribute("aria-checked")).toBe("false");
     const power = () => screen.getByRole("switch", { name: "Send statements" }) as HTMLButtonElement;
@@ -60,7 +80,7 @@ describe("Automatic emails", () => {
   });
 
   it("asks before picking everyone", async () => {
-    render(<AutomaticEmailsPage />);
+    render(<AutomaticEmailsRoute />);
     fireEvent.click(await screen.findByRole("button", { name: "Pick all 2" }));
     expect(calls("POST")).toEqual([]);
     fireEvent.click(await screen.findByRole("button", { name: "Pick all" }));
@@ -68,7 +88,7 @@ describe("Automatic emails", () => {
   });
 
   it("saves the schedule, CC and own text", async () => {
-    render(<AutomaticEmailsPage />);
+    render(<AutomaticEmailsRoute />);
     fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
     const sheet = within(await screen.findByRole("dialog"));
     fireEvent.click(sheet.getByRole("radio", { name: "Every month" }));
@@ -85,7 +105,7 @@ describe("Automatic emails", () => {
 
   it("gives one customer their own schedule", async () => {
     customers[0].picked = true;
-    render(<AutomaticEmailsPage />);
+    render(<AutomaticEmailsRoute />);
     fireEvent.click(await screen.findByRole("button", { name: "Settings for Shop One" }));
     const sheet = within(await screen.findByRole("dialog"));
     fireEvent.click(sheet.getByRole("switch", { name: "Own schedule" }));
@@ -97,7 +117,7 @@ describe("Automatic emails", () => {
   it("signed invoices have no schedule, and an uncertain one is only sent again after a warning", async () => {
     view.invoices = { ...section, enabled: true, picked: 1, attention: 1 };
     history = [{ id: "x", partyId: "one", customer: "Shop One", dueAt: "2027-01-05T06:00:00Z", from: null, to: null, documentId: "d", documentNumber: "INV-9", status: "UNKNOWN", sentAt: null, toEmails: ["one@shop.ke"], ccEmails: [], reason: "No answer" }];
-    render(<AutomaticEmailsPage />);
+    render(<AutomaticEmailsRoute />);
     fireEvent.click(await screen.findByRole("tab", { name: /Signed invoices/ }));
     expect(screen.queryByText("Schedule")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Show them" }));
@@ -109,7 +129,7 @@ describe("Automatic emails", () => {
 
   it("points to the mailbox when it is not connected", async () => {
     view.mailbox = { ready: false, connected: false, email: "" };
-    render(<AutomaticEmailsPage />);
+    render(<AutomaticEmailsRoute />);
     expect((await screen.findByRole("link", { name: "Connect mailbox" })).getAttribute("href")).toBe("/settings/company-email");
   });
 });

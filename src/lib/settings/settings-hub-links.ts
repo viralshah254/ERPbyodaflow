@@ -203,6 +203,7 @@ export const SETTINGS_SEARCH_KEYWORDS: Record<string, string[]> = {
   "/settings/org": ["company", "organisation", "organization", "name", "logo", "address", "phone"],
   "/settings/print-formats": ["print", "pdf", "invoice layout", "template", "columns", "bank details", "letterhead"],
   "/settings/compliance-documents": ["kra pin certificate", "incorporation", "kebs", "permit", "certificate", "cr12", "tax compliance"],
+  "/settings/company-email": ["mailbox", "connect email", "email setup", "set up", "configure", "configuration", "gmail", "outlook", "email password", "send emails", "sending"],
   "/settings/notifications": ["email", "sms", "whatsapp", "alerts"],
   "/settings/audit-log": ["history", "who changed", "log", "audit trail"],
   "/settings/customizer/modules": ["sidebar", "menu", "enable module", "features"],

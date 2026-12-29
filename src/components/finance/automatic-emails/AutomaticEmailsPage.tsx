@@ -47,16 +47,22 @@ function Fact({ Icon, label, children }: { Icon: typeof Mail; label: string; chi
   );
 }
 
-export function AutomaticEmailsPage() {
+export function AutomaticEmailsPage({ kind, onKindChange }: { kind: AutoEmailKind; onKindChange: (kind: AutoEmailKind) => void }) {
   const enabledForOrg = useOrgContextStore((s) => s.featureFlags.automaticEmails === true);
   const canEdit = useCanWriteFinance();
   const [view, setView] = React.useState<AutoEmailView | null>(null);
   const [error, setError] = React.useState("");
-  const [kind, setKind] = React.useState<AutoEmailKind>("STATEMENT");
   const [pane, setPane] = React.useState<{ name: "customers" | "history"; filter: string }>({ name: "customers", filter: "" });
   const [editing, setEditing] = React.useState(false);
   const [confirmOn, setConfirmOn] = React.useState(false);
   const [switching, setSwitching] = React.useState(false);
+
+  // The kind can also change from search while this page is open.
+  React.useEffect(() => {
+    setPane({ name: "customers", filter: "" });
+    setEditing(false);
+    setConfirmOn(false);
+  }, [kind]);
 
   const refresh = React.useCallback(() => {
     fetchAutoEmails().then((next) => { setView(next); setError(""); }).catch((e: Error) => setError(e.message));
@@ -115,7 +121,7 @@ export function AutomaticEmailsPage() {
                     type="button"
                     role="tab"
                     aria-selected={kind === id}
-                    onClick={() => { setKind(id); setPane({ name: "customers", filter: "" }); }}
+                    onClick={() => onKindChange(id)}
                     className={cn("-mb-px flex items-center gap-2 border-b-2 px-4 py-2.5 text-sm font-medium", kind === id ? "border-primary text-foreground" : "border-transparent text-muted-foreground hover:text-foreground")}
                   >
                     <Icon className="h-4 w-4" aria-hidden />

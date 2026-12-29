@@ -112,3 +112,32 @@ describe("every page is found by its own name, typed the ways people type it", (
     expect(misses).toEqual([]);
   });
 });
+
+describe("automatic email search", () => {
+  it("puts statement and invoice email setup first for the words people type", async () => {
+    const { AUTOMATIC_EMAIL_COMMANDS } = await import("@/config/command-palette");
+    const { isStrongPageMatch } = await import("@/lib/nav/command-palette-nav");
+    const best = (query: string) =>
+      AUTOMATIC_EMAIL_COMMANDS
+        .filter((item) => scoreNavItem(item, query.split(" ")) > 0 && isStrongPageMatch(item, query))
+        .map((item) => item.href.split("tab=")[1]);
+    for (const query of ["email", "emails", "email setup", "set up email", "email configuration", "automatic emails", "send emails to customers"]) {
+      expect(best(query), query).toEqual(["statements", "invoices"]);
+    }
+    for (const query of ["statement email", "send statements", "schedule statements", "customer statement"]) {
+      expect(best(query), query).toEqual(["statements"]);
+    }
+    for (const query of ["invoice email", "send invoice", "sending invoices", "signed invoices", "email signed invoice"]) {
+      expect(best(query), query).toEqual(["invoices"]);
+    }
+    for (const query of ["settings", "customers", "send", "create invoice"]) expect(best(query), query).toEqual([]);
+  });
+
+  it("finds Company email for mailbox and email setup", async () => {
+    const { SETTINGS_HUB_GROUPS, settingsHubCommandItems } = await import("@/lib/settings/settings-hub-links");
+    const item = settingsHubCommandItems(SETTINGS_HUB_GROUPS).find((i) => i.href === "/settings/company-email")!;
+    for (const query of ["mailbox", "email setup", "email configuration", "connect gmail"]) {
+      expect(scoreNavItem(item, query.split(" ")), query).toBeGreaterThan(0);
+    }
+  });
+});

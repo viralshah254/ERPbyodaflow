@@ -13,6 +13,7 @@ import { visibleSettingsHubGroups } from "@/lib/settings/visible-settings-hub";
 import { isFmcgOrg } from "@/lib/fmcg/sfa-customer";
 import { getTutorialForRoute } from "@/config/tutorial";
 import {
+  AUTOMATIC_EMAIL_COMMANDS,
   COMMAND_ACTION_ITEMS,
   COMMAND_NAV_FALLBACK_ITEMS,
   COMMAND_CREATE_ITEMS,
@@ -37,7 +38,7 @@ import {
   recordRecentRoute,
   paymentRecordingCommands,
   scoreNavItem,
-  isStrongTitleMatch,
+  isStrongPageMatch,
   normalizeSearchText,
   type RecentRoute,
 } from "@/lib/nav/command-palette-nav";
@@ -194,6 +195,12 @@ export function CommandPalette() {
     return [...main, ...more];
   }, [navParams, sidebarLayout]);
 
+  // From the full sidebar, so hiding the page from your own menu does not remove it from search.
+  const hasAutomaticEmails = React.useMemo(
+    () => flattenNavSectionsToCommandItems(computeDashboardSidebarSections(navParams)).some((item) => item.href === "/ar/automatic-emails"),
+    [navParams]
+  );
+
   // Flatten sidebar to nav items for the palette (memoized, won't change unless sidebar changes)
   const { canCorrect: canCorrectStock, controlled: stockControlled } = useStockCorrectionAccess();
   const canWriteInventory = useCanWriteInventory();
@@ -228,9 +235,10 @@ export function CommandPalette() {
         keywords: STOCK_CORRECTION_KEYWORDS,
         icon: "ShieldAlert",
       }] : []),
+      ...(hasAutomaticEmails ? AUTOMATIC_EMAIL_COMMANDS : []),
       ...settingsItems,
     ]),
-    [visibleSections, canCorrectStock, canLoadOpeningStock, canOpenSiteNetwork, settingsItems]
+    [visibleSections, hasAutomaticEmails, canCorrectStock, canLoadOpeningStock, canOpenSiteNetwork, settingsItems]
   );
 
   // All non-nav items
@@ -382,7 +390,7 @@ export function CommandPalette() {
     const exactRecords = searchResults.filter(
       (hit) => normalizeSearchText(hit.label) === normalizeSearchText(q)
     );
-    const strongPages = filteredNav.filter((item) => isStrongTitleMatch(item.label, q));
+    const strongPages = filteredNav.filter((item) => isStrongPageMatch(item, q));
     const best: DisplayItem[] = [...exactRecords, ...strongPages].map((item) => ({
       ...(item as DisplayItem),
       _section: "Best match",
