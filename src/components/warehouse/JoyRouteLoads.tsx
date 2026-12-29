@@ -1069,7 +1069,8 @@ function RouteStoreProblemPanel({
       code: line?.sku?.trim() || undefined,
       name: line?.name ?? row.productId,
       need: row.neededQty,
-      have: row.availableQty,
+      // What this pick list can use: stock held for another load does not count.
+      have: roundQty(Math.max(0, row.neededQty - row.shortQty)),
       missing: row.shortQty,
       unit: line?.unit,
     };
@@ -1108,7 +1109,7 @@ function RouteStoreProblemPanel({
                 open={confirming}
                 onOpenChange={setConfirming}
                 title="Leave out the missing stock?"
-                description={leaveOutSummary(note, shorts)}
+                description={leaveOutSummary(note, shorts.filter((row) => row.neededQty - row.availableQty > EPS))}
                 confirmLabel="Leave out"
                 onConfirm={onLeaveOut}
               />
@@ -1853,7 +1854,7 @@ function ConfirmedNoteCard({
             </p>
           ) : canTransferNow ? (
             <p className="text-xs text-muted-foreground">
-              Moves what {routeStore} is short from {fromStore} in one click — no need to open Transfers.
+              Moves the stock this pick list still needs from {fromStore} into {routeStore} in one click. No need to open Transfers.
             </p>
           ) : null}
           <ConfirmDialog
