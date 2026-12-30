@@ -32,6 +32,18 @@ describe("parsePackScan", () => {
     expect(parsePackScan("6162005202071")).toEqual({ code: "6162005202071" });
   });
 
+  it("drops the broken-off start when the scanner restarted the read", () => {
+    expect(parsePackScan("616116161105840756\t12")).toEqual({ code: "6161105840756", pieces: 12 });
+    expect(parsePackScan("616116161105840756")).toEqual({ code: "6161105840756" });
+  });
+
+  it("leaves other long codes as read", () => {
+    // Extra digits do not repeat the start of the barcode.
+    expect(parsePackScan("999996161105840756 12")).toEqual({ code: "999996161105840756", pieces: 12 });
+    // Check digit is wrong.
+    expect(parsePackScan("616116161105840757 12")).toEqual({ code: "616116161105840757", pieces: 12 });
+  });
+
   it("rejects a zero piece count", () => {
     expect(parsePackScan("65433213113 0")).toEqual({ error: "Piece count must be greater than zero" });
   });

@@ -109,6 +109,18 @@ describe("pick & pack wrong scans", () => {
     expect(packed()).toBe("5");
   });
 
+  it("names the product when the scanner restarted the read", async () => {
+    mocks.fetchProductsPageApi.mockResolvedValue({
+      items: [{ id: "p8", sku: "SKU-8", name: "Mixed Spices 100g", barcode: "6161105840756" }],
+      hasMore: false,
+      nextCursor: null,
+    });
+    await open(true);
+    scan("616116161105840756 12");
+    await waitFor(() => expect(area()).toHaveTextContent("Mixed Spices 100g"));
+    expect(area()).toHaveTextContent("6161105840756 · Not on this order");
+  });
+
   it("undo after a wrong scan removes that scan, not the good one before it", async () => {
     await open(true);
     scan("6160000000001 5");

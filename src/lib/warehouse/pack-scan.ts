@@ -156,6 +156,24 @@ export function pushScannerKey(
   };
 }
 
+function isEan13(code: string): boolean {
+  if (!/^\d{13}$/.test(code)) return false;
+  const sum = [...code].reduce((acc, digit, i) => acc + Number(digit) * (i % 2 === 0 ? 1 : 3), 0);
+  return sum % 10 === 0;
+}
+
+/**
+ * A read that broke off and started again leaves the first digits in front of the full
+ * barcode (`61611` + `6161105840756`). Return the full barcode. Only when the extra digits
+ * repeat its start and its check digit is right; at least 3 extra, so 14 and 15 digit
+ * barcodes are left alone.
+ */
+function dropRestartedRead(code: string): string {
+  if (!/^\d{16,25}$/.test(code)) return code;
+  const full = code.slice(-13);
+  return isEan13(full) && full.startsWith(code.slice(0, -13)) ? full : code;
+}
+
 /**
  * USB wedge read: EAN-13 (or other product code), optional whitespace (space or tab),
  * then pieces in the pack. When Tab is swallowed, qty digits may stick to the EAN
@@ -166,7 +184,7 @@ export function parsePackScan(raw: string): ParsedPackScan | { error: string } {
   if (!text) return { error: "Scan a barcode" };
   const tokens = text.split(/\s+/).filter(Boolean);
   if (tokens.length === 1) {
-    const only = tokens[0];
+    const only = dropRestartedRead(tokens[0]);
     const ean13WithQty = /^(\d{13})(\d+)$/.exec(only);
     if (ean13WithQty) {
       const pieces = Number(ean13WithQty[2]);
@@ -181,7 +199,7 @@ export function parsePackScan(raw: string): ParsedPackScan | { error: string } {
     if (!Number.isFinite(pieces) || pieces <= 0) {
       return { error: "Piece count must be greater than zero" };
     }
-    return { code: tokens[0], pieces };
+    return { code: dropRestartedRead(tokens[0]), pieces };
   }
   return { error: "Unrecognised scan. Use the product barcode, or barcode then pieces." };
 }
