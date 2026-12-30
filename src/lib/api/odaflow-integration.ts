@@ -707,3 +707,37 @@ export async function syncProductsToSfaBatchedApi(
   onProgress?.({ done: ids.length, total: ids.length, phase: "done" });
   return aggregate;
 }
+
+export type FailedEmail = {
+  id: string;
+  receivedAt: string;
+  subject: string | null;
+  fileName: string;
+  source: "email" | "whatsapp";
+  poNumber: string | null;
+  customerName: string | null;
+  branchName: string | null;
+  /** "sending" while a retry runs; "no_order" when the file was read but holds no order. */
+  state: "failed" | "sending" | "sent" | "no_order";
+  reason: string | null;
+};
+
+export async function fetchFailedEmails(params: { page: number; limit: number }): Promise<{
+  items: FailedEmail[];
+  total: number;
+}> {
+  requireLiveApi("Odaflow integration");
+  return apiRequest(`/api/integrations/odaflow/failed-emails?page=${params.page}&limit=${params.limit}`);
+}
+
+export async function fetchFailedEmail(id: string): Promise<FailedEmail> {
+  requireLiveApi("Odaflow integration");
+  return apiRequest<FailedEmail>(`/api/integrations/odaflow/failed-emails/${encodeURIComponent(id)}`);
+}
+
+export async function retryFailedEmail(id: string): Promise<FailedEmail> {
+  requireLiveApi("Odaflow integration");
+  return apiRequest<FailedEmail>(`/api/integrations/odaflow/failed-emails/${encodeURIComponent(id)}/retry`, {
+    method: "POST",
+  });
+}

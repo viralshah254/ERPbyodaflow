@@ -21,6 +21,13 @@ describe("settings hub search", () => {
       expect(isStrongPageMatch(item, q)).toBe(true);
     }
   });
+  it("finds the failed LPO emails page by the words people use for it", () => {
+    const item = settingsHubCommandItems(SETTINGS_HUB_GROUPS).find((i) => i.href === "/settings/integrations/failed-emails")!;
+    for (const q of ["failed lpo emails", "failed emails", "failed lpo", "failed orders", "retry email", "missing lpo"]) {
+      expect(hrefs(q)).toContain(item.href);
+      expect(isStrongPageMatch(item, q)).toBe(true);
+    }
+  });
   it("is case-insensitive and requires every word", () => {
     expect(hrefs("CHART accounts")).toEqual(["/settings/financial/chart-of-accounts"]);
     expect(hrefs("zzzz-no-such-setting")).toEqual([]);

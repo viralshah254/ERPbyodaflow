@@ -170,6 +170,14 @@ export const SETTINGS_HUB_GROUPS: SettingsHubGroup[] = [
         requiresPermissions: ["settings.org.read"],
       },
       {
+        href: "/settings/integrations/failed-emails",
+        label: "Failed LPO emails",
+        description: "LPOs that arrived by email or WhatsApp but did not become an order, with Retry",
+        icon: "MailWarning",
+        requiresPermissions: ["automation.integrations.read", "sales.write"],
+        aliases: ["failed emails", "failed orders", "failed lpos", "retry email", "retry lpo", "missing lpo", "email orders"],
+      },
+      {
         href: "/settings/integrations/coolcatch-bot",
         label: "Coolcatch bot (WhatsApp)",
         description: "External bot API keys, shop registry, and webhook URLs",

@@ -4599,6 +4599,14 @@
     "hints": []
   },
   {
+    "route": "/settings/integrations/failed-emails",
+    "title": "Failed LPO emails",
+    "description": "LPOs that arrived by email or WhatsApp but did not become an order. Retry reads the file again and sends the order.",
+    "sections": [],
+    "fields": [],
+    "hints": []
+  },
+  {
     "route": "/settings/integrations/kra",
     "title": "KRA eTIMS",
     "description": "Connect this organisation to KRA so posted tax invoices can be signed.",
