@@ -425,12 +425,31 @@ export async function searchReceiptCustomerOptionsApi(search?: string): Promise<
   return orderReceiptCustomers(rows, search ?? "");
 }
 
-export async function searchArCustomerOptionsApi(search?: string): Promise<PartyLookupOption[]> {
+const AR_CUSTOMER_PAGE_SIZE = 50;
+
+/**
+ * Customer picker. Dropdowns pass `page` and get 50 at a time, more as the list is scrolled; a full list
+ * with balances took seconds for an organisation with thousands of customers. Without `page`: every match.
+ */
+export function searchArCustomerOptionsApi(search?: string): Promise<PartyLookupOption[]>;
+export function searchArCustomerOptionsApi(
+  search: string | undefined,
+  page: { cursor: string | null } | undefined
+): Promise<PartyLookupOption[] | { options: PartyLookupOption[]; nextCursor: string | null }>;
+export async function searchArCustomerOptionsApi(
+  search?: string,
+  page?: { cursor: string | null }
+): Promise<PartyLookupOption[] | { options: PartyLookupOption[]; nextCursor: string | null }> {
   requireLiveApi("AR customer lookup");
   const params = new URLSearchParams();
   if (search?.trim()) params.set("search", search.trim());
+  const offset = Number(page?.cursor ?? 0) || 0;
+  if (page) {
+    params.set("limit", String(AR_CUSTOMER_PAGE_SIZE));
+    if (offset) params.set("offset", String(offset));
+  }
   const payload = await apiRequest<{ items: BackendPartyOption[] }>("/api/ar/customers", { params });
-  return sortPartyLookupOptions(
+  const options = sortPartyLookupOptions(
     payload.items.map((item) =>
       toPartyLookupOption({
         ...item,
@@ -441,6 +460,8 @@ export async function searchArCustomerOptionsApi(search?: string): Promise<Party
     ),
     search ?? ""
   );
+  if (!page) return options;
+  return { options, nextCursor: payload.items.length === AR_CUSTOMER_PAGE_SIZE ? String(offset + AR_CUSTOMER_PAGE_SIZE) : null };
 }
 
 export async function fetchArCustomerSummariesApi(
