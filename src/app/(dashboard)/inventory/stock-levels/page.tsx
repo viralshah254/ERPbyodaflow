@@ -109,6 +109,7 @@ export default function StockLevelsPage() {
   const canLoadOpening = canAdjust || (canWrite && stockCorrection.canCorrect);
   const orgRole = useOrgContextStore((s) => s.orgRole);
   const templateId = useOrgContextStore((s) => s.templateId);
+  const toMinimum = useOrgContextStore((s) => s.featureFlags.minimumStockPlanning === true);
   const fmcg = isFmcgOrg(templateId);
   const isFranchisor = orgRole === "FRANCHISOR";
 
@@ -571,7 +572,7 @@ export default function StockLevelsPage() {
       : []),
     {
       id: "reorderLevel",
-      header: "Reorder Level",
+      header: toMinimum ? "Minimum stock" : "Reorder Level",
       accessor: (row: InventoryStockRow) => (
         <div className="text-right">{row.reorderLevel}</div>
       ),

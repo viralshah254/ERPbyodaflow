@@ -50,6 +50,7 @@ export default function MrpPage() {
   const plant = productionVoice(templateId) === "plant";
   const areaLabel = manufacturingAreaLabel(terminology);
   const canWrite = useCanWriteManufacturing();
+  const toMinimum = useOrgContextStore((state) => state.featureFlags.minimumStockPlanning === true);
   const [applying, setApplying] = React.useState<"all" | string | null>(null);
 
   const [search, setSearch] = React.useState("");
@@ -205,32 +206,43 @@ export default function MrpPage() {
           </span>
         ),
       },
+      ...(toMinimum
+        ? [
+            {
+              id: "minimum",
+              header: "Minimum",
+              accessor: (r: ManufacturingMrpSuggestion) => (
+                <span className="tabular-nums text-sm">{r.minimumQty ? r.minimumQty.toLocaleString() : "—"}</span>
+              ),
+            },
+          ]
+        : []),
       {
         id: "required",
         header: "Required",
         accessor: (r: ManufacturingMrpSuggestion) => (
-          <span className="tabular-nums text-sm">{r.requiredQty}</span>
+          <span className="tabular-nums text-sm">{toMinimum ? r.requiredQty.toLocaleString() : r.requiredQty}</span>
         ),
       },
       {
         id: "onHand",
         header: "On hand",
         accessor: (r: ManufacturingMrpSuggestion) => (
-          <span className="tabular-nums text-sm">{r.onHandQty}</span>
+          <span className="tabular-nums text-sm">{toMinimum ? r.onHandQty.toLocaleString() : r.onHandQty}</span>
         ),
       },
       {
         id: "incoming",
-        header: "Incoming",
+        header: toMinimum ? "On order" : "Incoming",
         accessor: (r: ManufacturingMrpSuggestion) => (
-          <span className="tabular-nums text-sm">{r.incomingQty}</span>
+          <span className="tabular-nums text-sm">{toMinimum ? r.incomingQty.toLocaleString() : r.incomingQty}</span>
         ),
       },
       {
         id: "shortage",
-        header: "Shortage",
+        header: toMinimum ? "Make / buy" : "Shortage",
         accessor: (r: ManufacturingMrpSuggestion) => (
-          <span className="tabular-nums text-sm font-semibold text-destructive">{r.shortageQty}</span>
+          <span className="tabular-nums text-sm font-semibold text-destructive">{toMinimum ? r.shortageQty.toLocaleString() : r.shortageQty}</span>
         ),
       },
       {
@@ -267,14 +279,14 @@ export default function MrpPage() {
           ),
       },
     ],
-    [applying, canWrite, raiseWorkOrders, templateId]
+    [applying, canWrite, raiseWorkOrders, templateId, toMinimum]
   );
 
   return (
     <PageShell className={LIST_PAGE_SHELL_CLASS}>
       <PageHeader
         title="MRP"
-        description="What to make and what to buy so open orders can be packed."
+        description={toMinimum ? "What to make and what to buy to keep every item at its minimum stock level." : "What to make and what to buy so open orders can be packed."}
         breadcrumbs={[
           { label: areaLabel, href: "/manufacturing/boms" },
           { label: "MRP" },
@@ -284,7 +296,8 @@ export default function MrpPage() {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" asChild><Link href="/inventory/replenishment-policy">Store policies</Link></Button>
-            {canWrite && (summary.workOrderSuggestions > 0 || summary.purchaseSuggestions > 0) ? (
+            {/* With hundreds of items below minimum, one click would raise hundreds of drafts. Raise them row by row. */}
+            {canWrite && !toMinimum && (summary.workOrderSuggestions > 0 || summary.purchaseSuggestions > 0) ? (
               <Button size="sm" disabled={applying != null} onClick={() => void raiseWorkOrders()}>
                 {applying === "all" ? "Raising…" : summary.workOrderSuggestions === 0 ? "Raise purchase drafts" : summary.purchaseSuggestions === 0 ? "Raise work order drafts" : "Raise drafts"}
               </Button>
@@ -335,8 +348,10 @@ export default function MrpPage() {
 
         <div className="space-y-3">
           <p className="text-sm text-muted-foreground max-w-3xl">
-            Open approved and partly shipped orders are netted against usable stock. Formula scrap is included in
-            the required quantity. Items with a {terms.formula} become work orders. Items without one are purchases.
+            {toMinimum
+              ? "Required is the minimum stock level plus open orders and anything needed for production. On order counts draft and open work orders, requisitions and purchase orders. "
+              : "Open approved and partly shipped orders are netted against usable stock. Formula scrap is included in the required quantity. "}
+            Items with a {terms.formula} become work orders. Items without one are purchases.
             Raising drafts uses {planRun ? `plan ${planRun.number}` : "the saved plan version"}, so a later stock
             movement does not change the batch you already saved.
           </p>
@@ -416,7 +431,7 @@ export default function MrpPage() {
                   unitNotice
                     ? "MRP stays empty until this product's units are fixed."
                     : !search.trim() && !typeFilter
-                      ? "Nothing to make or buy. Open order quantities are covered by stock on hand."
+                      ? (toMinimum ? "Nothing to make or buy. Every item is at or above its minimum." : "Nothing to make or buy. Open order quantities are covered by stock on hand.")
                       : "No shortages match your filters."
                 }
                 scrollMode="natural"

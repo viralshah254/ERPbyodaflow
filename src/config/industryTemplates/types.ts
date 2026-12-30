@@ -70,6 +70,8 @@ export type FeatureFlagKey =
   | "paymentEditing"
   /** History was imported from Tally, not Sage: list filters say so and Sage-only fields are hidden (Top Food). */
   | "tallyHistory"
+  /** MRP plans to each product's minimum stock level, and Stock Levels shows it (Top Food). */
+  | "minimumStockPlanning"
   /** Statements on a schedule and signed invoices, emailed to picked customers from the company mailbox. */
   | "automaticEmails";
 

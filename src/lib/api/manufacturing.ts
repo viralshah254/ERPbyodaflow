@@ -246,6 +246,8 @@ export type ManufacturingMrpSuggestion = {
   onHandQty: number;
   incomingQty: number;
   shortageQty: number;
+  /** Set only when the company plans to minimum stock levels. */
+  minimumQty?: number;
   reason: string;
   bomId?: string;
 };
