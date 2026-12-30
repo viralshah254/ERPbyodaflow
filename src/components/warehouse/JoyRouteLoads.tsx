@@ -1576,7 +1576,8 @@ function ConfirmedNoteCard({
   const [busy, setBusy] = React.useState<string | null>(null);
   const [problem, setProblem] = React.useState<RouteStoreProblem | null>(null);
   const [confirmTransfer, setConfirmTransfer] = React.useState(false);
-  const [postedTransfer, setPostedTransfer] = React.useState<{ id: string; number: string } | null>(null);
+  const [justPosted, setPostedTransfer] = React.useState<{ id: string; number: string } | null>(null);
+  const postedTransfer = justPosted ?? note.stockTransfer ?? null;
   const [mode, setMode] = React.useState<RouteDocuments>(() => readRouteDocuments(note));
   const crateRows: CrateTableRow[] = sortByJoySku(note.lines).map((line) => ({
     productId: line.productId,
@@ -1892,11 +1893,11 @@ function ConfirmedNoteCard({
           </div>
           {postedTransfer ? (
             <p className="text-xs text-muted-foreground">
-              {postedTransfer.number} is in {routeStore}. Print the transfer note for the store floor.
+              {postedTransfer.number} is in {routeStore}. The transfer note shows what moved, and any quantity changed on the pick list before it.
             </p>
           ) : canTransferNow ? (
             <p className="text-xs text-muted-foreground">
-              Moves everything on this pick list from {fromStore} into {routeStore}, once. No need to open Transfers.
+              Moves the quantities shown above from {fromStore} into {routeStore}, once. If {fromStore} is short, click the product and lower its orders first.
             </p>
           ) : null}
           <ConfirmDialog
@@ -1911,7 +1912,7 @@ function ConfirmedNoteCard({
             problem.items?.length ? (
               <ShortageList
                 title={`Not enough in ${fromStore} to transfer`}
-                detail={`These products are short in ${fromStore}. Top up dispatch, then transfer again.`}
+                detail={`These products are short in ${fromStore}. Top up dispatch, or click the product above and lower its orders, then transfer again.`}
                 items={problem.items}
               />
             ) : (
@@ -2498,6 +2499,15 @@ function DocumentsDoneCard({ note, canLoad, onChanged }: { note: JoyLoadNote; ca
             <p className="text-xs text-muted-foreground">Select invoices to sign and post.</p>
           ) : null}
           <JoyPrintAllInvoices note={note} invoices={printableInvoices} disabled={busy != null} />
+          {note.stockTransfer ? (
+            <Button
+              variant="outline"
+              onClick={() => void printTransferPdf(note.stockTransfer!.id, note.stockTransfer!.number, (message) => toast.error(message))}
+            >
+              <Printer className="mr-1.5 size-4" aria-hidden />
+              Print transfer
+            </Button>
+          ) : null}
         </div>
         <DocumentBusinessDateDialog
           open={postTarget != null}

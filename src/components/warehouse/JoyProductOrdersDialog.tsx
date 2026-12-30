@@ -233,6 +233,7 @@ export function JoyProductOrdersDialog({
             <Dialog.Description className="mt-1 text-sm text-muted-foreground">
               {sku ? <span className="font-medium text-foreground">SKU {sku}. </span> : null}
               Each row is a customer who ordered this product. Saving a quantity updates that sales order.
+              Until the stock is transferred, it also changes what the transfer moves, and the change is kept on the transfer note.
               Once an invoice or delivery note exists, the quantity stays.
             </Dialog.Description>
           </div>

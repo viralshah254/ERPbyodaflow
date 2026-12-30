@@ -302,6 +302,8 @@ export type JoyLoadNote = {
   transferRequired?: boolean;
   /** Its one transfer is done: Transfer stock is no longer offered. */
   transferDone?: boolean;
+  /** The posted transfer, so its note (with any pick list changes) can be printed any time. */
+  stockTransfer?: { id: string; number: string };
   lastError?: string;
   loadedAt?: string;
   invoicedAt?: string;

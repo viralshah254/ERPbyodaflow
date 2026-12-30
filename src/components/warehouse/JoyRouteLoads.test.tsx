@@ -799,6 +799,27 @@ it("transfers pick-list shortfalls from dispatch into the route store", async ()
   await waitFor(() => expect(printTransferPdf).toHaveBeenCalledWith("trf-1", "TRF-0009", expect.any(Function)));
 });
 
+it("keeps Print transfer on the pick list after the page is opened again", async () => {
+  const { printTransferPdf } = await import("@/lib/api/warehouse-transfers");
+  const base = {
+    id: "n2", number: "LDN-0007", date: "2026-11-25T07:00:00.000Z", truck: "KDA 123A",
+    routeWarehouseId: "kajiado", routeWarehouseName: "KAJIADO SUN", fulfilmentWarehouseId: "kajiado", fulfilmentWarehouseName: "KAJIADO SUN",
+    salesOrderIds: ["so-3"],
+    lines: [{
+      productId: "cake", sku: "25", name: "JOY HALF DECORATED CAKE (550 GMS)", unit: "EA", orderedQty: 10,
+      allocations: [{ salesOrderId: "so-3", salesOrderNumber: "500020", customerName: "Shop", lineId: "l1", orderedQty: 10, invoiceQty: 10 }],
+    }],
+    results: [], transferDone: true, stockTransfer: { id: "trf-7", number: "TRF-0070" },
+  };
+  for (const status of ["CONFIRMED", "INVOICED"]) {
+    api.notes = [{ ...base, status }];
+    render(<JoyLoaderNote noteId="n2" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Print transfer" }));
+    await waitFor(() => expect(printTransferPdf).toHaveBeenLastCalledWith("trf-7", "TRF-0070", expect.any(Function)));
+    cleanup();
+  }
+});
+
 it("lists every product short in dispatch when transfer cannot move stock", async () => {
   access.write = true;
   api.transfer.mockRejectedValueOnce(
