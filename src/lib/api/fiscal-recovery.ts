@@ -1,9 +1,12 @@
 import { apiRequest, requireLiveApi } from "./client";
 import type { KraSigningRecord } from "@/lib/kra/kra-signing";
+export type FiscalPostingCheck = { summary: string; points: string[]; documents: { id: string; typeKey: string; number: string }[] };
 export type FiscalRecoveryAttempt = {
   _id: string; documentId: string; documentNumber?: string | null; typeKey: string; provider: "incotex" | "etims_oscu";
   state: "QUEUED" | "PREPARED" | "DISPATCHING" | "UNCERTAIN" | "SIGNED" | "POSTED" | "RELEASED";
   queue?: "waiting" | "ready"; waitingForDocumentNumber?: string | null;
+  /** Why an accepted document should be looked at before anyone finishes posting it. */
+  check?: FiscalPostingCheck | null;
   generation: number; documentHash: string; payloadHash?: string; payload?: Record<string, unknown>; requestNumber?: number;
   createdAt: string; updatedAt: string; dispatchedAt?: string; error?: string; receipt?: KraSigningRecord;
   review?: { digest: string; outcome: "ACCEPTED" | "NOT_ACCEPTED"; reason: string; evidenceReference: string; proposedBy: string; proposedAt: string };

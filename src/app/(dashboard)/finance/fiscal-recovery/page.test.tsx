@@ -42,5 +42,14 @@ describe("fiscal recovery workspace", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Clear this attempt" }));
     await waitFor(() => expect(mocks.approve).toHaveBeenCalledWith("org:credit", "reviewed-evidence-digest"));
   });
-
+  it("shows why an accepted invoice is stuck instead of telling people to finish posting", async () => {
+    const stuck = { ...attempt, state: "SIGNED", documentNumber: "INV2", typeKey: "invoice", check: { summary: "Looks like a copy of INV1", points: ["One of the two invoices needs a credit note."], documents: [{ id: "real", typeKey: "invoice", number: "INV1" }] } };
+    mocks.fetch.mockResolvedValue({ contract: "fiscal-recovery-v1", rows: [stuck], hasMore: false }); mocks.detail.mockResolvedValue(stuck);
+    render(<Page/>);
+    expect(await screen.findByText("One of the two invoices needs a credit note.")).toBeInTheDocument();
+    expect(screen.getByText("Looks like a copy of INV1")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Open INV1/ })).toHaveAttribute("href", "/docs/invoice/real");
+    expect(screen.getByText(/Do not finish posting it yet/)).toBeInTheDocument();
+    expect(screen.queryByText("Recover posting")).not.toBeInTheDocument();
+  });
 });
