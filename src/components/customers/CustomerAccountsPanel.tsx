@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useHistorySystem } from "@/lib/org/history-system";
 import Link from "next/link";
 import { CustomerLink } from "@/components/customers/CustomerLink";
 import { CustomerMergeDialog } from "@/components/customers/CustomerMergeDialog";
@@ -68,6 +69,7 @@ export function CustomerAccountsPanel({
   const { settings: financialSettings } = useFinancialSettings();
   const currency = financialSettings.baseCurrency?.trim()?.toUpperCase() || "KES";
 
+  const fromSage = useHistorySystem() === "Sage";
   const [search, setSearch] = React.useState("");
   const [debouncedSearch, setDebouncedSearch] = React.useState("");
   const [paymentClass, setPaymentClass] = React.useState<"all" | "CASH" | "CREDIT">("all");
@@ -380,7 +382,7 @@ export function CustomerAccountsPanel({
             <span className="text-muted-foreground text-sm">—</span>
           ),
       },
-      {
+      ...(fromSage ? [{
         id: "sageId",
         header: "Sage ID",
         accessor: (row: ArCustomerSummary) =>
@@ -389,7 +391,7 @@ export function CustomerAccountsPanel({
           ) : (
             <span className="text-muted-foreground text-sm">—</span>
           ),
-      },
+      }] : []),
       {
         id: "group",
         header: "Group",
@@ -495,7 +497,7 @@ export function CustomerAccountsPanel({
         className: "w-[50px]",
       },
     ],
-    [canWriteSales, currency, onEditCustomerIdChange, router, termById, terms]
+    [canWriteSales, currency, fromSage, onEditCustomerIdChange, router, termById, terms]
   );
 
   const openCreate = () => {
@@ -649,8 +651,8 @@ export function CustomerAccountsPanel({
       >
         <div className="space-y-4 pr-4">
           <KraTaxPinField value={form.taxId} onChange={(taxId) => setForm((prev) => ({ ...prev, taxId }))} />
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-2">
+          <div className={fromSage ? "grid grid-cols-2 gap-3" : undefined}>
+            {fromSage ? <div className="space-y-2">
               <Label>Sage customer ID</Label>
               <Input
                 value={form.sageDcLink}
@@ -659,7 +661,7 @@ export function CustomerAccountsPanel({
                 }
                 inputMode="numeric"
               />
-            </div>
+            </div> : null}
             <div className="space-y-2">
               <Label>Account group</Label>
               <Select

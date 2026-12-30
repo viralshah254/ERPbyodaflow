@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useHistorySystem } from "@/lib/org/history-system";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -24,6 +25,7 @@ export function CustomerCreditTab(props: { partyId: string; onSaved?: () => void
   const [paymentTermsId, setPaymentTermsId] = React.useState("");
   const [creditControlMode, setCreditControlMode] = React.useState<"AMOUNT" | "DAYS" | "HYBRID">("AMOUNT");
   const [onHold, setOnHold] = React.useState(false);
+  const fromSage = useHistorySystem() === "Sage";
   const [sageDcLink, setSageDcLink] = React.useState("");
   const [arApGroup, setArApGroup] = React.useState("");
   const [maxAge, setMaxAge] = React.useState("");
@@ -180,11 +182,11 @@ export function CustomerCreditTab(props: { partyId: string; onSaved?: () => void
           </SelectContent>
         </Select>
       </div>
-      <div className="grid grid-cols-2 gap-3">
-        <div className="space-y-2">
+      <div className={fromSage ? "grid grid-cols-2 gap-3" : undefined}>
+        {fromSage ? <div className="space-y-2">
           <Label>Sage customer ID</Label>
           <Input value={sageDcLink} onChange={(e) => setSageDcLink(e.target.value.replace(/[^\d]/g, ""))} disabled={!canEdit} />
-        </div>
+        </div> : null}
         <div className="space-y-2">
           <Label>Account group</Label>
           <Select value={arApGroup || "__none__"} onValueChange={(v) => setArApGroup(v === "__none__" ? "" : v)} disabled={!canEdit}>

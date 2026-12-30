@@ -2,6 +2,7 @@
 import { Table as InteractiveTable } from "@/components/ui/table";
 
 import * as React from "react";
+import { useHistorySystem } from "@/lib/org/history-system";
 import Link from "next/link";
 import { ArrowUpRight, Search, LayoutGrid, List, Factory, Package, ShoppingCart, Truck, Wallet, FileBarChart2, Star } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -59,6 +60,7 @@ export function FmcgReportCoverage({ search: pageSearch, onSearchChange }: {
   const search = pageSearch ?? localSearch;
   const setSearch = onSearchChange ?? setLocalSearch;
   const [group, setGroup] = React.useState("All reports");
+  const fromSage = useHistorySystem() === "Sage";
   const [view, setView] = React.useState<"library" | "sage">("library");
   const [status, setStatus] = React.useState("available");
   const allowed = (permission: string) => permissions.includes("*") || permissions.includes(permission);
@@ -84,10 +86,10 @@ export function FmcgReportCoverage({ search: pageSearch, onSearchChange }: {
     <div className="p-3">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <p role="status" className="text-xs text-muted-foreground">{filtered.length} {filtered.length === 1 ? "result" : "results"}</p>
-        <div className="flex gap-1" role="group" aria-label="Report view">
+        {fromSage ? <div className="flex gap-1" role="group" aria-label="Report view">
           <Button size="sm" variant={view === "library" ? "secondary" : "ghost"} aria-pressed={view === "library"} onClick={() => setView("library")}><LayoutGrid className="mr-2 h-3.5 w-3.5" />Library</Button>
           <Button size="sm" variant={view === "sage" ? "secondary" : "ghost"} aria-pressed={view === "sage"} onClick={() => setView("sage")}><List className="mr-2 h-3.5 w-3.5" />Sage map</Button>
-        </div>
+        </div> : null}
       </div>
       {view === "library" ? (
         <ul className="divide-y rounded-lg border">
@@ -110,6 +112,6 @@ export function FmcgReportCoverage({ search: pageSearch, onSearchChange }: {
         </ul>
       ) : <div className="max-h-[38rem] overflow-auto rounded-lg border"><InteractiveTable className="w-full text-sm"><thead className="sticky top-0 z-10 bg-muted"><tr className="text-left"><th className="p-3">Sage report</th><th className="p-3">Module</th><th className="p-3">ERP destination</th></tr></thead><tbody>{filtered.map((entry) => <tr className="border-t hover:bg-muted/30" key={entry.id}><td className="p-3 font-medium">{entry.name}</td><td className="p-3 text-muted-foreground">{entry.group}</td><td className="p-3">{entry.href ? <Link className="inline-flex items-center gap-2 text-primary hover:underline" href={entry.href}>{entry.status === "new-report" ? "Open report" : "Open workspace"}<ArrowUpRight className="h-3.5 w-3.5" /></Link> : <span className="text-muted-foreground">{entry.kind === "submenu" ? "Report list needed" : "Pending build / setup"}</span>}</td></tr>)}</tbody></InteractiveTable></div>}
     {!filtered.length && <div className="rounded-xl border border-dashed px-6 py-16 text-center"><Search className="mx-auto mb-3 h-7 w-7 text-muted-foreground" /><p className="font-medium">No matching reports</p><p className="mt-2 text-sm text-muted-foreground">Try a different module, search term or availability filter.</p><Button variant="ghost" className="mt-4" onClick={() => { setSearch(""); setGroup("All reports"); setStatus("all"); setOnlyFavorites(false); }}>Clear filters</Button></div>}
-    <p className="mt-6 text-xs leading-5 text-muted-foreground">Existing workspace links help locate familiar functions. Matching Sage layouts and financial completeness still require client acceptance.</p></div>
+    {fromSage ? <p className="mt-6 text-xs leading-5 text-muted-foreground">Existing workspace links help locate familiar functions. Matching Sage layouts and financial completeness still require client acceptance.</p> : null}</div>
   </section>;
 }

@@ -9,6 +9,7 @@ import {
 } from "@/lib/docs/invoice-payment-method";
 import { fetchDistributionRoutes } from "@/lib/api/distribution";
 import * as React from "react";
+import { useHistorySystem } from "@/lib/org/history-system";
 import {
   Sheet,
   SheetContent,
@@ -1807,10 +1808,11 @@ function SageAccountFields({
   form: FormState;
   setField: <K extends keyof FormState>(key: K, value: FormState[K]) => void;
 }) {
+  const fromSage = useHistorySystem() === "Sage";
   return (
     <>
-      <div className="grid grid-cols-2 gap-3">
-        <div className="space-y-2">
+      <div className={fromSage ? "grid grid-cols-2 gap-3" : undefined}>
+        {fromSage ? <div className="space-y-2">
           <FieldLabel htmlFor="sage-dclink" optional>
             Sage customer ID
           </FieldLabel>
@@ -1821,7 +1823,7 @@ function SageAccountFields({
             placeholder="From Sage"
             inputMode="numeric"
           />
-        </div>
+        </div> : null}
         <div className="space-y-2">
           <FieldLabel>Account group</FieldLabel>
           <Select

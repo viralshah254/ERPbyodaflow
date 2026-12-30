@@ -66,6 +66,8 @@ export type FeatureFlagKey =
   | "packWrongScanList"
   /** Pick & pack can be saved part-way as a draft and finished later (Top Food). */
   | "pickPackDraft"
+  /** History was imported from Tally, not Sage: list filters say so and Sage-only fields are hidden (Top Food). */
+  | "tallyHistory"
   /** Statements on a schedule and signed invoices, emailed to picked customers from the company mailbox. */
   | "automaticEmails";
 

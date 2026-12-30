@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { useHistorySystem } from "@/lib/org/history-system";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Icons from "lucide-react";
 import { toast } from "sonner";
@@ -42,6 +43,7 @@ export function CustomerMergeDialog({
   onMerged,
   pollMs = 2_000,
 }: CustomerMergeDialogProps) {
+  const historySystem = useHistorySystem();
   const [query, setQuery] = React.useState("");
   const [options, setOptions] = React.useState<PartyLookupOption[]>([]);
   const [searching, setSearching] = React.useState(false);
@@ -328,8 +330,8 @@ export function CustomerMergeDialog({
                     This cannot be undone.
                   </p>
                   <p className="text-muted-foreground">
-                    A customer with a long history, such as one imported from
-                    Sage, can take several minutes to merge. Please be patient
+                    A customer with a long history, such as one imported from{" "}
+                    {historySystem}, can take several minutes to merge. Please be patient
                     and wait for it to finish.
                   </p>
                 </div>

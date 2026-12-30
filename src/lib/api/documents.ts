@@ -882,8 +882,11 @@ export type FetchDocumentListOpts = {
   source?: DocumentListSource;
 };
 
-/** Which documents a sales list shows. "live" hides imported Sage Evolution history. */
-export type DocumentListSource = "live" | "sage" | "all";
+/**
+ * Which documents a sales list shows. "live" hides imported Sage Evolution history. Companies that
+ * came from Tally use "erp" (made since) and "tally" (imported) instead.
+ */
+export type DocumentListSource = "live" | "sage" | "erp" | "tally" | "all";
 
 export type FetchDocumentListPageResult = {
   items: DocListRow[];

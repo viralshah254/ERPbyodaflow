@@ -38,6 +38,7 @@ import { COMPLAINT_CREDIT_REASONS } from "@/lib/api/returns-policy";
 import { fetchPartySitesApi } from "@/lib/api/party-sites";
 import { AsyncSearchableSelect, type AsyncSearchableSelectOption } from "@/components/ui/async-searchable-select";
 import { DateRangeFilter } from "@/components/ui/date-range-filter";
+import { useHistorySystem } from "@/lib/org/history-system";
 import { ListTotalsBar } from "@/components/ui/list-totals-bar";
 
 const PAGE_SIZE = 25;
@@ -50,6 +51,13 @@ const SOURCE_OPTIONS: Array<{ label: string; value: string }> = [
   { label: "Live + Sage", value: "" },
   { label: "Live only", value: "live" },
   { label: "Sage history", value: "sage" },
+];
+
+/** The same choice for a company whose history came from Tally. */
+const TALLY_SOURCE_OPTIONS: Array<{ label: string; value: string }> = [
+  { label: "Live + Tally", value: "" },
+  { label: "Live only", value: "erp" },
+  { label: "Tally history", value: "tally" },
 ];
 
 const EMPTY_FILTER_OPTIONS: SalesOrderListFilterOptions = {
@@ -236,6 +244,7 @@ export function SalesBillingListPanel({
   const [salesRepName, setSalesRepName] = React.useState("");
   const [createdFrom, setCreatedFrom] = React.useState("");
   const [createdTo, setCreatedTo] = React.useState("");
+  const sourceOptions = useHistorySystem() === "Tally" ? TALLY_SOURCE_OPTIONS : SOURCE_OPTIONS;
   const [sourceFilter, setSourceFilter] = React.useState<"" | Exclude<DocumentListSource, "all">>("");
   const [creditKind, setCreditKind] = React.useState<"" | "returns" | "credits">("");
   const [returnReasonFilter, setReturnReasonFilter] = React.useState("");
@@ -474,7 +483,7 @@ export function SalesBillingListPanel({
       chips.push({ id: "status", label: "Status", value: opt?.label ?? statusFilter });
     }
     if (sourceFilter) {
-      chips.push({ id: "source", label: "Showing", value: SOURCE_OPTIONS.find((o) => o.value === sourceFilter)?.label ?? sourceFilter });
+      chips.push({ id: "source", label: "Showing", value: sourceOptions.find((o) => o.value === sourceFilter)?.label ?? sourceFilter });
     }
     if (returnedNotes && creditKind) {
       chips.push({ id: "creditKind", label: "Type", value: CREDIT_KIND_OPTIONS.find((o) => o.value === creditKind)?.label ?? creditKind });
@@ -512,6 +521,7 @@ export function SalesBillingListPanel({
     statusFilter,
     statusOptions,
     sourceFilter,
+    sourceOptions,
     createdFrom,
     createdTo,
     search,
@@ -814,7 +824,7 @@ export function SalesBillingListPanel({
             value: statusFilter,
             onChange: setStatusFilter,
           },
-          // Delivery notes have no Sage history to choose between.
+          // Delivery notes have no imported history to choose between.
           ...(returnedNotes
             ? [
                 {
@@ -839,9 +849,10 @@ export function SalesBillingListPanel({
                 {
                   id: "source",
                   label: "Showing",
-                  options: SOURCE_OPTIONS,
+                  options: sourceOptions,
                   value: sourceFilter,
-                  onChange: (value: string) => setSourceFilter(value === "sage" || value === "live" ? value : ""),
+                  onChange: (value: string) =>
+                    setSourceFilter(sourceOptions.some((o) => o.value === value) ? (value as typeof sourceFilter) : ""),
                 },
               ]),
           ...(routeColumns
