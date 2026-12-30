@@ -71,4 +71,12 @@ describe("adjustment stock effect", () => {
     expect((screen.getByLabelText("Adjustment stock effect") as HTMLSelectElement).disabled).toBe(true);
     expect(screen.queryByRole("button")).toBeNull();
   });
+  it("offers goods returns without company costing only when the organisation allows them", async () => {
+    const option = async () => (await screen.findByRole("option", { name: /^Damages/ })) as HTMLOptionElement;
+    render(<DocumentAdjustmentEffect document={{ ...doc, companyAverageCosting: false }} canEdit onSaved={async () => {}} />);
+    expect((await option()).disabled).toBe(true);
+    cleanup();
+    render(<DocumentAdjustmentEffect document={{ ...doc, companyAverageCosting: false, goodsReturnsAllowed: true }} canEdit onSaved={async () => {}} />);
+    expect((await option()).disabled).toBe(false);
+  });
 });

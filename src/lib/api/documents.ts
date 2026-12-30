@@ -152,6 +152,7 @@ type BackendDocumentDetail = {
   customerReturnNumber?: string;
   stockAccountingVersion?: number;
   companyAverageCosting?: boolean;
+  goodsReturnsAllowed?: boolean;
   id: string;
   number: string;
   date: string;
@@ -475,6 +476,9 @@ export type DocumentConvertPayload = {
   currency?: string;
   outputTemplateId?: string;
   lines?: Array<{ sourceLineId?: string; quantity?: number }>;
+  /** Credit note from an invoice (org flag uncostedReturns): stock effect and reason for the new draft. */
+  adjustmentEffect?: "PRICE_DECREASE" | "PHYSICAL_RETURN";
+  returnReason?: string;
 };
 
 export type DocumentPostingPreviewLine = {
@@ -523,6 +527,7 @@ function mapDocumentDetail(
     ...(payload.customerReturnNumber ? { customerReturnNumber: payload.customerReturnNumber } : {}),
     stockAccountingVersion: payload.stockAccountingVersion,
     companyAverageCosting: payload.companyAverageCosting,
+    ...(payload.goodsReturnsAllowed ? { goodsReturnsAllowed: true } : {}),
     ...(payload.priceListId ? { priceListId: payload.priceListId } : {}),
     ...(payload.priceListName ? { priceListName: payload.priceListName } : {}),
     ...(payload.taxConfigId ? { taxConfigId: payload.taxConfigId } : {}),

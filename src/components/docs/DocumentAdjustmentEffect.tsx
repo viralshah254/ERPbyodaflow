@@ -98,6 +98,7 @@ export function DocumentAdjustmentEffect({ document, canEdit, onSaved }: { docum
 
   if (document.stockAccountingVersion !== 1) return <p className="text-xs font-normal text-muted-foreground">Update the connected backend to manage stock effects with return accounting.</p>;
 
+  const goodsReturns = document.companyAverageCosting || document.goodsReturnsAllowed;
   const physicalReady = effect !== "PHYSICAL_RETURN" || ((routeChosen || Boolean(returnReason)) && Boolean(warehouse));
   const supplierReady = effect !== "SUPPLIER_RETURN" || Boolean(warehouse);
 
@@ -133,9 +134,9 @@ export function DocumentAdjustmentEffect({ document, canEdit, onSaved }: { docum
           <option disabled={!document.companyAverageCosting} value="SUPPLIER_RETURN">Return goods to supplier</option>
         ) : <>
           {routeOpen ? (
-            <option disabled={!document.companyAverageCosting} value={ROUTE_RETURN}>Goods came back — pick the store</option>
+            <option disabled={!goodsReturns} value={ROUTE_RETURN}>Goods came back — pick the store</option>
           ) : reasons.filter((reason) => reason.code !== "ROUTE_ACCOUNT").map((reason) => (
-            <option key={reason.code} disabled={!document.companyAverageCosting} value={`PHYSICAL:${reason.code}`}>{reason.label} — pick destination warehouse</option>
+            <option key={reason.code} disabled={!goodsReturns} value={`PHYSICAL:${reason.code}`}>{reason.label} — pick destination warehouse</option>
           ))}
         </>}
       </> : <option value="PRICE_INCREASE">Additional charge — no stock movement</option>}

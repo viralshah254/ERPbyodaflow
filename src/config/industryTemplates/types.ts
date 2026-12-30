@@ -72,6 +72,8 @@ export type FeatureFlagKey =
   | "tallyHistory"
   /** MRP plans to each product's minimum stock level, and Stock Levels shows it (Top Food). */
   | "minimumStockPlanning"
+  /** Customer returns without a stock cost, from the customer and invoice, including Tally invoices (Top Food). */
+  | "uncostedReturns"
   /** Statements on a schedule and signed invoices, emailed to picked customers from the company mailbox. */
   | "automaticEmails";
 

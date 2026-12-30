@@ -229,6 +229,8 @@ export type DocumentDetailRecord = {
   customerReturnNumber?: string;
   stockAccountingVersion?: number;
   companyAverageCosting?: boolean;
+  /** Credit notes: goods may be returned although no stock cost is kept (org flag uncostedReturns). */
+  goodsReturnsAllowed?: boolean;
   id: string;
   type: DocTypeKey;
   number: string;

@@ -43,6 +43,7 @@ export function CreditNoteEditor({
   /** Raised from the Credit notes screen for a customer complaint: reasons are expiry, mould, damages. */
   const complaint = !supplier && document.complaintCredit === true;
   const returnEffect: Effect = supplier ? "SUPPLIER_RETURN" : "PHYSICAL_RETURN";
+  const goodsReturns = document.companyAverageCosting || document.goodsReturnsAllowed;
   const source = document.sourceDocument;
   const covers = document.coveredInvoices?.length
     ? document.coveredInvoices
@@ -224,7 +225,7 @@ export function CreditNoteEditor({
                 <label className={`flex items-start gap-2 rounded-md border px-2.5 py-2 text-sm has-[:disabled]:opacity-70 ${physicalSelected ? "border-primary bg-primary/5" : ""}`}>
                   <input type="radio" name="credit-stock-effect" className="mt-1 accent-primary"
                     checked={physicalSelected}
-                    disabled={!document.companyAverageCosting}
+                    disabled={!goodsReturns}
                     onChange={() => {
                       onEffect("PHYSICAL_RETURN");
                       onReturnReason("");
@@ -239,7 +240,7 @@ export function CreditNoteEditor({
                 <label key={reason.code} className={`flex items-start gap-2 rounded-md border px-2.5 py-2 text-sm has-[:disabled]:opacity-70 ${physicalSelected && returnReason === reason.code ? "border-primary bg-primary/5" : ""}`}>
                   <input type="radio" name="credit-stock-effect" className="mt-1 accent-primary"
                     checked={physicalSelected && returnReason === reason.code}
-                    disabled={!document.companyAverageCosting}
+                    disabled={!goodsReturns}
                     onChange={() => selectReason(reason.code)} />
                   <span>
                     <span className="block font-medium">{reason.label}</span>
