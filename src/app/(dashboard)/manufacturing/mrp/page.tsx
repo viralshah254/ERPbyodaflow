@@ -53,6 +53,11 @@ export default function MrpPage() {
   const toMinimum = useOrgContextStore((state) => state.featureFlags.minimumStockPlanning === true);
   const [applying, setApplying] = React.useState<"all" | string | null>(null);
 
+  /** Ticked rows, kept while moving between pages. A make row's id ends in ":wo", a buy row's starts with "buy:". */
+  const [selected, setSelected] = React.useState<string[]>([]);
+  const selectedMake = selected.filter((id) => !id.startsWith("buy:"));
+  const selectedBuy = selected.filter((id) => id.startsWith("buy:"));
+
   const [search, setSearch] = React.useState("");
   const [debouncedSearch, setDebouncedSearch] = React.useState("");
   const [typeFilter, setTypeFilter] = React.useState("");
@@ -171,6 +176,7 @@ export default function MrpPage() {
           toast.success(parts.join(". ") + ".");
         }
         if (result.planRun) setPlanRun(result.planRun);
+        setSelected((ids) => ids.filter((id) => !suggestionIds?.includes(id)));
         await loadPage(pageOffset);
       } catch (error) {
         const notice = toastWithUnitFix(error, "Could not raise work orders.");
@@ -296,7 +302,22 @@ export default function MrpPage() {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="outline" size="sm" asChild><Link href="/inventory/replenishment-policy">Store policies</Link></Button>
-            {/* With hundreds of items below minimum, one click would raise hundreds of drafts. Raise them row by row. */}
+            {/* With hundreds of items below minimum, one click would raise hundreds of drafts. Only ticked rows are raised. */}
+            {canWrite && toMinimum && selected.length > 0 ? (
+              <>
+                <Button size="sm" variant="ghost" disabled={applying != null} onClick={() => setSelected([])}>Clear {selected.length} selected</Button>
+                {selectedMake.length > 0 ? (
+                  <Button size="sm" disabled={applying != null} onClick={() => void raiseWorkOrders(selectedMake)}>
+                    {applying ? "Raising…" : `Generate ${selectedMake.length} work order${selectedMake.length === 1 ? "" : "s"}`}
+                  </Button>
+                ) : null}
+                {selectedBuy.length > 0 ? (
+                  <Button size="sm" variant="outline" disabled={applying != null} onClick={() => void raiseWorkOrders(selectedBuy)}>
+                    {applying ? "Raising…" : `Raise ${selectedBuy.length} requisition${selectedBuy.length === 1 ? "" : "s"}`}
+                  </Button>
+                ) : null}
+              </>
+            ) : null}
             {canWrite && !toMinimum && (summary.workOrderSuggestions > 0 || summary.purchaseSuggestions > 0) ? (
               <Button size="sm" disabled={applying != null} onClick={() => void raiseWorkOrders()}>
                 {applying === "all" ? "Raising…" : summary.workOrderSuggestions === 0 ? "Raise purchase drafts" : summary.purchaseSuggestions === 0 ? "Raise work order drafts" : "Raise drafts"}
@@ -349,7 +370,7 @@ export default function MrpPage() {
         <div className="space-y-3">
           <p className="text-sm text-muted-foreground max-w-3xl">
             {toMinimum
-              ? "Required is the minimum stock level plus open orders and anything needed for production. On order counts draft and open work orders, requisitions and purchase orders. "
+              ? "Tick the items you want, then generate their work orders or requisitions. Required is the minimum stock level plus open orders and anything needed for production. On order counts draft and open work orders, requisitions and purchase orders. "
               : "Open approved and partly shipped orders are netted against usable stock. Formula scrap is included in the required quantity. "}
             Items with a {terms.formula} become work orders. Items without one are purchases.
             Raising drafts uses {planRun ? `plan ${planRun.number}` : "the saved plan version"}, so a later stock
@@ -426,6 +447,9 @@ export default function MrpPage() {
             >
               <DataTable dataScope="page"
                 data={rows}
+                selectable={toMinimum && canWrite}
+                selectedIds={selected}
+                onSelectionChange={setSelected}
                 columns={columns}
                 emptyMessage={
                   unitNotice
