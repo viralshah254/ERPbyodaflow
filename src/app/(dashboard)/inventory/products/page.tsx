@@ -22,7 +22,12 @@ import {
   fetchProductsPageApi,
   deleteProductApi,
 } from "@/lib/api/products";
-import { fetchProductCategoriesApi, type ItemCategoryRow } from "@/lib/api/product-categories";
+import {
+  categoryPathLabel,
+  fetchProductCategoriesApi,
+  sortCategoriesForTree,
+  type ItemCategoryRow,
+} from "@/lib/api/product-categories";
 import {
   fetchLatestInventoryCosting,
   fetchProductCostLayers,
@@ -141,7 +146,7 @@ export default function ProductsPage() {
 
   const categoryNameById = React.useMemo(() => {
     const m = new Map<string, string>();
-    for (const c of categories) m.set(c.id, c.name);
+    for (const c of categories) m.set(c.id, categoryPathLabel(c, categories));
     return m;
   }, [categories]);
 
@@ -530,7 +535,10 @@ export default function ProductsPage() {
                   label: "Category",
                   options: [
                     { label: "All categories", value: "all" },
-                    ...categories.map((c) => ({ label: c.name, value: c.id })),
+                    ...sortCategoriesForTree(categories.filter((c) => c.isActive)).map((c) => ({
+                      label: categoryPathLabel(c, categories),
+                      value: c.id,
+                    })),
                   ],
                   value: categoryFilter,
                   onChange: setCategoryFilter,

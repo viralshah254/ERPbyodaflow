@@ -68,6 +68,7 @@ import {
   normalizeCategoryCode,
   suggestCategoryCodeFromName,
   categoryPathLabel,
+  sortCategoriesForTree,
 } from "@/lib/api/product-categories";
 import { fetchProductDepartmentsApi } from "@/lib/api/product-departments";
 import { fetchProductUomsApi } from "@/lib/api/uom";
@@ -214,7 +215,9 @@ export default function MasterProductsPage() {
   const [createPackRows, setCreatePackRows] = React.useState<Array<{ uom: string; unitsPer: string }>>(
     []
   );
-  const [categories, setCategories] = React.useState<Array<{ id: string; code: string; name: string }>>([]);
+  const [categories, setCategories] = React.useState<
+    Array<{ id: string; code: string; name: string; parentId?: string | null; parentName?: string | null }>
+  >([]);
   const [addCategoryOpen, setAddCategoryOpen] = React.useState(false);
   const [deleteConfirmProductId, setDeleteConfirmProductId] = React.useState<string | null>(null);
   const [newCategoryCode, setNewCategoryCode] = React.useState("");
@@ -292,7 +295,7 @@ export default function MasterProductsPage() {
   const loadCategories = React.useCallback(async () => {
     try {
       const list = await fetchProductCategoriesApi();
-      setCategories(list.filter((c) => c.isActive).map((c) => ({ id: c.id, code: c.code, name: c.name })));
+      setCategories(sortCategoriesForTree(list.filter((c) => c.isActive)));
     } catch { setCategories([]); }
   }, []);
 
