@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isStrongPageMatch } from "@/lib/nav/command-palette-nav";
 import { SETTINGS_HUB_GROUPS, filterSettingsHubGroups, settingsHubCommandItems } from "./settings-hub-links";
 
 const hrefs = (q: string) => filterSettingsHubGroups(SETTINGS_HUB_GROUPS, q).flatMap((g) => g.links.map((l) => l.href));
@@ -12,6 +13,13 @@ describe("settings hub search", () => {
     expect(hrefs("owner")).toContain("/settings/users-roles");
     expect(hrefs("approval")).toContain("/settings/approval-policy");
     expect(hrefs("carton")).toContain("/settings/uom");
+  });
+  it("finds the default tax tag by the words people use for it", () => {
+    const item = settingsHubCommandItems(SETTINGS_HUB_GROUPS).find((i) => i.href === "/settings/sales/default-tax-tag")!;
+    for (const q of ["default tax tag", "tax tag", "vat exclusive", "vat inclusive", "org default", "default vat"]) {
+      expect(hrefs(q)).toContain(item.href);
+      expect(isStrongPageMatch(item, q)).toBe(true);
+    }
   });
   it("is case-insensitive and requires every word", () => {
     expect(hrefs("CHART accounts")).toEqual(["/settings/financial/chart-of-accounts"]);

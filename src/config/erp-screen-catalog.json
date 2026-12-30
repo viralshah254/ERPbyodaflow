@@ -5930,6 +5930,14 @@
     "hints": []
   },
   {
+    "route": "/settings/sales/default-tax-tag",
+    "title": "Default tax tag",
+    "description": "Set the VAT treatment all customers get on new sales orders and invoices, and see customers with their own tax tag.",
+    "sections": [],
+    "fields": [],
+    "hints": []
+  },
+  {
     "route": "/settings/sales/returns-policy",
     "title": "Returns policy",
     "description": "Configure how customer and route returns are handled for the current organisation.",

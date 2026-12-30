@@ -679,6 +679,29 @@ export async function deleteTaxConfigApi(id: string): Promise<void> {
   await apiRequest(`/api/pricing/tax-configs/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
+export interface CustomerTaxTagOverride {
+  customerId: string;
+  name: string;
+  code: string;
+  taxConfigId: string;
+}
+
+/** Customers with a tax tag of their own, who do not follow the org default. */
+export async function fetchCustomerTaxTagOverridesApi(): Promise<CustomerTaxTagOverride[]> {
+  requireLiveApi("Customer tax tags");
+  const res = await apiRequest<{ items: CustomerTaxTagOverride[] }>("/api/pricing/tax-configs/customer-overrides");
+  return res.items ?? [];
+}
+
+/** Put these customers back on the org default tax tag. */
+export async function clearCustomerTaxTagsApi(customerIds: string[]): Promise<{ cleared: number }> {
+  requireLiveApi("Customer tax tags");
+  return apiRequest<{ cleared: number }>("/api/pricing/tax-configs/customer-overrides/clear", {
+    method: "POST",
+    body: { customerIds },
+  });
+}
+
 export async function resolveCustomerTaxConfigApi(partyId?: string): Promise<{
   taxConfigId: string | null;
   source: "party" | "org" | "first" | null;

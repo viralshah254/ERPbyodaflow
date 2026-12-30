@@ -9,6 +9,7 @@ import {
 } from "@/lib/docs/invoice-payment-method";
 import { fetchDistributionRoutes } from "@/lib/api/distribution";
 import * as React from "react";
+import Link from "next/link";
 import { useHistorySystem } from "@/lib/org/history-system";
 import {
   Sheet,
@@ -325,6 +326,12 @@ function clearDraft() {
   } catch {
     /* ignore */
   }
+}
+
+/** "Org default (VAT 16% Exclusive)", so the user sees what the default is. */
+function orgDefaultTaxLabel(taxConfigs: TaxConfigRow[]): string {
+  const name = taxConfigs.find((t) => t.isDefault)?.name;
+  return name ? `Org default (${name})` : "Org default";
 }
 
 function limitInput(value: number | null | undefined): string {
@@ -976,7 +983,8 @@ export function CustomerFormSheet({
       payload.channel = effectiveKind.channel;
       payload.customerType = effectiveKind.customerType;
       payload.defaultPriceListId = form.defaultPriceListId || undefined;
-      payload.defaultTaxConfigId = form.defaultTaxConfigId || undefined;
+      // Blank on edit clears the customer's own tag, so they follow the org default.
+      payload.defaultTaxConfigId = form.defaultTaxConfigId || (editing ? "" : undefined);
       payload.uomAliases = uomAliases
         .map((a) => ({
           customerUom: a.customerUom.trim().toUpperCase(),
@@ -1097,7 +1105,7 @@ export function CustomerFormSheet({
     : "Org default";
   const taxTagName = form.defaultTaxConfigId
     ? taxConfigs.find((t) => t.id === form.defaultTaxConfigId)?.name ?? form.defaultTaxConfigId
-    : "Org default";
+    : orgDefaultTaxLabel(taxConfigs);
   const termName = form.paymentTermsId
     ? paymentTermDisplayName(terms.find((t) => t.id === form.paymentTermsId))
     : "None";
@@ -1562,7 +1570,7 @@ export function CustomerFormSheet({
                           <SelectValue placeholder="Org default" />
                         </SelectTrigger>
                         <SelectContent>
-                          <SelectItem value="__none__">Org default</SelectItem>
+                          <SelectItem value="__none__">{orgDefaultTaxLabel(taxConfigs)}</SelectItem>
                           {taxConfigs.map((tc) => (
                             <SelectItem key={tc.id} value={tc.id}>
                               {tc.name} ({tc.rate}% {tc.pricesAreTaxInclusive ? "incl." : "excl."})
@@ -1571,7 +1579,10 @@ export function CustomerFormSheet({
                         </SelectContent>
                       </Select>
                       <p className="text-xs text-muted-foreground">
-                        Default VAT configuration on sales orders and invoices (exclusive vs inclusive).
+                        Default VAT configuration on sales orders and invoices (exclusive vs inclusive).{" "}
+                        <Link href="/settings/sales/default-tax-tag" target="_blank" className="text-primary underline-offset-4 hover:underline">
+                          Change the default for all customers
+                        </Link>
                       </p>
                     </div>
                   ) : null}
@@ -2118,7 +2129,7 @@ function EditAllFields({
                 <SelectValue placeholder="Org default" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="__none__">Org default</SelectItem>
+                <SelectItem value="__none__">{orgDefaultTaxLabel(taxConfigs)}</SelectItem>
                 {taxConfigs.map((tc) => (
                   <SelectItem key={tc.id} value={tc.id}>
                     {tc.name} ({tc.rate}% {tc.pricesAreTaxInclusive ? "incl." : "excl."})
@@ -2127,7 +2138,10 @@ function EditAllFields({
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">
-              Default VAT configuration on sales orders and invoices (exclusive vs inclusive).
+              Default VAT configuration on sales orders and invoices (exclusive vs inclusive).{" "}
+              <Link href="/settings/sales/default-tax-tag" target="_blank" className="text-primary underline-offset-4 hover:underline">
+                Change the default for all customers
+              </Link>
             </p>
           </div>
         ) : null}

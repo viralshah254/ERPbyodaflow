@@ -12,6 +12,8 @@ export type SettingsHubLink = {
   requiresFeatureFlag?: string;
   /** Extra search words (synonyms people type that are not in the label or description). */
   keywords?: string[];
+  /** Other names for the page. Two or more of these words together make it a best match in ⌘K. */
+  aliases?: string[];
 };
 
 export type SettingsHubGroup = {
@@ -124,6 +126,15 @@ export const SETTINGS_HUB_GROUPS: SettingsHubGroup[] = [
         requiresPermissions: ["settings.org.read"],
       },
       {
+        href: "/settings/sales/default-tax-tag",
+        label: "Default tax tag",
+        description: "VAT exclusive or inclusive for all customers, and which customers have their own",
+        icon: "Receipt",
+        requiresPermissions: ["sales.write", "admin.settings"],
+        requiresFmcg: true,
+        aliases: ["vat exclusive", "vat inclusive", "vat default", "org default", "customer tax", "all customers"],
+      },
+      {
         href: "/settings/sales/returns-policy",
         label: "Returns policy",
         description: "What happens to returned goods by product category, return reasons, and the returns allowance",
@@ -224,6 +235,7 @@ export function settingsLinkSearchText(link: SettingsHubLink, groupTitle = ""): 
       groupTitle,
       link.href.replace(/^\/settings\/?/, "").replace(/[/-]/g, " "),
       ...(link.keywords ?? []),
+      ...(link.aliases ?? []),
       ...(SETTINGS_SEARCH_KEYWORDS[link.href] ?? []),
     ].join(" "),
   );
@@ -256,6 +268,7 @@ export function settingsHubCommandItems(groups: SettingsHubGroup[]) {
       group: "nav" as const,
       href: link.href,
       icon: link.icon,
+      aliases: link.aliases,
       keywords: ["settings", group.title.toLowerCase(), ...(link.keywords ?? []), ...(SETTINGS_SEARCH_KEYWORDS[link.href] ?? [])],
       _breadcrumb: `Settings › ${group.title}`,
     })),

@@ -767,6 +767,14 @@
       "Check the source return and its credit history before opening a new credit note for the remaining eligible quantity."
     ]
   },
+  "/settings/sales/default-tax-tag": {
+    "title": "Default tax tag",
+    "summary": "Set the VAT treatment all customers get on new sales orders and invoices, and see customers with their own tax tag.",
+    "tasks": [
+      "Choose the tax tag for all customers, for example VAT 16% Exclusive, and save.",
+      "Check the customers with their own tax tag. Select the ones that should follow the default and apply it."
+    ]
+  },
   "/settings/sales/returns-policy": {
     "title": "Returns policy",
     "summary": "Configure how customer and route returns are handled for the current organisation.",
