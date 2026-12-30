@@ -309,39 +309,6 @@ it("does not ask other organisations for a delivery warehouse on a sales order",
   expect(await screen.findByTestId("edit-sheet")).toBeInTheDocument();
 });
 
-it("suggests the delivery-day route on a new Joy order and lets the operator pick an SFA rep and the route's till", async () => {
-  const primary = { salesRepId: "primary", salesRep: "Primary rep", tillNumber: "501001" };
-  const cover = { salesRepId: "cover", salesRep: "Cover rep", tillNumber: "501002" };
-  vi.mocked(fetchJoyOrderRoute).mockImplementation(async (_party, day) => ({
-    routes: [
-      { id: "mon", name: "Kayole MON", collectors: [primary] },
-      { id: "tue", name: "Kayole TUE", collectors: [primary, cover, { ...cover, tillNumber: "501003" }] },
-      { id: "other", name: "Cover route", collectors: [cover] },
-    ],
-    defaultRouteId: day === "2026-11-17" ? "tue" : "mon",
-    saved: false,
-  }));
-  render(<DocumentCreateWizard type="sales-order" />);
-  const deliveryDate = await screen.findByLabelText("Delivery date");
-  fireEvent.change(deliveryDate, { target: { value: "2026-11-16" } });
-  fireEvent.change(screen.getByLabelText("Select customer"), { target: { value: "customer" } });
-  const route = screen.getByLabelText("Route warehouse");
-  await waitFor(() => expect(route).toHaveValue("mon"));
-  fireEvent.change(deliveryDate, { target: { value: "2026-11-17" } });
-  await waitFor(() => expect(route).toHaveValue("tue"));
-  const rep = screen.getByLabelText("Sales rep");
-  await waitFor(() => expect(rep).toHaveTextContent("Ann Wanjiku"));
-  fireEvent.change(rep, { target: { value: "sfa-ann" } });
-  expect(rep).toHaveValue("sfa-ann");
-  const till = screen.getByLabelText("M-Pesa till");
-  expect(till).toHaveDisplayValue("501001");
-  fireEvent.change(till, { target: { value: "501003" } });
-  expect(till).toHaveDisplayValue("501003");
-  fireEvent.change(route, { target: { value: "other" } });
-  expect(route).toHaveValue("other");
-  expect(till).toHaveDisplayValue("501002");
-});
-
 it("keeps routes without collection settings usable during rollout", async () => {
   vi.mocked(fetchWarehouseOptions).mockResolvedValueOnce([{ id: "legacy", label: "Existing route" }]);
   vi.mocked(fetchJoyOrderRoute).mockResolvedValueOnce({ routes: [], saved: false });

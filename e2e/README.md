@@ -1,6 +1,6 @@
 # E2E tests (Playwright)
 
-Run payroll and flow tests against the app.
+Run flow tests against the app.
 
 **Prerequisites:** `npm install` (includes `@playwright/test`). Then install browsers:
 
@@ -26,5 +26,3 @@ Local tests now expect one of these auth setups:
 
 Tests no longer click a demo login. They bootstrap by visiting `/dashboard` and rely on the configured local auth path.
 
-- **payroll.spec.ts**: create employee, create pay run, open pay run line, export bank CSV, request approval (stub), open payslip preview.
-- **week16-tax-pricing.spec.ts**: VAT breakdown on invoice doc, WHT on bill doc, payroll posting → journal, pricing on invoice line.
