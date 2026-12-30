@@ -26,6 +26,7 @@ import {
   type FinanceStatementSection,
   type FinanceStatementDrilldownItem,
 } from "@/lib/api/finance";
+import { defaultStatementPeriodId } from "@/lib/finance/current-fiscal-period";
 import { formatMoney } from "@/lib/money";
 import { useBaseCurrency } from "@/lib/org/useBaseCurrency";
 import { toast } from "sonner";
@@ -63,7 +64,7 @@ export default function ProfitAndLossPage() {
       .then((items) => {
         if (!current) return;
         setPeriods(items);
-        setPeriodId(items.find((item) => item.status === "OPEN")?.id ?? items[0]?.id ?? "");
+        setPeriodId(defaultStatementPeriodId(items));
       })
       .catch((error) => {
         if (!current) return;
