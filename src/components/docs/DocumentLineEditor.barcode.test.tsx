@@ -103,3 +103,32 @@ it("leaves companies without the flag on Browse and product codes", async () => 
   await new Promise((r) => setTimeout(r, 300));
   expect(fetchDocumentProductDataApi).not.toHaveBeenCalled();
 });
+
+it("blanks a 0 cost or quantity on focus and puts 0 back when left empty", async () => {
+  render(<PurchaseForm />);
+  await waitFor(() => expect(search()).toBeEnabled());
+  fireEvent.change(search(), { target: { value: "mint" } });
+  fireEvent.keyDown(search(), { key: "Enter" });
+  const qty = await screen.findByLabelText("Quantity for AFRICA MINT 100GM");
+  const cost = screen.getByLabelText("Cost for AFRICA MINT 100GM");
+  for (const field of [cost, qty]) {
+    fireEvent.focus(field);
+    if (field === qty) {
+      expect(field).toHaveValue("1");
+      fireEvent.change(field, { target: { value: "0" } });
+      fireEvent.blur(field);
+      fireEvent.focus(field);
+    }
+    expect(field).toHaveValue("");
+    fireEvent.blur(field);
+    expect(field).toHaveValue("0");
+    fireEvent.focus(field);
+    fireEvent.change(field, { target: { value: "40" } });
+    fireEvent.blur(field);
+    expect(field).toHaveValue("40");
+    // A real value stays on focus.
+    fireEvent.focus(field);
+    expect(field).toHaveValue("40");
+    fireEvent.blur(field);
+  }
+});

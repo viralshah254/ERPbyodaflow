@@ -2560,7 +2560,7 @@ export function DocumentLineEditor({
                       className="h-8 w-full px-2"
                       aria-label={`${lineColumnLabels?.qtyHeader ?? "Quantity"} for ${l.name}`}
                       value={(lineByLine || sheetFinishedGoods || pagedReceiving) && l.qty === 0 && lineQtyValue(l) === "0" ? "" : lineQtyValue(l)}
-                      placeholder={lineByLine ? "Qty" : sheetFinishedGoods || pagedReceiving ? "0" : undefined}
+                      placeholder={lineByLine ? "Qty" : sheetFinishedGoods || pagedReceiving || addLineBelow ? "0" : undefined}
                       enterKeyHint={lineByLine ? "next" : undefined}
                       onValueChange={(raw) => handleLineQtyDraft(l.id, raw)}
                       onBlur={() => finalizeLineQtyDraft(l.id, lineQtyValue(l))}
@@ -2623,6 +2623,7 @@ export function DocumentLineEditor({
                         aria-label={`Cost for ${l.name}`}
                         value={linePriceValue(l)}
                         onValueChange={(raw) => handleLinePriceDraft(l.id, raw)}
+                        placeholder={addLineBelow ? "0" : undefined}
                         onBlur={() => finalizeLinePriceDraft(l.id, linePriceValue(l))}
                         onKeyDown={(event) => onFieldKeyDown(event, l.id, "price")}
                       />
