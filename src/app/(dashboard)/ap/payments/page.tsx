@@ -36,6 +36,8 @@ import { supplierAllocationsHref } from "@/lib/finance/allocation-links";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import * as Icons from "lucide-react";
+import { PaymentDetailSheet } from "@/components/finance/PaymentDetailSheet";
+import { useOrgContextStore } from "@/stores/orgContextStore";
 import { DateRangeFilter } from "@/components/ui/date-range-filter";
 import { ListTotalsBar } from "@/components/ui/list-totals-bar";
 
@@ -66,6 +68,7 @@ export default function APPaymentsPage() {
   const [fetching, setFetching] = React.useState(false);
   const hasLoadedOnce = React.useRef(false);
   const [payments, setPayments] = React.useState<APPaymentRow[]>([]);
+  const canEdit = useOrgContextStore((s) => s.featureFlags.paymentEditing === true);
   const [selectedPayment, setSelectedPayment] = React.useState<APPaymentRow | null>(null);
 
   React.useEffect(() => {
@@ -335,7 +338,19 @@ export default function APPaymentsPage() {
         />
       </div>
 
-      <Sheet open={!!selectedPayment} onOpenChange={(open) => !open && setSelectedPayment(null)}>
+      {canEdit && selectedPayment ? (
+        <PaymentDetailSheet
+          key={selectedPayment.id}
+          side="AP"
+          paymentId={selectedPayment.id}
+          onClose={() => setSelectedPayment(null)}
+          onSaved={() => {
+            setSelectedPayment(null);
+            void loadPage(pageOffset);
+          }}
+        />
+      ) : null}
+      <Sheet open={!canEdit && !!selectedPayment} onOpenChange={(open) => !open && setSelectedPayment(null)}>
         <SheetContent side="right" className="w-full">
           {selectedPayment ? (
             <>

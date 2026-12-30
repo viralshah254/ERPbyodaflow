@@ -7,6 +7,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { fetchApPaymentsApi, fetchArPaymentsApi } from "@/lib/api/payments";
+import { PaymentDetailSheet } from "@/components/finance/PaymentDetailSheet";
+import type { PaymentSide } from "@/lib/api/payment-detail";
+import { useOrgContextStore } from "@/stores/orgContextStore";
+import { cn } from "@/lib/utils";
 import { formatMoney } from "@/lib/money";
 import { useBaseCurrency } from "@/lib/org/useBaseCurrency";
 import { toast } from "sonner";
@@ -17,7 +21,10 @@ export default function PaymentsPage() {
   const [receipts, setReceipts] = React.useState<Awaited<ReturnType<typeof fetchArPaymentsApi>>>([]);
   const [payments, setPayments] = React.useState<Awaited<ReturnType<typeof fetchApPaymentsApi>>>([]);
 
-  React.useEffect(() => {
+  const canOpen = useOrgContextStore((s) => s.featureFlags.paymentEditing === true);
+  const [opened, setOpened] = React.useState<{ side: PaymentSide; id: string } | null>(null);
+
+  const load = React.useCallback(() => {
     Promise.all([fetchArPaymentsApi(), fetchApPaymentsApi()])
       .then(([arPayments, apPayments]) => {
         setReceipts(arPayments);
@@ -25,6 +32,14 @@ export default function PaymentsPage() {
       })
       .catch((error) => toast.error((error as Error).message || "Failed to load payments."));
   }, []);
+  React.useEffect(load, [load]);
+
+  const rowProps = (side: PaymentSide, id: string) => ({
+    className: cn(canOpen && "cursor-pointer"),
+    onClick: canOpen ? () => setOpened({ side, id }) : undefined,
+  });
+  const numberCell = (number: string) =>
+    canOpen ? <button type="button" className="font-medium text-primary hover:underline">{number}</button> : number;
 
   return (
     <PageLayout
@@ -64,8 +79,8 @@ export default function PaymentsPage() {
               </TableHeader>
               <TableBody>
                 {receipts.map((item) => (
-                  <TableRow key={item.id}>
-                    <TableCell>{item.number}</TableCell>
+                  <TableRow key={item.id} {...rowProps("AR", item.id)}>
+                    <TableCell>{numberCell(item.number)}</TableCell>
                     <TableCell>{item.customerName}</TableCell>
                     <TableCell>{item.date}</TableCell>
                     <TableCell className="text-right" data-sort-value={item.amount}>{formatMoney(item.amount, baseCurrency)}</TableCell>
@@ -91,8 +106,8 @@ export default function PaymentsPage() {
               </TableHeader>
               <TableBody>
                 {payments.map((item) => (
-                  <TableRow key={item.id}>
-                    <TableCell>{item.number}</TableCell>
+                  <TableRow key={item.id} {...rowProps("AP", item.id)}>
+                    <TableCell>{numberCell(item.number)}</TableCell>
                     <TableCell>{item.party}</TableCell>
                     <TableCell>{item.date}</TableCell>
                     <TableCell className="text-right" data-sort-value={item.amount}>{formatMoney(item.amount, baseCurrency)}</TableCell>
@@ -103,6 +118,18 @@ export default function PaymentsPage() {
           </CardContent>
         </Card>
       </div>
+      {opened ? (
+        <PaymentDetailSheet
+          key={opened.id}
+          side={opened.side}
+          paymentId={opened.id}
+          onClose={() => setOpened(null)}
+          onSaved={() => {
+            setOpened(null);
+            load();
+          }}
+        />
+      ) : null}
     </PageLayout>
   );
 }

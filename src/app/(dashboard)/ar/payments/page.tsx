@@ -29,6 +29,7 @@ import {
 import { ArStatementReviewSheet } from "@/components/finance/ArStatementReviewSheet";
 import { ArChequeBatchSheet } from "@/components/finance/ArChequeBatchSheet";
 import type { BankAccountRow } from "@/lib/types/treasury";
+import { PaymentDetailSheet } from "@/components/finance/PaymentDetailSheet";
 import { ArReconciliationSheet } from "@/components/finance/ArReconciliationSheet";
 import { fetchBankAccountsApi } from "@/lib/api/treasury-ops";
 import { useCopilotStore } from "@/stores/copilot-store";
@@ -71,6 +72,8 @@ export default function ARPaymentsPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const templateId = useOrgContextStore((s) => s.templateId);
+  const canOpen = useOrgContextStore((s) => s.featureFlags.paymentEditing === true);
+  const [openPaymentId, setOpenPaymentId] = React.useState<string | null>(null);
   const issueReceipt = isFmcgTemplateId(templateId);
   const copilotEnabled = useCopilotFeatureEnabled();
   const openWithPrompt = useCopilotStore((s) => s.openDrawerWithPrompt);
@@ -229,7 +232,7 @@ export default function ARPaymentsPage() {
         id: "actions",
         header: "",
         accessor: (r: PaymentRow) => (
-          <div className="flex flex-wrap gap-0.5">
+          <div className="flex flex-wrap gap-0.5" onClick={(event) => event.stopPropagation()}>
             {canRecord && r.status === "DRAFT" && (
               <Button
                 variant="ghost"
@@ -439,6 +442,7 @@ export default function ARPaymentsPage() {
                 data={payments}
                 columns={columns}
                 emptyMessage="No payments yet."
+                onRowClick={canOpen ? (row) => setOpenPaymentId(row.id) : undefined}
                 scrollMode="fill"
                 size="dense"
                 className="min-h-0 flex-1 border-0 shadow-none"
@@ -484,6 +488,18 @@ export default function ARPaymentsPage() {
           }}
           onSaved={() => {
             clearPendingAdvice();
+            void refreshData();
+          }}
+        />
+      )}
+      {openPaymentId && (
+        <PaymentDetailSheet
+          key={openPaymentId}
+          side="AR"
+          paymentId={openPaymentId}
+          onClose={() => setOpenPaymentId(null)}
+          onSaved={() => {
+            setOpenPaymentId(null);
             void refreshData();
           }}
         />
