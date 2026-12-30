@@ -953,7 +953,7 @@ type ShortageItem = {
 
 /** Why an invoice, delivery note, or transfer stopped. */
 type RouteStoreProblem = {
-  kind: "purpose" | "stock" | "dispatch-stock";
+  kind: "purpose" | "hold" | "inactive" | "stock" | "dispatch-stock";
   message: string;
   items?: ShortageItem[];
 };
@@ -985,7 +985,11 @@ function parseShortageItems(message: string): ShortageItem[] {
 
 function routeStoreProblem(error: unknown): RouteStoreProblem | null {
   const message = error instanceof Error ? error.message : "";
-  if (/cannot fulfil a sale/i.test(message)) return { kind: "purpose", message };
+  if (/cannot fulfil a sale/i.test(message)) {
+    if (/on hold as/i.test(message)) return { kind: "hold", message };
+    if (/switched off/i.test(message)) return { kind: "inactive", message };
+    return { kind: "purpose", message };
+  }
   if (/not enough stock in .+ to transfer/i.test(message) || /short there:/i.test(message)) {
     return { kind: "dispatch-stock", message, items: parseShortageItems(message) };
   }
@@ -1055,6 +1059,28 @@ function RouteStoreProblemPanel({
   const [confirming, setConfirming] = React.useState(false);
   const store = placeLabel(note.routeWarehouseName || note.fulfilmentWarehouseName);
   const fromStore = placeLabel(dispatchName || "DISPATCH");
+  if (problem.kind === "hold" || problem.kind === "inactive") {
+    const hold = problem.message.match(/on hold as (\w+)/i)?.[1];
+    return (
+      <div role="alert" className="space-y-1.5 rounded-lg border border-red-500/40 bg-red-500/[0.06] px-3 py-2.5 text-sm">
+        <p className="font-medium">{hold ? `Stock in ${store} is on hold as ${hold}` : `${store} is switched off`}</p>
+        <p className="text-muted-foreground">
+          {hold
+            ? "Its purpose is fine. In Warehouses, find the store and choose Release as usable under Disposition, then create again."
+            : "Switch it back on in Warehouses, then create again."}
+        </p>
+        <Link
+          className="inline-flex items-center gap-1 font-medium text-primary underline-offset-2 hover:underline"
+          href="/master/warehouses"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          Open Warehouses
+          <ExternalLink className="size-3.5" aria-hidden />
+        </Link>
+      </div>
+    );
+  }
   if (problem.kind === "purpose") {
     const href = note.fulfilmentWarehouseId
       ? `/master/warehouses?edit=${encodeURIComponent(note.fulfilmentWarehouseId)}`

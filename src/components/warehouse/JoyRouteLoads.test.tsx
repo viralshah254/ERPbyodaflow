@@ -633,6 +633,34 @@ it("links to the route store's purpose when it cannot supply invoices", async ()
   expect(await screen.findByRole("link", { name: /Set the purpose of CAREST/ })).toHaveAttribute("href", "/master/warehouses?edit=carest");
 });
 
+it("says the route store's stock is on hold instead of asking for a purpose it already has", async () => {
+  access.write = true;
+  api.documents.mockReset();
+  api.documents.mockRejectedValueOnce(new Error("CAREST cannot fulfil a sale or production issue. Its stock is on hold as Transit. Its purpose is fine. In Masters → Warehouses, under Disposition, choose Release as usable."));
+  api.notes = [{
+    id: "n4",
+    number: "LDN-0015",
+    date: "2026-11-25T11:29:00.000Z",
+    status: "CONFIRMED",
+    truck: "KCT 981Q",
+    routeWarehouseId: "carest",
+    routeWarehouseName: "CAREST",
+    fulfilmentWarehouseId: "carest",
+    fulfilmentWarehouseName: "CAREST",
+    salesOrderIds: ["so-23"],
+    lines: [{
+      productId: "cake", name: "JOY QUEEN CAKES", unit: "EA", orderedQty: 5, loadedQty: 5,
+      allocations: [{ salesOrderId: "so-23", salesOrderNumber: "SO0023", customerName: "NAIVAS LIMITED", lineId: "l1", orderedQty: 5, invoiceQty: 5 }],
+    }],
+    results: [],
+  }];
+  render(<JoyLoaderNote noteId="n4" />);
+  fireEvent.click(await screen.findByRole("button", { name: "Create 1 invoice and delivery note" }));
+  expect(await screen.findByText("Stock in CAREST is on hold as Transit")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: /Open Warehouses/ })).toHaveAttribute("href", "/master/warehouses");
+  expect(screen.queryByText(/Set the purpose of/)).not.toBeInTheDocument();
+});
+
 it("makes every order's invoice, with or without delivery notes, in one step and remembers the choice for the route", async () => {
   access.write = true;
   window.localStorage.clear();
