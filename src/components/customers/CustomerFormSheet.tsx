@@ -982,8 +982,8 @@ export function CustomerFormSheet({
       payload.sfaSegment = effectiveKind.sfaSegment;
       payload.channel = effectiveKind.channel;
       payload.customerType = effectiveKind.customerType;
-      payload.defaultPriceListId = form.defaultPriceListId || undefined;
       // Blank on edit clears the customer's own tag, so they follow the org default.
+      payload.defaultPriceListId = form.defaultPriceListId || (editing ? "" : undefined);
       payload.defaultTaxConfigId = form.defaultTaxConfigId || (editing ? "" : undefined);
       payload.uomAliases = uomAliases
         .map((a) => ({
