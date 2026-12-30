@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const api = vi.hoisted(() => ({
   approvePayRunApi: vi.fn(),
+  fetchErpPayrollCapabilitiesApi: vi.fn(),
+  undoPayRunApi: vi.fn(),
   releaseErpPayrollApi: vi.fn(),
   fetchPayRunDetailApi: vi.fn(),
   postPayRunJournalApi: vi.fn(),
@@ -30,7 +32,7 @@ const run = {
 const button = (name: RegExp) => screen.getByRole("button", { name }) as HTMLButtonElement;
 const show = (patch: Record<string, unknown>) => api.fetchPayRunDetailApi.mockResolvedValue({ run: { ...run, ...patch }, lines: [] });
 
-beforeEach(() => { Object.values(api).forEach((fn) => fn.mockReset()); });
+beforeEach(() => { Object.values(api).forEach((fn) => fn.mockReset()); api.fetchErpPayrollCapabilitiesApi.mockResolvedValue({ undo: true }); });
 afterEach(cleanup);
 
 it("holds approval until HR signs, then shows the signature", async () => {
@@ -61,4 +63,33 @@ it("asks for no HR signature on payroll made in the ERP", async () => {
   render(<PayRunDetailPage />);
   await waitFor(() => expect(button(/^approve$/i).disabled).toBe(false));
   expect(screen.queryByRole("button", { name: /sign pay run/i })).toBeNull();
+});
+
+it("undoes a posted run with a reason, then shows it as undone", async () => {
+  show({ status: "PROCESSED", hrSignature: "Jane HR" });
+  render(<PayRunDetailPage />);
+  fireEvent.click(await screen.findByRole("button", { name: /undo run/i }));
+  expect(screen.getByText(/reversing journal/i)).toBeTruthy();
+  const confirm = () => screen.getAllByRole("button", { name: /^undo run$/i }).at(-1) as HTMLButtonElement;
+  expect(confirm().disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText(/reason/i), { target: { value: "Wrong salary" } });
+  api.undoPayRunApi.mockResolvedValue(undefined);
+  show({ status: "CANCELLED", cancelReason: "Wrong salary" });
+  fireEvent.click(confirm());
+  await screen.findByText(/undone.*wrong salary/i);
+  expect(api.undoPayRunApi).toHaveBeenCalledWith("hr:1", "Wrong salary");
+  expect(screen.queryByRole("button", { name: /undo run|sign pay run/i })).toBeNull();
+});
+
+it("hides undo once paid, or when the backend does not support it", async () => {
+  show({ status: "PROCESSED", hrSignature: "Jane HR", paymentRef: "EFT-1" });
+  const paid = render(<PayRunDetailPage />);
+  await screen.findByText(/signed by jane hr/i);
+  expect(screen.queryByRole("button", { name: /undo run/i })).toBeNull();
+  paid.unmount();
+  api.fetchErpPayrollCapabilitiesApi.mockResolvedValue({});
+  show({ hrSignature: "Jane HR" });
+  render(<PayRunDetailPage />);
+  await screen.findByText(/signed by jane hr/i);
+  expect(screen.queryByRole("button", { name: /undo run/i })).toBeNull();
 });

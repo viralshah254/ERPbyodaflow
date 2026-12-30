@@ -71,6 +71,7 @@ type BackendPayRun = {
   id: string;
   payrollOrigin?: "ERP"; createdBy?: string; approvedBy?: string; disbursementStatus?: "READY";
   hrSignature?: string; hrSignedAt?: string;
+  paymentRef?: string; cancelReason?: string; cancelledAt?: string;
   hrSource?: unknown;
   branchId?: string;
   number: string;
@@ -174,6 +175,7 @@ function mapPayRun(item: BackendPayRun): PayRun {
     number: item.number,
     payrollOrigin: item.payrollOrigin, createdBy: item.createdBy, approvedBy: item.approvedBy, disbursementStatus: item.disbursementStatus,
     hrSignature: item.hrSignature, hrSignedAt: item.hrSignedAt,
+    paymentRef: item.paymentRef, cancelReason: item.cancelReason, cancelledAt: item.cancelledAt,
     month: monthFromDate(item.periodStart),
     branch: item.branchId,
     currency: item.currency ?? "KES",
@@ -678,11 +680,16 @@ export function p9PdfUrl(employeeId: string, year: number): string {
   return `/api/payroll/p9/${encodeURIComponent(employeeId)}/pdf?year=${year}`;
 }
 
+export async function undoPayRunApi(id: string, reason: string): Promise<void> {
+  requireLiveApi("Pay run undo");
+  await apiRequest(`/api/payroll/pay-runs/${id}/undo`, { method: "POST", body: { reason } });
+}
+
 export async function releaseErpPayrollApi(id: string): Promise<void> {
   requireLiveApi("Payroll disbursement submission");
   await apiRequest(`/api/payroll/pay-runs/${id}/release`, { method: "POST", body: {} });
 }
 
-export async function fetchErpPayrollCapabilitiesApi(): Promise<{ workflowVersion: string; latestCompletedMonth: string }> {
+export async function fetchErpPayrollCapabilitiesApi(): Promise<{ workflowVersion: string; latestCompletedMonth: string; undo?: boolean }> {
   return apiRequest("/api/payroll/capabilities");
 }

@@ -27,12 +27,14 @@ import {
 } from "@/components/ui/sheet";
 import {
   approvePayRunApi,
+  fetchErpPayrollCapabilitiesApi,
   releaseErpPayrollApi,
   fetchPayRunDetailApi,
   postPayRunJournalApi,
   recordHrPayrollSignatureApi,
   submitPayRunForApprovalApi,
 } from "@/lib/api/payroll";
+import { canUndoPayRun, UndoPayRunDialog } from "@/components/payroll/undo-pay-run-dialog";
 import type { PayRun, PayRunLine } from "@/lib/payroll/types";
 import { formatMoney } from "@/lib/money";
 import { ExplainThis } from "@/components/copilot/ExplainThis";
@@ -116,6 +118,12 @@ export default function PayRunDetailPage() {
     void refreshRun();
   }, [refreshRun]);
 
+  const [undoSupported, setUndoSupported] = React.useState(false);
+  const [undoOpen, setUndoOpen] = React.useState(false);
+  React.useEffect(() => {
+    fetchErpPayrollCapabilitiesApi().then((capabilities) => setUndoSupported(capabilities?.undo === true)).catch(() => setUndoSupported(false));
+  }, []);
+
   const openLine = (l: PayRunLine) => {
     setSelectedLine(l);
     setLineSheetOpen(true);
@@ -165,7 +173,8 @@ export default function PayRunDetailPage() {
   }
 
   // Runs from HR need HR's signature before approval and posting (the API enforces both).
-  const needsHrSignature = run.payrollOrigin !== "ERP" && !run.hrSignature?.trim();
+  const cancelled = run.status === "CANCELLED";
+  const needsHrSignature = !cancelled && run.payrollOrigin !== "ERP" && !run.hrSignature?.trim();
 
   return (
     <PageShell>
@@ -192,7 +201,7 @@ export default function PayRunDetailPage() {
               <Icons.FileEdit className="mr-2 h-4 w-4" />
               Post payroll journal
             </Button>
-            <Button variant="outline" size="sm" onClick={handleExportBank} disabled={run.payrollOrigin === "ERP" && run.disbursementStatus !== "READY"}>
+            <Button variant="outline" size="sm" onClick={handleExportBank} disabled={cancelled || run.payrollOrigin === "ERP" && run.disbursementStatus !== "READY"}>
               <Icons.Download className="mr-2 h-4 w-4" />
               Export disbursement register
             </Button>
@@ -212,6 +221,12 @@ export default function PayRunDetailPage() {
             >
               Request approval
             </Button>
+            {canUndoPayRun(run, permissions, undoSupported) && (
+              <Button variant="outline" size="sm" onClick={() => setUndoOpen(true)}>
+                <Icons.Undo2 className="mr-2 h-4 w-4" />
+                Undo run
+              </Button>
+            )}
             <Button variant="outline" size="sm" asChild>
               <Link href="/payroll/pay-runs">Back to list</Link>
             </Button>
@@ -229,7 +244,7 @@ export default function PayRunDetailPage() {
             <p><span className="text-muted-foreground">Total gross:</span> {formatMoney(run.totalGross, run.currency)}</p>
             <p><span className="text-muted-foreground">Total deductions:</span> {formatMoney(run.totalDeductions ?? run.totalGross - run.totalNet, run.currency)}</p>
             <p><span className="text-muted-foreground">Total net:</span> {formatMoney(run.totalNet, run.currency)}</p>
-            {run.payrollOrigin === "ERP" ? <p className="text-sm text-muted-foreground">{run.disbursementStatus === "READY" ? "Sent to disbursement. This does not confirm bank settlement." : "ERP-only payroll uses independent ERP approval; no HR signature is required."}</p> : !needsHrSignature ? (
+            {cancelled ? <p className="text-sm text-muted-foreground">Undone{run.cancelledAt ? ` on ${new Date(run.cancelledAt).toLocaleString("en-KE", { dateStyle: "medium", timeStyle: "short" })}` : ""}{run.cancelReason ? `. ${run.cancelReason}` : ""}</p> : run.payrollOrigin === "ERP" ? <p className="text-sm text-muted-foreground">{run.disbursementStatus === "READY" ? "Sent to disbursement. This does not confirm bank settlement." : "ERP-only payroll uses independent ERP approval; no HR signature is required."}</p> : !needsHrSignature ? (
               <p><span className="text-muted-foreground">HR signature:</span> Signed by {run.hrSignature}{run.hrSignedAt ? ` on ${new Date(run.hrSignedAt).toLocaleString("en-KE", { dateStyle: "medium", timeStyle: "short" })}` : ""}</p>
             ) : <form
               className="flex flex-wrap items-end gap-3 pt-2"
@@ -293,6 +308,8 @@ export default function PayRunDetailPage() {
           </CardContent>
         </Card>
       </div>
+
+      <UndoPayRunDialog run={undoOpen ? run : null} onClose={() => setUndoOpen(false)} onUndone={refreshRun} />
 
       <Sheet open={lineSheetOpen} onOpenChange={setLineSheetOpen}>
         <SheetContent side="right" className="w-full overflow-y-auto">

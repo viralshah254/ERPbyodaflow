@@ -118,6 +118,10 @@ export interface PayRun {
   /** HR sign-off on the run totals. Runs from HR need it before approval. */
   hrSignature?: string;
   hrSignedAt?: string;
+  /** Set once the payroll payment is recorded. */
+  paymentRef?: string;
+  cancelReason?: string;
+  cancelledAt?: string;
   approvedBy?: string;
   number: string;
   month: string;

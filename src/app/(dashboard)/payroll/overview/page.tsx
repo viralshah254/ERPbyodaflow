@@ -50,7 +50,7 @@ export default function PayrollOverviewPage() {
   }, []);
 
   const draftRuns = runs.filter((r) => r.status === "DRAFT" || r.status === "SUBMITTED");
-  const totalGross = runs.length ? runs.reduce((s, r) => s + r.totalGross, 0) : 0;
+  const totalGross = runs.reduce((s, r) => (r.status === "CANCELLED" ? s : s + r.totalGross), 0);
 
   return (
     <PageShell>

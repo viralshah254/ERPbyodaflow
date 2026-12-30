@@ -36,6 +36,7 @@ import {
   fetchPayRunsApi,
   submitPayRunForApprovalApi,
 } from "@/lib/api/payroll";
+import { canUndoPayRun, UndoPayRunDialog } from "@/components/payroll/undo-pay-run-dialog";
 import { downloadCsv } from "@/lib/export/csv";
 import type { CalculatedLine, Employee, PayRun } from "@/lib/payroll/types";
 import { formatMoney } from "@/lib/money";
@@ -76,6 +77,8 @@ export default function PayRunsPage() {
   const [currency, setCurrency] = React.useState("KES");
   const [loading, setLoading] = React.useState(true);
   const [workflowReady, setWorkflowReady] = React.useState(false);
+  const [undoSupported, setUndoSupported] = React.useState(false);
+  const [undoRun, setUndoRun] = React.useState<PayRun | null>(null);
   const permissions = useAuthStore(state => state.permissions);
   const [calculating, setCalculating] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
@@ -106,6 +109,7 @@ export default function PayRunsPage() {
         fetchErpPayrollCapabilitiesApi().catch(() => null),
       ]);
       setWorkflowReady(capabilities?.workflowVersion === "erp-only-completed-month-v1");
+      setUndoSupported(capabilities?.undo === true);
       setRuns(payRuns);
       setEmployees(payrollEmployees);
     } catch (e) {
@@ -247,8 +251,18 @@ export default function PayRunsPage() {
           <Badge variant={statusVariant(r.status)}>{r.status.replace("_", " ")}{r.disbursementStatus === "READY" ? " · Disbursement ready" : ""}</Badge>
         ),
       },
+      {
+        id: "undo",
+        header: "",
+        accessor: (r: PayRun) => canUndoPayRun(r, permissions, undoSupported) ? (
+          <Button variant="outline" size="sm" onClick={(event) => { event.stopPropagation(); setUndoRun(r); }}>
+            <Icons.Undo2 className="mr-2 h-4 w-4" />
+            Undo
+          </Button>
+        ) : null,
+      },
     ],
-    [branchNameById]
+    [branchNameById, permissions, undoSupported]
   );
 
   return (
@@ -309,6 +323,8 @@ export default function PayRunsPage() {
               />
         </div>
       </div>
+
+      <UndoPayRunDialog run={undoRun} onClose={() => setUndoRun(null)} onUndone={refreshData} />
 
       <Sheet open={createOpen} onOpenChange={(o) => { setCreateOpen(o); if (!o) { setCalculatedLines(null); setCasualDeductions({}); } }}>
         <SheetContent side="right" className="w-full overflow-y-auto">
