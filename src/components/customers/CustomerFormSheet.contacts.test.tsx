@@ -2,7 +2,7 @@ import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { CustomerFormSheet } from "./CustomerFormSheet";
-import { fetchPartyByIdApi, fetchPartyContactsApi, syncPartyContactsApi } from "@/lib/api/parties";
+import { fetchPartyByIdApi, fetchPartyContactsApi, syncPartyContactsApi, updatePartyApi } from "@/lib/api/parties";
 import { isFmcgOrg } from "@/lib/fmcg/sfa-customer";
 
 vi.mock("@/lib/api/parties", () => ({
@@ -44,4 +44,20 @@ it.each([
     expect.objectContaining({ id: "ap", role: "Finance lead", billingEmail: true }),
     expect.objectContaining({ role: "Buyer", email: "billing@example.test", billingEmail: true }),
   ]));
+});
+
+it("clears the customer's own email when the contact's email is removed", async () => {
+  vi.clearAllMocks();
+  vi.mocked(fetchPartyByIdApi).mockResolvedValue({
+    id: "customer", name: "Shop", roles: ["customer"], phone: "254700000001", email: "old@example.test", contactPersonLastName: "Old",
+  } as never);
+  vi.mocked(fetchPartyContactsApi).mockResolvedValue([
+    { id: "c", partyId: "customer", name: "Jane", phone: "254700000001", email: "old@example.test", isPrimary: true, isActive: true },
+  ]);
+  render(<CustomerFormSheet open onOpenChange={vi.fn()} customerId="customer" fmcg={false} />);
+  fireEvent.change(await screen.findByDisplayValue("old@example.test"), { target: { value: "" } });
+  fireEvent.click(screen.getByRole("button", { name: /^save$/i }));
+  await waitFor(() => expect(updatePartyApi).toHaveBeenCalledWith("customer", expect.objectContaining({
+    email: "", contactPersonFirstName: "Jane", contactPersonLastName: "",
+  })));
 });

@@ -1031,7 +1031,14 @@ export function CustomerFormSheet({
         billingEmail: c.billingEmail,
       }));
       if (editing && customerId) {
-        await updatePartyApi(customerId, payload);
+        // Send blanks too: a left-out field keeps its old value, so a removed email would still be used.
+        await updatePartyApi(customerId, {
+          ...payload,
+          phone: payload.phone ?? "",
+          email: payload.email ?? "",
+          contactPersonFirstName: payload.contactPersonFirstName ?? "",
+          contactPersonLastName: payload.contactPersonLastName ?? "",
+        });
         await syncPartyContactsApi(customerId, contactRows);
         toast.success(isBranchCustomer ? "Branch updated" : "Customer updated");
         onOpenChange(false);
