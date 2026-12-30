@@ -15,7 +15,7 @@ import { Badge } from "@/components/ui/badge";
 import { TablePagination } from "@/components/ui/table-pagination";
 import { fetchDocumentListPageApi } from "@/lib/api/documents";
 import { fetchSalesDocumentFlowApi, startPickPackFromSalesOrderApi, isRouteDispatchMode } from "@/lib/api/sales-document-flow";
-import { fetchPickPackPage, fetchPickPackTasks, warehouseStatusLabel, type WarehousePickPackRow } from "@/lib/api/warehouse-execution";
+import { fetchPickPackPage, fetchPickPackTasks, pickPackStatusLabel, type WarehousePickPackRow } from "@/lib/api/warehouse-execution";
 import { formatActivityExact, formatDocumentCreatedLabel } from "@/lib/format/nairobi-datetime";
 import { queueConfirmedSalesOrders } from "@/lib/warehouse/pick-pack-queue";
 import { toast } from "sonner";
@@ -221,7 +221,7 @@ export default function PickPackPage() {
         },
       },
       { id: "customer", header: "Customer", accessor: (r: WarehousePickPackRow) => r.customer ?? "—" },
-      { id: "status", header: "Status", accessor: (r: WarehousePickPackRow) => <Badge variant="outline">{warehouseStatusLabel(r.status)}</Badge> },
+      { id: "status", header: "Status", accessor: (r: WarehousePickPackRow) => <Badge variant="outline">{pickPackStatusLabel(r)}</Badge> },
       { id: "lines", header: "Lines", accessor: (r: WarehousePickPackRow) => r.lines.length },
       { id: "cartons", header: "Cartons", accessor: (r: WarehousePickPackRow) => r.cartonsCount ?? 0 },
     ],

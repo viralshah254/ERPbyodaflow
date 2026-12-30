@@ -64,6 +64,8 @@ export type FeatureFlagKey =
   | "emailTemplates"
   /** Pick & pack: rejected scans stay listed in red above Confirm until cleared (Top Food). */
   | "packWrongScanList"
+  /** Pick & pack can be saved part-way as a draft and finished later (Top Food). */
+  | "pickPackDraft"
   /** Statements on a schedule and signed invoices, emailed to picked customers from the company mailbox. */
   | "automaticEmails";
 

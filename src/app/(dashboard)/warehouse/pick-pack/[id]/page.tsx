@@ -17,6 +17,8 @@ import {
   fetchPickPackTask,
   fetchPickPackTasks,
   warehouseStatusLabel,
+  pickPackStatusLabel,
+  savePickPackDraft,
   patchPickPackDispatchDraft,
   patchPickPackLines,
   patchPickPackWarehouse,
@@ -77,6 +79,7 @@ import { Plus, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { useOrgContextStore } from "@/stores/orgContextStore";
 import { isFmcgOrg } from "@/lib/fmcg/sfa-customer";
+import { formatActivityExact } from "@/lib/format/nairobi-datetime";
 import { isPieceUom } from "@/lib/fmcg/pricing";
 import { buildStockLevelsHref } from "@/lib/inventory/stock-levels-nav";
 
@@ -286,6 +289,8 @@ export default function PickPackDetailPage() {
   const [scanError, setScanError] = React.useState<string | null>(null);
   /** Refused scans stay listed above Confirm until cleared (feature flag packWrongScanList). */
   const keepWrongScans = useOrgContextStore((s) => s.featureFlags.packWrongScanList === true);
+  /** Save part-way and finish later (feature flag pickPackDraft). */
+  const draftsOn = useOrgContextStore((s) => s.featureFlags.pickPackDraft === true);
   const [wrongScans, setWrongScans] = React.useState<WrongScan[]>([]);
   /** Product names for codes that are not on this order. */
   const [wrongScanNames, setWrongScanNames] = React.useState<Record<string, string>>({});
@@ -460,6 +465,19 @@ export default function PickPackDetailPage() {
       // The code is still listed; only the name is missing. Allow another try on the next scan.
       .catch(() => wrongScanLookups.current.delete(code));
   }, []);
+
+  /** Reopening a saved draft brings back its wrong scans and a cartons count typed by hand. */
+  const restoredDraftFor = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (!task || restoredDraftFor.current === task.id) return;
+    restoredDraftFor.current = task.id;
+    if (!task.draftSavedAt || (task.status ?? "").trim().toUpperCase() !== "PENDING") return;
+    const packed = Object.fromEntries(task.lines.map((line) => [line.id, line.pickedQty ?? 0]));
+    setCartonsEdited((task.cartonsCount ?? 0) !== suggestedCartonsCount(task.lines, packed));
+    if (!keepWrongScans || !task.draftWrongScans?.length) return;
+    setWrongScans(task.draftWrongScans);
+    for (const scan of task.draftWrongScans) if (!scan.lineId) lookUpWrongScanName(scan.code);
+  }, [task, keepWrongScans, lookUpWrongScanName]);
 
   const applyPackScan = React.useCallback(
     (raw: string) => {
@@ -1109,12 +1127,29 @@ export default function PickPackDetailPage() {
 
   const canConfirmPickAndPackStockOk =
     canConfirmPick && !pickedDraftInvalid && !packCountInvalid && !partialPickSummary.missingWarehouse;
+  const saveDraft = async () => {
+    setPickPackLoading(true);
+    try {
+      const saved = await savePickPackDraft(task.id, {
+        lines: buildPickLinesPayload().map(({ lineId, pickedQty }) => ({ lineId, pickedQty })),
+        cartonsCount: Number(cartons) || 0,
+        packingNote,
+        ...(keepWrongScans ? { wrongScans } : {}),
+      });
+      setTask((prev) => (prev?.id === task.id ? { ...prev, ...saved } : prev));
+      toast.success("Draft saved. Open this order again to continue.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not save the draft.");
+    } finally {
+      setPickPackLoading(false);
+    }
+  };
   const canConfirmPackOnlyStockOk = canConfirmPackOnly && !packCountInvalid && !partialPickSummary.missingWarehouse;
 
   return (
     <PageShell>
       <PageHeader
-        title={`${task.reference} — ${warehouseStatusLabel(task.status)}`}
+        title={`${task.reference} — ${pickPackStatusLabel(task)}`}
         description={
           task.sourceDocumentNumber
             ? `${task.customer ?? "Customer"} · ${task.sourceDocumentNumber.toUpperCase().startsWith("SO") ? "Sales order" : "Delivery"} ${task.sourceDocumentNumber}${task.sourceDocumentStatus ? ` (${warehouseStatusLabel(task.sourceDocumentStatus)})` : ""}`
@@ -1884,6 +1919,12 @@ export default function PickPackDetailPage() {
 
         <div className="flex flex-col gap-2">
           {workflowHint ? <p className="text-xs text-muted-foreground">{workflowHint}</p> : null}
+          {canConfirmPick && task.draftSavedAt ? (
+            <p className="text-sm text-muted-foreground">
+              Draft saved {formatActivityExact(task.draftSavedAt)}
+              {task.draftSavedByName ? ` by ${task.draftSavedByName}` : ""}. Stock is not held until you confirm.
+            </p>
+          ) : null}
           {pickedDraftInvalid && canConfirmPick ? (
             <p className="text-sm rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-destructive">
               Enter a valid packed quantity on at least one product. Quantities must be zero or greater.{fmcg ? " Packed pieces cannot exceed the order." : ""} Leave unavailable products at 0 for a partial delivery.
@@ -2050,6 +2091,11 @@ export default function PickPackDetailPage() {
               }
             >
               {pickPackLoading ? "Saving…" : "Confirm pick & pack"}
+            </Button>
+          ) : null}
+          {draftsOn && canWrite && canConfirmPick ? (
+            <Button variant="outline" disabled={pickPackLoading || packCountInvalid} onClick={() => void saveDraft()}>
+              Save as draft
             </Button>
           ) : null}
           {canWrite && canConfirmPackOnly ? (

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   fetchPickPackTask: vi.fn(),
   fetchProductsPageApi: vi.fn(),
+  savePickPackDraft: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -40,6 +41,7 @@ vi.mock("@/lib/api/products", async (original) => ({
 vi.mock("@/lib/api/warehouse-execution", async (original) => ({
   ...(await original<object>()),
   fetchPickPackTask: mocks.fetchPickPackTask,
+  savePickPackDraft: mocks.savePickPackDraft,
   fetchPickPackTasks: vi.fn().mockResolvedValue([]),
 }));
 
@@ -57,11 +59,11 @@ const line = {
   onHandWarehouse: 100,
 };
 
-async function open(flag: boolean) {
+async function open(flag: boolean, drafts = false) {
   useOrgContextStore.setState({
     templateId: "fmcg-manufacturer",
     industryCategory: "FMCG",
-    featureFlags: { packWrongScanList: flag },
+    featureFlags: { packWrongScanList: flag, pickPackDraft: drafts },
   } as never);
   render(<PickPackDetailPage />);
   await screen.findByLabelText("Scan pack");
@@ -143,5 +145,58 @@ describe("pick & pack wrong scans", () => {
     scan("6169999999999 6");
     expect(screen.getByText("Not on this order")).toBeInTheDocument();
     expect(area()).toBeNull();
+  });
+});
+
+describe("pick & pack drafts", () => {
+  const pendingTask = { id: "t1", reference: "PP-1", status: "PENDING", warehouseId: "w1", lines: [line] };
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn();
+    mocks.savePickPackDraft.mockReset().mockResolvedValue({ draftSavedAt: "2026-12-30T09:30:00.000Z", draftSavedByName: "Ann" });
+    mocks.fetchPickPackTask.mockResolvedValue(pendingTask);
+    mocks.fetchProductsPageApi.mockResolvedValue({ items: [], hasMore: false, nextCursor: null });
+  });
+  afterEach(cleanup);
+
+  it("saves what is packed so far with the wrong scans", async () => {
+    await open(true, true);
+    scan("6160000000001 5");
+    scan("6169999999999 6");
+    fireEvent.click(screen.getByRole("button", { name: "Save as draft" }));
+    await screen.findByText(/Draft saved .* by Ann/);
+    expect(mocks.savePickPackDraft).toHaveBeenCalledWith("t1", {
+      lines: [{ lineId: "l1", pickedQty: 5 }],
+      cartonsCount: 0,
+      packingNote: "",
+      wrongScans: [{ code: "6169999999999", pieces: 6, reason: "Not on this order" }],
+    });
+    expect(packed()).toBe("5");
+  });
+
+  it("can be saved before anything is packed", async () => {
+    await open(true, true);
+    expect(screen.getByRole("button", { name: "Confirm pick & pack" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save as draft" })).toBeEnabled();
+  });
+
+  it("reopens a draft where it was left and carries on", async () => {
+    mocks.fetchPickPackTask.mockResolvedValue({
+      ...pendingTask,
+      cartonsCount: 3,
+      draftSavedAt: "2026-12-30T09:30:00.000Z",
+      draftWrongScans: [{ code: "6169999999999", pieces: 6, reason: "Not on this order" }],
+      lines: [{ ...line, pickedQty: 5 }],
+    });
+    await open(true, true);
+    expect(packed()).toBe("5");
+    expect(area()).toHaveTextContent("Wrong items scanned (1)");
+    scan("6160000000001 4");
+    expect(packed()).toBe("9");
+    expect((document.getElementById("shipment-pack-count") as HTMLInputElement).value).toBe("3");
+  });
+
+  it("is off for organisations without the flag", async () => {
+    await open(true, false);
+    expect(screen.queryByRole("button", { name: "Save as draft" })).toBeNull();
   });
 });

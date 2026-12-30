@@ -1,4 +1,5 @@
 import { apiRequest, requireLiveApi } from "@/lib/api/client";
+import type { WrongScan } from "@/lib/warehouse/pack-scan";
 
 const WAREHOUSE_STATUS_LABELS: Record<string, string> = {
   PENDING: "Pending",
@@ -27,6 +28,12 @@ export function warehouseStatusLabel(status?: string | null): string {
     .split("_")
     .map((part) => (part ? part.charAt(0).toUpperCase() + part.slice(1) : part))
     .join(" ");
+}
+
+/** Pick and pack status, showing a pending task that was saved part-way as a draft. */
+export function pickPackStatusLabel(task: { status?: string | null; draftSavedAt?: string }): string {
+  const pending = task.status?.trim().toUpperCase() === "PENDING";
+  return pending && task.draftSavedAt ? "Draft" : warehouseStatusLabel(task.status);
 }
 
 export type WarehousePickPackRow = {
@@ -59,6 +66,10 @@ export type WarehousePickPackRow = {
   vehicleCode?: string;
   vehicleMode?: "LEASED" | "SPOT_HIRE";
   outboundTripId?: string;
+  /** Set when a pending task was saved as a draft; what was packed so far is in lines.pickedQty. */
+  draftSavedAt?: string;
+  draftSavedByName?: string;
+  draftWrongScans?: WrongScan[];
   /** When true, fulfilment warehouse is main stock only (Cool Catch); PATCH pick-pack warehouse is rejected. */
   coolCatchFulfilmentLocked?: boolean;
   /** Server hint when pick lines do not align with StockLevel data (see copy in UI). */
@@ -281,6 +292,20 @@ export async function runPickPackAction(
     method: "POST",
     body: payload,
   });
+}
+
+/** Keep what has been packed so far; the task stays pending and no stock moves. */
+export async function savePickPackDraft(
+  id: string,
+  body: {
+    lines: Array<{ lineId: string; pickedQty: number }>;
+    cartonsCount: number;
+    packingNote: string;
+    wrongScans?: WrongScan[];
+  }
+): Promise<{ draftSavedAt: string; draftSavedByName?: string }> {
+  requireLiveApi("Pick-pack draft");
+  return apiRequest(`/api/warehouse/pick-pack/${encodeURIComponent(id)}/draft`, { method: "POST", body });
 }
 
 export async function patchPickPackWarehouse(id: string, warehouseId: string): Promise<void> {
