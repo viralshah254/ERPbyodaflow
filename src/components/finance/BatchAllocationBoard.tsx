@@ -55,6 +55,8 @@ import { cn } from "@/lib/utils";
 
 const ROW_HEIGHT = 20;
 const OVERSCAN = 12;
+/** How long a ledger loaded ahead may be shown without asking the server again. */
+const AHEAD_FRESH_MS = 60_000;
 const numberFormat = new Intl.NumberFormat("en-KE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const amount = (value: number) => numberFormat.format(value);
 
@@ -424,6 +426,8 @@ export function BatchAllocationBoard({
   const [ledger, setLedger] = React.useState<AllocationLedger | null>(null);
   const [ledgerLoading, setLedgerLoading] = React.useState(false);
   const [ledgerRevision, setLedgerRevision] = React.useState(0);
+  /** The next customer's ledger, loaded while this one is being worked on. Null data means it failed. */
+  const aheadRef = React.useRef<{ key: string; at: number; request: Promise<AllocationLedger | null> } | null>(null);
   const [changesByParty, setChangesByParty] = React.useState<Record<string, BoardChanges>>({});
   const [selectedDocument, setSelectedDocument] = React.useState<string | null>(null);
   const [selectedPayer, setSelectedPayer] = React.useState<string | null>(null);
@@ -477,7 +481,13 @@ export function BatchAllocationBoard({
     }
     let cancelled = false;
     setLedgerLoading(true);
-    fetchAllocationLedgerApi(side, partyId)
+    const ahead = aheadRef.current;
+    aheadRef.current = null;
+    const usable = ahead && ahead.key === `${side}:${partyId}` && Date.now() - ahead.at < AHEAD_FRESH_MS;
+    (usable
+      ? ahead.request.then((data) => data ?? fetchAllocationLedgerApi(side, partyId))
+      : fetchAllocationLedgerApi(side, partyId)
+    )
       .then((data) => {
         if (!cancelled) setLedger(data);
       })
@@ -522,6 +532,14 @@ export function BatchAllocationBoard({
   }, [anyUnsaved]);
 
   const ledgerReady = ledger && ledger.party.id === partyId ? ledger : null;
+
+  const nextPartyId = parties.length > 1 ? parties[(safeIndex + 1) % parties.length].id : null;
+  React.useEffect(() => {
+    if (!ledgerReady || !nextPartyId) return;
+    const key = `${side}:${nextPartyId}`;
+    if (aheadRef.current?.key === key && Date.now() - aheadRef.current.at < AHEAD_FRESH_MS) return;
+    aheadRef.current = { key, at: Date.now(), request: fetchAllocationLedgerApi(side, nextPartyId).catch(() => null) };
+  }, [ledgerReady, nextPartyId, side]);
   const open = React.useMemo(() => (ledgerReady ? effectiveOpen(ledgerReady, changes) : new Map<string, number>()), [ledgerReady, changes]);
   const documentRows = React.useMemo(
     () => (ledgerReady ? paneRows(ledgerReady, changes, "documents", filters, open) : []),

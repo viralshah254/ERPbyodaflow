@@ -132,7 +132,7 @@ it("allocates to the invoice the user picks, unallocates a saved line, and saves
     })
   );
   // Reloads the ledger after saving.
-  await waitFor(() => expect(fetchAllocationLedgerApi).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(vi.mocked(fetchAllocationLedgerApi).mock.calls.filter((call) => call[1] === "maisha")).toHaveLength(2));
 });
 
 it("prompts for the amount when Prompt is on", async () => {
@@ -256,4 +256,35 @@ it("Esc stops allocating mode", async () => {
   expect(row("RCPT-1", "Receipts and credits")).toHaveAttribute("data-active", "true");
   fireEvent.keyDown(window, { key: "Escape" });
   expect(row("RCPT-1", "Receipts and credits")).not.toHaveAttribute("data-active");
+});
+
+it("loads the next customer ahead, so switching asks the server for nothing", async () => {
+  render(<BatchAllocationBoard batchNumber="RB-1" />);
+  await waitFor(() => expect(vi.mocked(fetchAllocationLedgerApi).mock.calls.map((call) => call[1])).toEqual(["maisha", "sayen"]));
+  fireEvent.keyDown(window, { key: "ArrowRight" });
+  await waitFor(() => expect(row("INV-C", "Invoices and debits")).toBeTruthy());
+  expect(vi.mocked(fetchAllocationLedgerApi).mock.calls.filter((call) => call[1] === "sayen")).toHaveLength(1);
+});
+
+it("loads the customer normally when loading ahead failed or went stale", async () => {
+  const load = vi.mocked(fetchAllocationLedgerApi).getMockImplementation()!;
+  let failed = false;
+  vi.mocked(fetchAllocationLedgerApi).mockImplementation(async (side, partyId) => {
+    if (partyId === "sayen" && !failed) {
+      failed = true;
+      throw new Error("offline");
+    }
+    return load(side, partyId);
+  });
+  const now = vi.spyOn(Date, "now");
+  render(<BatchAllocationBoard batchNumber="RB-1" />);
+  await waitFor(() => expect(failed).toBe(true));
+  fireEvent.keyDown(window, { key: "ArrowRight" });
+  await waitFor(() => expect(row("INV-C", "Invoices and debits")).toBeTruthy());
+  await waitFor(() => expect(fetchAllocationLedgerApi).toHaveBeenCalledTimes(4)); // maisha, sayen (failed), sayen, maisha ahead
+  now.mockReturnValue(new Date().getTime() + 120_000);
+  fireEvent.keyDown(window, { key: "ArrowRight" });
+  await waitFor(() => expect(row("INV-OLD", "Invoices and debits")).toBeTruthy());
+  expect(vi.mocked(fetchAllocationLedgerApi).mock.calls.filter((call) => call[1] === "maisha")).toHaveLength(3);
+  now.mockRestore();
 });
