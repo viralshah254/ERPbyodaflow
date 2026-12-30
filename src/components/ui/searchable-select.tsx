@@ -13,6 +13,9 @@ export type SearchableSelectOption = {
   keywords?: string;
 };
 
+/** Drawing thousands of options at once stalls the browser. Search still covers all of them. */
+const MAX_SHOWN = 200;
+
 interface SearchableSelectProps {
   value?: string;
   onValueChange: (value: string) => void;
@@ -109,7 +112,7 @@ export function SearchableSelect({
             {filtered.length === 0 ? (
               <div className="p-3 text-sm text-muted-foreground">{emptyMessage}</div>
             ) : (
-              filtered.map((option) => (
+              filtered.slice(0, MAX_SHOWN).map((option) => (
                 <button
                   key={option.id}
                   type="button"
@@ -124,6 +127,11 @@ export function SearchableSelect({
                 </button>
               ))
             )}
+            {filtered.length > MAX_SHOWN ? (
+              <div className="border-t p-3 text-xs text-muted-foreground">
+                Showing {MAX_SHOWN} of {filtered.length.toLocaleString()}. Type to find the rest.
+              </div>
+            ) : null}
           </div>
         </div>
       ) : null}
