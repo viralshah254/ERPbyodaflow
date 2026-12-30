@@ -1542,10 +1542,12 @@ export function DocumentLineEditor({
           (sheetFinishedGoods
             ? fetchFinishedGoodsPage({ finishedGoodsOnly: catalogueFinishedOnly, search, limit: 30 }).then((page) => page.items)
             : fetchProductsApi({
-                purchasable: productFilter === "purchasable" ? true : undefined,
+                // "purchasable" is raw materials and packaging only. Top Food also buys finished goods.
+                purchasable: productFilter === "purchasable" && !addLineBelow ? true : undefined,
                 sellable: productFilter === "sellable" ? true : undefined,
+                ...(addLineBelow ? { status: "ACTIVE" as const } : {}),
                 search,
-                limit: 30,
+                limit: addLineBelow ? 40 : 30,
                 includeStock: false,
               })
           ).catch(() => [] as ProductRow[])

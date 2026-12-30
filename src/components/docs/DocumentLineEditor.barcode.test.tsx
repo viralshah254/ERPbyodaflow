@@ -101,6 +101,7 @@ it("leaves companies without the flag on Browse and product codes", async () => 
   const row = await screen.findByRole("option", { name: /AFRICA MINT/ });
   expect(row).toHaveTextContent(mint.code);
   await new Promise((r) => setTimeout(r, 300));
+  expect(fetchProductsApi).toHaveBeenLastCalledWith(expect.objectContaining({ purchasable: true, limit: 30 }));
   expect(fetchDocumentProductDataApi).not.toHaveBeenCalled();
 });
 
@@ -131,4 +132,14 @@ it("blanks a 0 cost or quantity on focus and puts 0 back when left empty", async
     expect(field).toHaveValue("40");
     fireEvent.blur(field);
   }
+});
+
+it("finds finished goods on a purchase order, which the purchasable list leaves out", async () => {
+  vi.mocked(fetchProductsPageApi).mockResolvedValue({ items: [label], hasMore: false, nextCursor: null } as never);
+  vi.mocked(fetchProductsApi).mockImplementation(async (o) => (typeof o === "object" && o.purchasable ? [] : [mint]) as never);
+  render(<PurchaseForm />);
+  await waitFor(() => expect(search()).toBeEnabled());
+  fireEvent.change(search(), { target: { value: "africa mint 100g" } });
+  expect(await screen.findByRole("option", { name: /AFRICA MINT 100GM/ })).toBeInTheDocument();
+  expect(fetchProductsApi).toHaveBeenLastCalledWith(expect.objectContaining({ status: "ACTIVE", search: "africa mint 100g" }));
 });
