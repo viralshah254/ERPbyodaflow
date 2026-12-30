@@ -31,6 +31,7 @@ import {
   subscribeProductsCache,
 } from "@/lib/data/products.repo";
 import { displayItemCode, isNumericItemCode, numericItemCodeSort } from "@/lib/products/item-code";
+import { barcodeItemId, barcodeProductDetails } from "@/lib/products/barcode-identity";
 import { ItemCodeMark } from "@/components/products/ItemCodeMark";
 import type { ProductRow } from "@/lib/types/masters";
 import { fetchProductApi, fetchProductsApi, fetchProductsPageApi } from "@/lib/api/products";
@@ -333,7 +334,7 @@ export function DocumentLineEditor({
   lines,
   onLinesChange,
   mode = "sales",
-  packagingByProductId,
+  packagingByProductId: parentPackagingByProductId,
   pricingByProductId,
   productFilter,
   sheetFinishedGoods = false,
@@ -355,12 +356,51 @@ export function DocumentLineEditor({
   plantCatalogue = false,
   packSizeFromName = false,
   onProductsAdded,
-  onPackagingUpdated,
+  onPackagingUpdated: onParentPackagingUpdated,
   onCatalogReadyChange,
   onDocumentProductData,
   stockShortByProductId,
   lastPurchasePricesByProductId,
 }: DocumentLineEditorProps) {
+  /**
+   * Top Food's line entry (feature flag docLinesQtyFirst): add-line search under the lines with full
+   * details and no Browse dialog, barcode as the item id, Enter to move on.
+   */
+  const addLineBelow = useOrgContextStore((s) => s.featureFlags.docLinesQtyFirst === true);
+  const itemIdOf = React.useCallback(
+    (product: ProductRow) => (addLineBelow ? barcodeItemId(product) : displayItemCode(product)),
+    [addLineBelow]
+  );
+  /** Packs loaded here for search results and lines. The purchase forms do not supply any. */
+  const [loadedPacks, setLoadedPacks] = React.useState<Record<string, ProductPackaging[]>>({});
+  const packsRequestedRef = React.useRef(new Set<string>());
+  const packagingByProductId = React.useMemo(
+    () => (addLineBelow ? { ...parentPackagingByProductId, ...loadedPacks } : parentPackagingByProductId),
+    [addLineBelow, parentPackagingByProductId, loadedPacks]
+  );
+  const onPackagingUpdated = React.useCallback(
+    (productId: string, items: ProductPackaging[]) => {
+      setLoadedPacks((prev) => ({ ...prev, [productId]: items }));
+      onParentPackagingUpdated?.(productId, items);
+    },
+    [onParentPackagingUpdated]
+  );
+  const loadPacks = React.useCallback((productIds: string[]) => {
+    const missing = productIds.filter((id) => id && !packsRequestedRef.current.has(id));
+    if (!missing.length || !isApiConfigured()) return;
+    for (const id of missing) packsRequestedRef.current.add(id);
+    fetchDocumentProductDataApi(missing)
+      .then((data) =>
+        // A pack saved from the line's UOM menu meanwhile wins over this response.
+        setLoadedPacks((prev) => ({
+          ...Object.fromEntries(Object.entries(data).map(([id, row]) => [id, row.packaging])),
+          ...prev,
+        }))
+      )
+      .catch(() => {
+        for (const id of missing) packsRequestedRef.current.delete(id);
+      });
+  }, []);
   const inlineCatalogue = lineByLine && !fmcgOrg;
   const fixedSheet = sheetFinishedGoods && fixedOrderSheet;
   const denseSheet = denseCatalogue && fixedSheet;
@@ -419,8 +459,6 @@ export function DocumentLineEditor({
   const [pagedLoading, setPagedLoading] = React.useState(pagedReceiving);
   const [pagedError, setPagedError] = React.useState(false);
   const [pagedRetry, setPagedRetry] = React.useState(0);
-  /** Add-line search under the lines, roomier results, full names (feature flag docLinesQtyFirst). */
-  const addLineBelow = useOrgContextStore((s) => s.featureFlags.docLinesQtyFirst === true);
 
   React.useEffect(() => {
     if (!fmcgOrg || !swapLineId) return;
@@ -960,7 +998,7 @@ export function DocumentLineEditor({
           const draft: DocumentLine = {
             id: item.lineId ?? `line-${stamp}-${i}-${Math.random().toString(36).slice(2, 9)}`,
             productId: p.id,
-            sku: displayItemCode(p) || p.sku,
+            sku: itemIdOf(p) || p.sku,
             name: p.name,
             uom,
             qty: q,
@@ -1037,6 +1075,7 @@ export function DocumentLineEditor({
       packSizeFromName,
       fmcgCatalogByProductId,
       pagedReceiving,
+      itemIdOf,
     ]
   );
 
@@ -1137,6 +1176,9 @@ export function DocumentLineEditor({
     if (!lineProductIdsKey) return;
     onProductsAdded?.(lineProductIdsKey.split(","));
   }, [lineProductIdsKey, onProductsAdded]);
+  React.useEffect(() => {
+    if (addLineBelow && lineProductIdsKey) loadPacks(lineProductIdsKey.split(","));
+  }, [addLineBelow, lineProductIdsKey, loadPacks]);
 
   React.useEffect(() => {
     if (!repriceExistingRevision) return;
@@ -1238,7 +1280,7 @@ export function DocumentLineEditor({
       const { price, reason, discount } = resolvePrice(productId, qty, uom);
       updateLine(lineId, {
         productId: row.id,
-        sku: row.sku,
+        sku: addLineBelow ? itemIdOf(row) : row.sku,
         name: row.name,
         uom,
         baseQty,
@@ -1490,6 +1532,7 @@ export function DocumentLineEditor({
       .filter((q, i, all) => q.length > 0 && all.indexOf(q) === i);
     if (!queries.length) {
       setRemoteMatches([]);
+      if (addLineBelow) setRemoteSearchKey("");
       return;
     }
     let cancelled = false;
@@ -1519,7 +1562,7 @@ export function DocumentLineEditor({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [catalogueFinishedOnly, productFilter, searchOpen, searchSplit.stripped, searchSplit.text, sheetFinishedGoods]);
+  }, [addLineBelow, catalogueFinishedOnly, productFilter, searchOpen, searchSplit.stripped, searchSplit.text, sheetFinishedGoods]);
 
   const browsingCatalogue = lineByLine && fmcgOrg && !queryForList.trim();
   const searchResults = React.useMemo(() => {
@@ -1539,8 +1582,22 @@ export function DocumentLineEditor({
     return browsingCatalogue ? ranked : ranked.slice(0, q ? 40 : 30);
   }, [browsingCatalogue, catalogueFinishedOnly, inChip, products, queryForList, remoteMatches, remoteSearchKey, searchSplit.text, sheetFinishedGoods]);
 
+  /** Server results for the text on screen are still on their way. */
+  const searchPending = addLineBelow && isApiConfigured() && Boolean(productFilter && productFilter !== "all") &&
+    Boolean(searchSplit.text) && remoteSearchKey !== searchSplit.text;
+  /** Enter pressed (or a barcode scanned) before the results arrived: add the first match when they do. */
+  const [enterWaitingFor, setEnterWaitingFor] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (!addLineBelow || !searchOpen || !searchResults.length) return;
+    const ids = searchResults.slice(0, 40).map((p) => p.id);
+    const timer = window.setTimeout(() => loadPacks(ids), 200);
+    return () => window.clearTimeout(timer);
+  }, [addLineBelow, searchOpen, searchResults, loadPacks]);
+
   React.useEffect(() => {
     setHighlightIndex(0);
+    setEnterWaitingFor(null);
   }, [searchQuery, categoryChip]);
 
   React.useEffect(() => {
@@ -1631,6 +1688,14 @@ export function DocumentLineEditor({
     }
   };
 
+  const addFromSearchRef = React.useRef(addFromSearch);
+  addFromSearchRef.current = addFromSearch;
+  React.useEffect(() => {
+    if (enterWaitingFor == null || searchPending) return;
+    setEnterWaitingFor(null);
+    if (enterWaitingFor === searchSplit.text && searchOpen && searchResults[0]) addFromSearchRef.current(searchResults[0], false);
+  }, [enterWaitingFor, searchPending, searchSplit.text, searchOpen, searchResults]);
+
   const togglePickedProduct = (product: ProductRow) => {
     setPickedProducts((prev) => {
       const next = new Map(prev);
@@ -1714,12 +1779,12 @@ export function DocumentLineEditor({
     let longest = 0;
     for (const l of displayedLines) {
       const product = products.find((p) => p.id === l.productId);
-      const code = ((product ? displayItemCode(product) : l.sku) || l.sku || "").trim();
+      const code = ((product ? itemIdOf(product) : l.sku) || l.sku || "").trim();
       if (code.length > longest) longest = code.length;
     }
     // ~0.55rem per bold digit at text-sm, plus chip and cell padding; never narrower than the old 6rem.
     return `${Math.min(11, Math.max(6, longest * 0.55 + 1.75)).toFixed(2)}rem`;
-  }, [displayedLines, products]);
+  }, [displayedLines, products, itemIdOf]);
 
   /** Price-tag discount on a line. Orders synced from SFA carry net prices with no line discount, so fall back to the tag's percent unless the price was typed by hand. */
   const lineTagDiscount = (l: DocumentLine): number => {
@@ -1769,9 +1834,12 @@ export function DocumentLineEditor({
   const moveFieldFocus = (lineId: string, field: "qty" | "price", dir: -1 | 1) => {
     const idx = displayedLines.findIndex((l) => l.id === lineId);
     const next = displayedLines[idx + dir];
-    if (!next) return;
+    if (next) focusLineField(next.id, field);
+  };
+
+  const focusLineField = (lineId: string, field: "qty" | "price") => {
     const el = editorRef.current?.querySelector<HTMLInputElement>(
-      `[data-line-id="${CSS.escape(next.id)}"][data-line-field="${field}"]`
+      `[data-line-id="${CSS.escape(lineId)}"][data-line-field="${field}"]`
     );
     if (!el) return;
     el.focus({ preventScroll: true });
@@ -1791,6 +1859,19 @@ export function DocumentLineEditor({
       if (Number.isFinite(qty) && qty > 0) searchInputRef.current?.focus();
       return;
     }
+    if (addLineBelow && !sheetFinishedGoods && !pagedReceiving && event.key === "Enter" && !event.shiftKey) {
+      event.preventDefault();
+      const idx = displayedLines.findIndex((l) => l.id === lineId);
+      // A cost we do not know yet is typed before moving on.
+      if (field === "qty" && useCostPricing && displayedLines[idx]?.price === 0) {
+        focusLineField(lineId, "price");
+        return;
+      }
+      const next = displayedLines[idx + 1];
+      if (next) focusLineField(next.id, "qty");
+      else searchInputRef.current?.focus();
+      return;
+    }
     if (event.key === "ArrowUp" || event.key === "ArrowDown" || ((sheetFinishedGoods || pagedReceiving) && event.key === "Enter" && !event.shiftKey)) {
       event.preventDefault();
       moveFieldFocus(lineId, field, event.key === "ArrowUp" ? -1 : 1);
@@ -1803,7 +1884,7 @@ export function DocumentLineEditor({
     if (productPickerOpen) return;
     if (document.querySelector("[data-radix-select-content]")) return;
     event.preventDefault();
-    if (sheetFinishedGoods || (fmcgOrg && !swapLineId)) {
+    if (!addLineBelow && (sheetFinishedGoods || (fmcgOrg && !swapLineId))) {
       setProductPickerOpen(true);
       return;
     }
@@ -1823,14 +1904,14 @@ export function DocumentLineEditor({
     if (event.nativeEvent.isComposing) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      if (!inlineCatalogue && !searchQuery.trim()) return;
+      if (!inlineCatalogue && !addLineBelow && !searchQuery.trim()) return;
       setSearchOpen(true);
       setHighlightIndex((i) => searchOpen ? Math.min(i + 1, Math.max(searchResults.length - 1, 0)) : 0);
       return;
     }
     if (event.key === "ArrowUp") {
       event.preventDefault();
-      if (!inlineCatalogue && !searchQuery.trim()) return;
+      if (!inlineCatalogue && !addLineBelow && !searchQuery.trim()) return;
       setSearchOpen(true);
       setHighlightIndex((i) => Math.max(i - 1, 0));
       return;
@@ -1843,6 +1924,14 @@ export function DocumentLineEditor({
     }
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
+      if (addLineBelow) {
+        // Nothing typed or listed: Enter must not add whatever product happens to be first.
+        if (!searchOpen) return;
+        if (searchPending && highlightIndex === 0) {
+          setEnterWaitingFor(searchSplit.text);
+          return;
+        }
+      }
       const product = searchResults[highlightIndex];
       if (product && (!lineByLine || searchOpen)) addFromSearch(product, false);
     }
@@ -1877,7 +1966,7 @@ export function DocumentLineEditor({
               ref={searchInputRef}
               value={searchQuery}
               disabled={productListLoading}
-              placeholder={productListLoading ? "Loading products…" : composerAtBottom ? "Add line: search name, product code, SKU or barcode" : "Search name, product code, SKU or barcode"}
+              placeholder={productListLoading ? "Loading products…" : addLineBelow ? "Add line: type a name or barcode, then Enter" : "Search name, product code, SKU or barcode"}
               className="h-9 pl-9"
               onChange={(e) => {
                 const value = e.target.value;
@@ -1899,7 +1988,7 @@ export function DocumentLineEditor({
               aria-activedescendant={searchOpen && searchResults[highlightIndex] ? `${searchResultsId}-${highlightIndex}` : undefined}
             />
           </div>
-          {!inlineCatalogue ? (
+          {!inlineCatalogue && !addLineBelow ? (
             <Button
               type="button"
               variant="outline"
@@ -1960,7 +2049,7 @@ export function DocumentLineEditor({
               </div>
             ) : null}
             {searchResults.length === 0 ? (
-              <p role="status" className="p-3 text-sm text-muted-foreground">No products match.</p>
+              <p role="status" className="p-3 text-sm text-muted-foreground">{searchPending ? "Searching…" : "No products match."}</p>
             ) : (
               <ul role="presentation">
                 {searchResults.map((p, index) => (
@@ -1996,13 +2085,12 @@ export function DocumentLineEditor({
                             {p.name}
                           </span>
                           <span className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-                            {isNumericItemCode(displayItemCode(p)) ? (
-                              <ItemCodeMark code={displayItemCode(p)} className="px-1 py-0.5 text-[11px] font-semibold shadow-none" />
-                            ) : null}
-                            <span className="min-w-0 truncate">
-                              {[isNumericItemCode(displayItemCode(p)) ? null : p.sku, p.size?.trim(), productGroupLabel(productGroupKey(p))]
-                                .filter(Boolean)
-                                .join(" · ")}
+                            <ItemCodeMark
+                              code={itemIdOf(p)}
+                              className={isNumericItemCode(itemIdOf(p)) ? "px-1 py-0.5 text-[11px] font-semibold shadow-none" : "shrink-0 text-xs"}
+                            />
+                            <span className="min-w-0">
+                              {barcodeProductDetails(p, packagingByProductId?.[p.id])}
                               {qtyForAdd ? ` · Add at qty ${qtyForAdd}` : ""}
                             </span>
                           </span>
@@ -2115,7 +2203,7 @@ export function DocumentLineEditor({
         <p className="text-sm text-muted-foreground">No active finished goods to order.</p>
       ) : null}
 
-      {!inlineCatalogue && !fixedSheet && !pagedReceiving && <DocumentProductPickerSheet
+      {!inlineCatalogue && !addLineBelow && !fixedSheet && !pagedReceiving && <DocumentProductPickerSheet
         open={productPickerOpen}
         onOpenChange={setProductPickerOpen}
         sheetFinishedGoods={sheetFinishedGoods}
@@ -2242,7 +2330,7 @@ export function DocumentLineEditor({
                 const taxCode = taxCodes.find((t) => t.id === l.taxCodeId);
                 const lineVariants = variantsByProductId[l.productId] ?? [];
                 const expanded = Boolean(expandedLineIds[l.id]);
-                const itemId = (product ? displayItemCode(product) : l.sku) || l.sku;
+                const itemId = (product ? itemIdOf(product) : l.sku) || l.sku;
                 const stockShort = stockShortByProductId?.[l.productId];
                 const productName = product?.name || l.name || l.sku;
                 const rowFocused = focusedLineId === l.id;
@@ -2392,7 +2480,7 @@ export function DocumentLineEditor({
             const lineVariants = variantsByProductId[l.productId] ?? [];
             const expanded = Boolean(expandedLineIds[l.id]);
             const taxRateLabel = taxCode ? `${taxCode.rate}%` : null;
-            const itemId = (product ? displayItemCode(product) : l.sku) || l.sku;
+            const itemId = (product ? itemIdOf(product) : l.sku) || l.sku;
             const colSpan = (lineColumnLabels ? 8 : 7) + (showLineTaxColumn ? 1 : 0) + (showDiscountColumn ? 1 : 0);
             const stockShort = stockShortByProductId?.[l.productId];
             const rowFocused = focusedLineId === l.id;

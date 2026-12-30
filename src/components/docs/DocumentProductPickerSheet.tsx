@@ -9,6 +9,8 @@ import { fetchProductsPageApi } from "@/lib/api/products";
 import type { ProductRow } from "@/lib/types/masters";
 import { productMatchesSearch, preferExactProductIdentifiers } from "@/lib/products/product-search";
 import { displayItemCode, isNumericItemCode, numericItemCodeSort } from "@/lib/products/item-code";
+import { barcodeItemId, barcodeProductDetails } from "@/lib/products/barcode-identity";
+import { useOrgContextStore } from "@/stores/orgContextStore";
 import { ItemCodeMark } from "@/components/products/ItemCodeMark";
 import { productTypeLabel } from "@/lib/products/product-type";
 import {
@@ -93,6 +95,8 @@ export function DocumentProductPickerSheet({
   onAddMany,
   onConfirm,
 }: DocumentProductPickerSheetProps) {
+  /** Top Food identifies products by barcode: one id, then unit and type (feature flag docLinesQtyFirst). */
+  const barcodeIdentity = useOrgContextStore((s) => s.featureFlags.docLinesQtyFirst === true);
   const [search, setSearch] = React.useState("");
   const [debouncedSearch, setDebouncedSearch] = React.useState("");
   const [typeFilter, setTypeFilter] = React.useState<PickerTypeFilter>(() =>
@@ -478,7 +482,8 @@ export function DocumentProductPickerSheet({
                   const checked = selected.has(p.id);
                   const onOrder = existing.has(p.id);
                   const justAdded = addedIds.has(p.id);
-                  const meta = [
+                  const itemId = barcodeIdentity ? barcodeItemId(p) : displayItemCode(p);
+                  const meta = barcodeIdentity ? barcodeProductDetails(p) : [
                     p.code ? `Code ${p.code}` : undefined,
                     p.sku ? `SKU ${p.sku}` : undefined,
                     p.barcode ? `Barcode ${p.barcode}` : undefined,
@@ -514,8 +519,8 @@ export function DocumentProductPickerSheet({
                         />
                       </div>
                       <div className="flex min-w-0 flex-1 items-start gap-2 text-left">
-                        {isNumericItemCode(displayItemCode(p)) ? (
-                          <ItemCodeMark code={displayItemCode(p)} className="mt-0.5" />
+                        {barcodeIdentity || isNumericItemCode(itemId) ? (
+                          <ItemCodeMark code={itemId} className="mt-0.5" />
                         ) : null}
                         <span className="min-w-0 flex-1">
                           <span className={cn("block text-sm font-medium leading-snug", CAPS_ON_PRODUCT_CLASS)}>{p.name}</span>
