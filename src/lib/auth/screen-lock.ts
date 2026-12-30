@@ -126,6 +126,19 @@ export function clearErpScreenLock(userId: string): void {
   writeLastActivity(userId);
 }
 
+export const SIGN_IN_UNLOCK_EVENT = "erp-sign-in-unlock";
+
+/**
+ * A completed sign-in unlocks this tab too. The browser only sends `storage`
+ * events to other tabs, so an already locked screen here needs its own event.
+ * Sign-out must not use this: it would show the ERP while signing out.
+ */
+export function unlockErpAfterSignIn(userId: string): void {
+  clearErpScreenLock(userId);
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent<string>(SIGN_IN_UNLOCK_EVENT, { detail: userId }));
+}
+
 export function requestChangeLockPassword(): void {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new Event(CHANGE_LOCK_PASSWORD_EVENT));

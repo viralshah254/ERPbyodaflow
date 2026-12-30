@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import * as Icons from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,6 +12,7 @@ import { signOutOfErp } from "@/lib/auth/sign-out-erp";
 import {
   CHANGE_LOCK_PASSWORD_EVENT,
   DEFAULT_LOCK_IDLE_MINUTES,
+  SIGN_IN_UNLOCK_EVENT,
   blankLockIdlePart,
   formatLockDuration,
   idleLockMessage,
@@ -53,6 +55,8 @@ function errorMessage(err: unknown, fallback: string): string {
 export function ScreenLockGate() {
   const user = useAuthStore((s) => s.user);
   const userId = user?.userId;
+  // The handoff is itself a sign-in. Decide once it finishes and leaves this page.
+  const signingIn = usePathname() === "/auth/handoff";
   const needsSetup = Boolean(user) && user?.lockPasswordSet !== true;
   const savedIdleMinutes = normalizeLockIdleMinutes(user?.lockIdleMinutes);
   const idleMs = lockIdleMs(savedIdleMinutes);
@@ -85,7 +89,7 @@ export function ScreenLockGate() {
   }, [needsSetup, locked, changeOpen, userId]);
 
   useEffect(() => {
-    if (!userId || needsSetup) {
+    if (!userId || needsSetup || signingIn) {
       setLocked(false);
       return;
     }
@@ -125,11 +129,18 @@ export function ScreenLockGate() {
       }
     };
 
+    const onSignIn = (event: Event) => {
+      if ((event as CustomEvent<string>).detail !== userId) return;
+      lockedRef.current = false;
+      setLocked(false);
+    };
+
     const events = ["pointerdown", "keydown", "scroll", "touchstart"] as const;
     for (const name of events) {
       window.addEventListener(name, onActivity, { passive: true });
     }
     window.addEventListener("storage", onStorage);
+    window.addEventListener(SIGN_IN_UNLOCK_EVENT, onSignIn);
     document.addEventListener("visibilitychange", tick);
     const checkMs = Math.min(CHECK_MS, Math.max(5_000, Math.floor(idleMs / 4)));
     const timer = window.setInterval(tick, checkMs);
@@ -138,10 +149,11 @@ export function ScreenLockGate() {
     return () => {
       for (const name of events) window.removeEventListener(name, onActivity);
       window.removeEventListener("storage", onStorage);
+      window.removeEventListener(SIGN_IN_UNLOCK_EVENT, onSignIn);
       document.removeEventListener("visibilitychange", tick);
       window.clearInterval(timer);
     };
-  }, [userId, needsSetup, idleMs]);
+  }, [userId, needsSetup, signingIn, idleMs]);
 
   useEffect(() => {
     const open = () => {

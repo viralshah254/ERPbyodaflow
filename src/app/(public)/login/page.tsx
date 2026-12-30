@@ -22,7 +22,7 @@ import { isDevAuthEnabled } from "@/lib/runtime-flags";
 import { useOrgContextStore } from "@/stores/orgContextStore";
 import { odaflowHubResumeUrl, odaflowHubWebUrl } from "@/lib/auth/odaflow-hub";
 import { SsoContinuityScreen } from "@/components/auth/sso-continuity-screen";
-import { clearErpScreenLock } from "@/lib/auth/screen-lock";
+import { unlockErpAfterSignIn } from "@/lib/auth/screen-lock";
 
 const loginSchema = z.object({
   email: z.string().trim().refine(value => z.string().email().safeParse(value).success || /^[+\d\s().-]+$/.test(value) && /^(?:\+?2540?|0)?[17]\d{8}$/.test(value.replace(/[\s().-]/g, "")), "Enter a valid email or Kenyan mobile number"),
@@ -166,7 +166,7 @@ function LoginContent() {
         bearerToken: token,
         branchId: session.currentBranch?.branchId,
       });
-      clearErpScreenLock(session.user.userId);
+      unlockErpAfterSignIn(session.user.userId);
       setIsLoading(false);
       if (session.user.mustChangePassword) {
         router.push("/change-password");

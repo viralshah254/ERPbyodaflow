@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useSearchParams } from "next/navigation";
 import { SsoContinuityScreen } from "@/components/auth/sso-continuity-screen";
-import { attachSfaFromErp } from "@/lib/auth/attach-sfa-from-erp";
+import { attachSfaFromErp, type SfaAttachResult } from "@/lib/auth/attach-sfa-from-erp";
 import { odaflowHubWebUrl } from "@/lib/auth/odaflow-hub";
 
 function SfaBridgeContent() {
@@ -17,7 +17,16 @@ function SfaBridgeContent() {
 
     let cancelled = false;
     (async () => {
-      const result = await attachSfaFromErp({ next, returnTo });
+      let result: SfaAttachResult;
+      try {
+        result = await attachSfaFromErp({ next, returnTo });
+      } catch (err) {
+        // The ERP session check itself failed (e.g. Firebase is misconfigured).
+        // Go back to the hub, which shows the login form because erpTried=1.
+        console.error("Could not check the ERP session", err);
+        if (!cancelled) window.location.replace(hub);
+        return;
+      }
       if (cancelled) return;
       if (result.attached && result.redirectUrl) {
         window.location.replace(result.redirectUrl);
